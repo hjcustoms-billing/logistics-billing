@@ -29,6 +29,9 @@ export function errorToMessage(err: unknown): string {
     return String(err);
   }
   const lower = raw.toLowerCase();
+  if (lower.includes("json object requested") || lower.includes("multiple (or no) rows")) {
+    return "같은 계좌가 여러 건 등록되어 있어 저장하지 못했습니다. 다시 제출해 주세요.";
+  }
   // 컬럼 누락(schema cache)은 원문 유지 — isMissing*Column 판별·안내에 필요
   if (
     (lower.includes("schema cache") || lower.includes("could not find the table")) &&

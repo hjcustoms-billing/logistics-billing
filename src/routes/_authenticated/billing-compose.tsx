@@ -2892,34 +2892,40 @@ function BillingComposePage() {
 
       const billingId = billing.id;
 
-      const resolvedLines = await Promise.all(
-        lineList.map(async (it) => {
-          const entry = sortedSelectedEntries.find((e) => e.id === it.purchase_invoice_id);
-          const supplierName =
-            entry?.kind === "invoice"
-              ? entry.invoice.supplier_name
-              : entry?.kind === "fire_insurance"
-                ? entry.item.insurer_name
-                : entry?.kind === "wf_cost"
-                  ? entry.item.linked_invoice_id
-                    ? invoices.find((inv) => inv.id === entry.item.linked_invoice_id)?.supplier_name ??
-                      entry.item.payee_name
-                    : entry.item.payee_name
-                  : "";
-          if (it.payee_kind === "ops") {
-            if (!it.payee_account_id) throw new Error("가상계좌를 선택하세요");
-            return it;
-          }
-          const payee_account_id = await ensureDirectPayeeAccount({
-            supplierId: it.supplier_id,
-            supplierName,
-            bankName: it.payee_bank_name ?? "",
-            accountNumber: it.payee_account_number ?? "",
-            accountHolder: it.payee_account_holder ?? "",
-          });
-          return { ...it, payee_account_id, payment_type: "direct" as const };
-        }),
-      );
+      let resolvedLines: typeof lineList;
+      try {
+        resolvedLines = await Promise.all(
+          lineList.map(async (it) => {
+            const entry = sortedSelectedEntries.find((e) => e.id === it.purchase_invoice_id);
+            const supplierName =
+              entry?.kind === "invoice"
+                ? entry.invoice.supplier_name
+                : entry?.kind === "fire_insurance"
+                  ? entry.item.insurer_name
+                  : entry?.kind === "wf_cost"
+                    ? entry.item.linked_invoice_id
+                      ? invoices.find((inv) => inv.id === entry.item.linked_invoice_id)?.supplier_name ??
+                        entry.item.payee_name
+                      : entry.item.payee_name
+                    : "";
+            if (it.payee_kind === "ops") {
+              if (!it.payee_account_id) throw new Error("가상계좌를 선택하세요");
+              return it;
+            }
+            const payee_account_id = await ensureDirectPayeeAccount({
+              supplierId: it.supplier_id,
+              supplierName,
+              bankName: it.payee_bank_name ?? "",
+              accountNumber: it.payee_account_number ?? "",
+              accountHolder: it.payee_account_holder ?? "",
+            });
+            return { ...it, payee_account_id, payment_type: "direct" as const };
+          }),
+        );
+      } catch (err) {
+        await supabase.from("billings").delete().eq("id", billingId);
+        throw err;
+      }
 
       const rows = resolvedLines.map((it, idx) => ({
         billing_id: billingId,
