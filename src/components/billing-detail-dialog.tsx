@@ -58,7 +58,7 @@ export function BillingDetailDialog({
               <Info label="상태" value={labelOf(BILLING_STATUSES, detail.status)} />
               <Info label="공급가액" value={`${formatKRW(detail.total_supply)}원`} />
               <Info label="부가세" value={`${formatKRW(detail.total_vat)}원`} />
-              <Info label="합계" value={`${formatKRW(detail.total_amount)}원`} />
+              <Info label="매입 합계" value={`${formatKRW(detail.total_amount)}원`} />
               <Info label="제출일" value={detail.created_at.slice(0, 10)} />
               <Info
                 label="지급일자"
