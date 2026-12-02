@@ -111,14 +111,14 @@ function Dashboard() {
             <p className="mt-1 text-sm text-muted-foreground">
               내가 등록하고 아직 청구하지 않은 매입입니다.
               {unbilledCount > 0
-                ? " 행을 누르거나 당월에 청구하기를 누르면 청구서 작성으로 갑니다."
+                ? " 행을 누르거나 이번달에 청구하기를 누르면 청구서 작성으로 갑니다."
                 : " 청구할 미청구 매입이 없습니다."}
             </p>
           </div>
           <Button asChild>
             <Link to="/billing-compose" search={{ unbilled: "1" }}>
               <PenLine className="size-4" />
-              당월에 청구하기
+              이번달에 청구하기
             </Link>
           </Button>
         </div>
