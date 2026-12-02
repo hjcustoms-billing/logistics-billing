@@ -1146,15 +1146,6 @@ function BillingComposePage() {
     [unbilledInvoices, selectedUnbilledIds, plannedSalesAmounts],
   );
 
-  const selectedUnbilledPurchaseTotal = useMemo(
-    () =>
-      unbilledInvoices.reduce((sum, inv) => {
-        if (!selectedUnbilledIds.has(inv.id)) return sum;
-        return sum + invoicePurchaseGrandTotal(inv, invoiceWfAmounts);
-      }, 0),
-    [unbilledInvoices, selectedUnbilledIds, invoiceWfAmounts],
-  );
-
   useEffect(() => {
     if (!draftHydrated || !invoicesLoaded) return;
     const valid = new Set(unbilledInvoices.map((inv) => inv.id));
@@ -1249,6 +1240,18 @@ function BillingComposePage() {
         });
       }
     }
+    for (const invoice of unbilledInvoices) {
+      if (!selectedUnbilledIds.has(invoice.id) || entries.some((entry) => entry.id === invoice.id)) continue;
+      entries.push({ kind: "invoice", id: invoice.id, invoice });
+      const wfAmount = Number(invoiceWfAmounts[invoice.id] || 0);
+      if (wfAmount > 0) {
+        entries.push({
+          kind: "wf_cost",
+          id: wfEntryIdForInvoice(invoice.id),
+          item: wfItemFromInvoice(invoice, wfAmount),
+        });
+      }
+    }
     const fireEntries: SelectedEntry[] = [...selectedIds]
       .filter(isFireInsuranceEntryId)
       .map((id) => {
@@ -1265,7 +1268,16 @@ function BillingComposePage() {
         return a.item.supply_amount + a.item.vat_amount - (b.item.supply_amount + b.item.vat_amount);
       });
     return [...entries, ...fireEntries];
-  }, [selectedInvoices, selectedIds, fireInsuranceItems, invoiceWfAmounts, billingMonth, closedMonths]);
+  }, [
+    selectedInvoices,
+    selectedIds,
+    unbilledInvoices,
+    selectedUnbilledIds,
+    fireInsuranceItems,
+    invoiceWfAmounts,
+    billingMonth,
+    closedMonths,
+  ]);
 
   const payeeStepEntries = useMemo(
     () => sortedSelectedEntries.filter((entry) => entry.kind !== "wf_cost"),
@@ -1284,9 +1296,7 @@ function BillingComposePage() {
   }, [lineList]);
 
   const canGoToCostStep = availableBillingMonths.length > 0;
-  const canGoToPayeeStep = !!shipperId && selectedIds.size > 0;
-  const canLeaveCostStep = !!shipperId && (selectedIds.size > 0 || selectedUnbilledIds.size > 0);
-  const unbilledOnlyConfirm = selectedIds.size === 0 && selectedUnbilledIds.size > 0;
+  const canGoToPayeeStep = !!shipperId && (selectedIds.size > 0 || selectedUnbilledIds.size > 0);
   const canGoToConfirmStep = lineList.length > 0 && lineList.every(isPayeeLineComplete);
   const hasComposeLineDraft = Object.keys(lines).length > 0;
   const confirmNeedsPayeeStep =
@@ -1345,7 +1355,7 @@ function BillingComposePage() {
       ),
     [payeeStepEntries, lines, invoiceWfAmounts],
   );
-  const salesBillingTotal = composedSalesBillingTotal + selectedUnbilledSalesTotal;
+  const salesBillingTotal = composedSalesBillingTotal;
   const confirmSelectionRows = useMemo(() => {
     const rows: { id: string; kind: "current" | "unbilled"; issueDate: string; supplier: string; purchaseTotal: number }[] = [];
     for (const entry of payeeStepEntries) {
@@ -1378,19 +1388,16 @@ function BillingComposePage() {
   const [unbilledSubmitWarningOpen, setUnbilledSubmitWarningOpen] = useState(false);
   const [noticeMessage, setNoticeMessage] = useState<string | null>(null);
   const billingMarginTotal = useMemo(
-    () => salesBillingTotal - totals.total - selectedUnbilledPurchaseTotal,
-    [salesBillingTotal, totals.total, selectedUnbilledPurchaseTotal],
+    () => salesBillingTotal - totals.total,
+    [salesBillingTotal, totals.total],
   );
   /** 청구일자·청구금액이 아직 지정되지 않은 건수 (모두 지정되어야 마진을 표시) */
   const salesPendingCount = useMemo(() => {
     const current = payeeStepEntries.filter(
       (entry) => !isMergedSalesLineComplete(entry, lines, invoiceWfAmounts),
     ).length;
-    const unbilled = unbilledInvoices.filter(
-      (inv) => selectedUnbilledIds.has(inv.id) && !(unbilledSalesDates[inv.id] ?? "").trim(),
-    ).length;
-    return current + unbilled;
-  }, [payeeStepEntries, lines, invoiceWfAmounts, unbilledInvoices, selectedUnbilledIds, unbilledSalesDates]);
+    return current;
+  }, [payeeStepEntries, lines, invoiceWfAmounts]);
   const marginReady = salesPendingCount === 0;
   const selectedCostCount = useMemo(() => selectedIds.size, [selectedIds]);
   const deletableSelectedCount = useMemo(
@@ -1715,23 +1722,12 @@ function BillingComposePage() {
   }
 
   const scheduledSuggestedTotal = useMemo(() => {
-    const hasSelection = salesBillingIds.size > 0 || selectedUnbilledIds.size > 0;
-    const currentTargets = hasSelection
-      ? payeeStepEntries.filter((entry) => salesBillingIds.has(entry.id))
-      : payeeStepEntries;
-    const unbilledTargets = hasSelection
-      ? unbilledInvoices.filter((inv) => selectedUnbilledIds.has(inv.id))
-      : [];
-    const currentTotal = currentTargets.reduce(
-      (sum, entry) => sum + entryPayeeGrandTotal(entry, invoiceWfAmounts),
-      0,
-    );
-    const unbilledTotalForSchedule = unbilledTargets.reduce(
-      (sum, inv) => sum + invoicePurchaseGrandTotal(inv, invoiceWfAmounts),
-      0,
-    );
-    return currentTotal + unbilledTotalForSchedule;
-  }, [payeeStepEntries, salesBillingIds, selectedUnbilledIds, unbilledInvoices, invoiceWfAmounts]);
+    const currentTargets =
+      salesBillingIds.size > 0
+        ? payeeStepEntries.filter((entry) => salesBillingIds.has(entry.id))
+        : payeeStepEntries;
+    return currentTargets.reduce((sum, entry) => sum + entryPayeeGrandTotal(entry, invoiceWfAmounts), 0);
+  }, [payeeStepEntries, salesBillingIds, invoiceWfAmounts]);
 
   function syncInvoiceSalesToWf(
     next: Record<string, ComposeLine>,
@@ -1769,16 +1765,11 @@ function BillingComposePage() {
     const scheduled = options?.scheduled ?? salesBillingScheduled;
     const dateValue = options?.date ?? salesBillingDate;
     const amountText = options?.amount ?? salesBillingAmount;
-    const hasExplicitSelection = salesBillingIds.size > 0 || selectedUnbilledIds.size > 0;
-    const selectedUnbilled = hasExplicitSelection
-      ? unbilledInvoices.filter((inv) => selectedUnbilledIds.has(inv.id))
-      : [];
-    const unbilledInDocument = selectedUnbilled.filter((inv) => sortedSelectedEntries.some((entry) => entry.id === inv.id));
-    const currentTargets = [
-      ...(hasExplicitSelection ? [...salesBillingIds] : payeeStepEntries.map((entry) => entry.id)),
-      ...unbilledInDocument.map((inv) => inv.id).filter((id) => !salesBillingIds.has(id) || hasExplicitSelection),
-    ].filter((id, index, list) => list.indexOf(id) === index);
-    const unbilledTargets = selectedUnbilled.filter((inv) => !sortedSelectedEntries.some((entry) => entry.id === inv.id));
+    const hasExplicitSelection = salesBillingIds.size > 0;
+    const currentTargets = hasExplicitSelection
+      ? [...salesBillingIds]
+      : payeeStepEntries.map((entry) => entry.id);
+    const unbilledTargets: Invoice[] = [];
     if (currentTargets.length === 0 && unbilledTargets.length === 0) {
       if (!options?.quiet) toast.error("청구할 항목을 선택하세요");
       return;
@@ -1896,7 +1887,7 @@ function BillingComposePage() {
 
   /** "반영" 버튼: 체크한 건에 입력한 청구일자·청구금액을 적용 */
   async function handleApplySalesBilling() {
-    if (salesBillingIds.size === 0 && selectedUnbilledIds.size === 0) {
+    if (salesBillingIds.size === 0) {
       toast.error("청구일자를 반영할 건을 먼저 체크하세요");
       return;
     }
@@ -1974,7 +1965,15 @@ function BillingComposePage() {
       }
       if (entry.kind === "invoice") {
         const matched = await findCompanyForInvoice(entry.invoice);
-        next[entry.id] = buildLine(entry.invoice, matched?.id ?? null);
+        const line = buildLine(entry.invoice, matched?.id ?? null);
+        if (selectedUnbilledIds.has(entry.id)) {
+          const salesDate = unbilledSalesDates[entry.id] ?? "";
+          const salesRaw = plannedSalesAmounts[entry.id] ?? "";
+          const salesAmount = Number(salesRaw.replace(/,/g, ""));
+          if (salesDate) line.sales_issue_date = salesDate;
+          if (salesAmount > 0) line.sales_amount = salesAmount;
+        }
+        next[entry.id] = line;
       } else if (entry.kind === "fire_insurance") {
         next[entry.id] = buildLineFromFireInsurance(entry.item);
       } else {
@@ -2008,21 +2007,16 @@ function BillingComposePage() {
       toast.error("화주를 먼저 선택하세요");
       return;
     }
-    const hasCost = selectedIds.size > 0;
-    if ((v === "2" || v === "3") && !canLeaveCostStep) {
+    if ((v === "2" || v === "3") && !canGoToPayeeStep) {
       toast.error(!shipperId ? "화주를 선택하세요" : "비용 항목 또는 미청구 매입을 1건 이상 선택하세요");
       return;
     }
-    if (v === "2" && !hasCost) {
-      toast.error("비용 항목을 1건 이상 선택하세요");
-      return;
-    }
-    if ((v === "2" || (v === "3" && hasCost)) && rejectOutOfBillingMonthSelection()) return;
-    if (v === "3" && hasCost && !canGoToConfirmStep) {
+    if ((v === "2" || v === "3") && rejectOutOfBillingMonthSelection()) return;
+    if (v === "3" && !canGoToConfirmStep) {
       toast.error("모든 항목에 지급처를 선택하세요");
       return;
     }
-    if (v === "2" || (v === "3" && hasCost)) syncLinesForPayeeStep();
+    if (v === "2" || v === "3") syncLinesForPayeeStep();
     if (v === "3") {
       const supplierPayees = payeeStepEntries
         .map((entry) => {
@@ -2047,14 +2041,10 @@ function BillingComposePage() {
   function goNext() {
     if (step === "1") {
       if (!shipperId) return toast.error("화주를 선택하세요");
-      if (!canLeaveCostStep) return toast.error("비용 항목 또는 미청구 매입을 1건 이상 선택하세요");
-      if (selectedIds.size > 0) {
-        if (rejectOutOfBillingMonthSelection()) return;
-        syncLinesForPayeeStep();
-        setStep("2");
-        return;
-      }
-      setStep("3");
+      if (!canGoToPayeeStep) return toast.error("비용 항목 또는 미청구 매입을 1건 이상 선택하세요");
+      if (rejectOutOfBillingMonthSelection()) return;
+      syncLinesForPayeeStep();
+      setStep("2");
       return;
     }
     if (step === "2") {
@@ -2081,7 +2071,7 @@ function BillingComposePage() {
 
   function goPrev() {
     if (step === "2") setStep("1");
-    else if (step === "3") setStep(selectedIds.size > 0 ? "2" : "1");
+    else if (step === "3") setStep("2");
   }
 
   function updateLine(entryId: string, patch: Partial<ComposeLine>) {
@@ -3682,16 +3672,8 @@ function BillingComposePage() {
           {shipperId && unbilledSection}
           <StepMoveBar
             next={
-              <Button onClick={goNext} disabled={!canLeaveCostStep}>
-                {selectedIds.size === 0 ? (
-                  <>
-                    Step 3. 청구 확인 <ChevronRight className="size-4" />
-                  </>
-                ) : (
-                  <>
-                    Step 2. 지급처 선택 <ChevronRight className="size-4" />
-                  </>
-                )}
+              <Button onClick={goNext} disabled={!canGoToPayeeStep}>
+                Step 2. 지급처 선택 <ChevronRight className="size-4" />
               </Button>
             }
           />
@@ -4006,7 +3988,7 @@ function BillingComposePage() {
         </TabsContent>
 
         <TabsContent value="3" className="space-y-4 mt-0">
-          {!unbilledOnlyConfirm && (confirmNeedsCostStep || confirmNeedsPayeeStep) ? (
+          {confirmNeedsCostStep || confirmNeedsPayeeStep ? (
             <div className="rounded-2xl border border-dashed bg-muted/30 p-12 text-center">
               <p className="text-muted-foreground">—</p>
             </div>
@@ -4160,11 +4142,6 @@ function BillingComposePage() {
               <div className="rounded-2xl border bg-card p-5">
               <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
                 <div className="text-sm font-semibold whitespace-nowrap">매출 청구</div>
-                {selectedUnbilledIds.size > 0 && (
-                  <p className="text-sm text-muted-foreground">
-                    미청구 매입 {selectedUnbilledIds.size}건의 청구일자를 여기서 지정합니다.
-                  </p>
-                )}
                 <div className="flex items-center gap-2">
                   <Label className="text-sm font-medium whitespace-nowrap">청구일자</Label>
                   <Input
@@ -4222,13 +4199,12 @@ function BillingComposePage() {
                 <Button
                   type="button"
                   className="h-10"
-                  disabled={salesBillingIds.size === 0 && selectedUnbilledIds.size === 0}
+                  disabled={salesBillingIds.size === 0}
                   onClick={() => void handleApplySalesBilling()}
                 >
                   <Check className="size-4" />
                   반영
-                  {salesBillingIds.size + selectedUnbilledIds.size > 0 &&
-                    ` (${salesBillingIds.size + selectedUnbilledIds.size}건)`}
+                  {salesBillingIds.size > 0 && ` (${salesBillingIds.size}건)`}
                 </Button>
               </div>
               </div>
@@ -4249,7 +4225,7 @@ function BillingComposePage() {
                   />
                   <MarginStat
                     label="매입 합계"
-                    value={`${formatKRW(totals.total + selectedUnbilledPurchaseTotal)}원`}
+                    value={`${formatKRW(totals.total)}원`}
                   />
                   <MarginStat
                     label="마진 합계"
@@ -4283,12 +4259,7 @@ function BillingComposePage() {
             </>
           )}
           <StepMoveBar
-            prev={
-              <Button variant="outline" onClick={goPrev}>
-                <ChevronLeft className="size-4" />
-                {selectedIds.size > 0 ? "Step 2. 지급처 선택" : "Step 1. 비용 항목"}
-              </Button>
-            }
+            prev={<Button variant="outline" onClick={goPrev}><ChevronLeft className="size-4" />Step 2. 지급처 선택</Button>}
             next={
               <div className="flex flex-col items-end gap-1">
                 <Button
