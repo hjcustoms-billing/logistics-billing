@@ -1489,15 +1489,10 @@ function BillingComposePage() {
   /** 공급자 검색어로 걸러진 지급처 선택 대상 */
   const payeeFilteredEntries = useMemo(
     () =>
-      payeeOrderedEntries.filter((entry) =>
+      payeeStepEntries.filter((entry) =>
         matchesInclusiveSearch(`${entrySupplierName(entry)} ${entrySubLabel(entry, invoices)}`, payeeSearch),
       ),
-    [payeeOrderedEntries, payeeSearch, invoices],
-  );
-
-  const payeeTableRows = useMemo(
-    () => buildPayeeTableRows(payeeFilteredEntries, lines),
-    [payeeFilteredEntries, lines],
+    [payeeStepEntries, payeeSearch, invoices],
   );
 
   const payeeListTotals = useMemo(() => {
@@ -3834,7 +3829,7 @@ function BillingComposePage() {
                 </Button>
               </div>
               <p className="text-xs text-muted-foreground">
-                각 행에서 지급처를 지정하거나, 체크한 뒤 오른쪽 위 일괄 적용으로 여러 건에 한 번에 넣습니다. 같은 입금처는 묶고, 그 안에서 공급자·작성일자 순으로 보여 줍니다.
+                각 행에서 지급처를 지정하거나, 체크한 뒤 오른쪽 위 일괄 적용으로 여러 건에 한 번에 넣습니다.
               </p>
               <Dialog open={payeeBulkOpen} onOpenChange={setPayeeBulkOpen}>
                 <DialogContent>
@@ -4002,8 +3997,7 @@ function BillingComposePage() {
                         </TableCell>
                       </TableRow>
                     )}
-                    {payeeTableRows.map((tableRow, idx) => {
-                      const { entry, payeeGroup } = tableRow;
+                    {payeeFilteredEntries.map((entry, idx) => {
                       const line = lineForEntry(entry);
                       const payeeKind = line.payee_kind ?? "supplier";
                       const payeeDone = isPayeeLineComplete(line);
@@ -4011,14 +4005,8 @@ function BillingComposePage() {
                       const payeeBankName = resolvePayeeBankName(line, selectedAccount, banks);
                       const kindBadge = entry.kind === "fire_insurance" ? entryKindBadge(entry) : null;
                       const grandTotal = entryPayeeGrandTotal(entry, invoiceWfAmounts);
-                      const payeeIds = payeeGroup?.ids ?? [entry.id];
-                      const showPayeeCells = !payeeGroup || payeeGroup.isFirst;
-                      const payeeStart =
-                        idx > 0 &&
-                        payeeDestinationKey(lines[entry.id]) !==
-                          payeeDestinationKey(lines[payeeTableRows[idx - 1].entry.id]);
                       return (
-                        <TableRow key={entry.id} className={payeeStart ? "h-[68px] border-t-2 border-amber-200" : "h-[68px]"}>
+                        <TableRow key={entry.id} className="h-[68px]">
                           <TableCell className="align-middle text-center whitespace-nowrap">
                             <Checkbox
                               checked={payeeBulkIds.has(entry.id)}
@@ -4045,17 +4033,12 @@ function BillingComposePage() {
                             {formatKRW(grandTotal)}
                           </TableCell>
 
-                          {showPayeeCells ? (
-                            <>
-                          <TableCell
-                            rowSpan={payeeGroup?.rowSpan}
-                            className="align-middle border-l border-amber-200 bg-amber-50/80 text-center hover:bg-amber-50/80 dark:border-amber-900 dark:bg-amber-950/25"
-                          >
+                          <TableCell className="align-middle border-l border-amber-200 bg-amber-50/80 text-center hover:bg-amber-50/80 dark:border-amber-900 dark:bg-amber-950/25">
                             <Select
                               value={payeeKind}
                               onValueChange={(v) => {
                                 const kind = v as "supplier" | "ops";
-                                patchPayeeOnIds(payeeIds, {
+                                updateLine(entry.id, {
                                   payee_kind: kind,
                                   payee_account_id: null,
                                   payee_bank_name: null,
@@ -4074,10 +4057,7 @@ function BillingComposePage() {
                               </SelectContent>
                             </Select>
                           </TableCell>
-                          <TableCell
-                            rowSpan={payeeGroup?.rowSpan}
-                            className="align-middle bg-amber-50/80 hover:bg-amber-50/80 dark:bg-amber-950/25"
-                          >
+                          <TableCell className="align-middle bg-amber-50/80 hover:bg-amber-50/80 dark:bg-amber-950/25">
                             {payeeKind === "ops" ? (
                               <div className="flex h-9 items-center justify-center rounded-md border bg-white px-2 text-sm">
                                 {VIRTUAL_ACCOUNT_BANK}
@@ -4089,7 +4069,7 @@ function BillingComposePage() {
                                 className="h-9 w-full min-w-[120px] bg-white"
                                 value={payeeBankName}
                                 onChange={(bankName) =>
-                                  patchPayeeOnIds(payeeIds, {
+                                  updateLine(entry.id, {
                                     payee_kind: "supplier",
                                     payee_bank_name: bankName,
                                     payee_account_number: null,
@@ -4101,16 +4081,13 @@ function BillingComposePage() {
                               />
                             )}
                           </TableCell>
-                          <TableCell
-                            rowSpan={payeeGroup?.rowSpan}
-                            className="align-middle bg-amber-50/80 hover:bg-amber-50/80 dark:bg-amber-950/25"
-                          >
+                          <TableCell className="align-middle bg-amber-50/80 hover:bg-amber-50/80 dark:bg-amber-950/25">
                             {payeeKind === "ops" ? (
                               <VirtualAccountPicker
                                 value={line.payee_account_id}
                                 accounts={virtualAccounts}
                                 onPick={(id) =>
-                                  patchPayeeOnIds(payeeIds, {
+                                  updateLine(entry.id, {
                                     payee_kind: "ops",
                                     payee_account_id: id,
                                     payee_bank_name: null,
@@ -4127,7 +4104,7 @@ function BillingComposePage() {
                                 value={formatAccountNumber(payeeBankName, line.payee_account_number)}
                                 disabled={!payeeBankName}
                                 onChange={(e) =>
-                                  patchPayeeOnIds(payeeIds, {
+                                  updateLine(entry.id, {
                                     payee_kind: "supplier",
                                     payee_account_number: e.target.value.replace(/\D/g, ""),
                                     payment_type: "direct",
@@ -4136,10 +4113,7 @@ function BillingComposePage() {
                               />
                             )}
                           </TableCell>
-                          <TableCell
-                            rowSpan={payeeGroup?.rowSpan}
-                            className="align-middle bg-amber-50/80 hover:bg-amber-50/80 dark:bg-amber-950/25"
-                          >
+                          <TableCell className="align-middle bg-amber-50/80 hover:bg-amber-50/80 dark:bg-amber-950/25">
                             {payeeKind === "ops" ? (
                               <div className="flex h-9 items-center justify-center rounded-md border bg-white px-2 text-sm">
                                 관세법인한주
@@ -4151,7 +4125,7 @@ function BillingComposePage() {
                                 value={line.payee_account_holder ?? ""}
                                 disabled={!payeeBankName}
                                 onChange={(e) =>
-                                  patchPayeeOnIds(payeeIds, {
+                                  updateLine(entry.id, {
                                     payee_kind: "supplier",
                                     payee_account_holder: e.target.value,
                                     payment_type: "direct",
@@ -4160,8 +4134,6 @@ function BillingComposePage() {
                               />
                             )}
                           </TableCell>
-                            </>
-                          ) : null}
                         </TableRow>
                       );
                     })}
@@ -4717,44 +4689,6 @@ function compareEntriesByPayeeSupplierDate(
   const nameCmp = entrySupplierName(a).localeCompare(entrySupplierName(b), "ko");
   if (nameCmp !== 0) return nameCmp;
   return entryIssueDate(a).localeCompare(entryIssueDate(b));
-}
-
-type PayeeTableRow = {
-  entry: SelectedEntry;
-  payeeGroup: { key: string; ids: string[]; rowSpan: number; isFirst: boolean } | null;
-};
-
-function buildPayeeTableRows(
-  entries: SelectedEntry[],
-  lines: Record<string, ComposeLine>,
-): PayeeTableRow[] {
-  const rows: PayeeTableRow[] = [];
-  let index = 0;
-  while (index < entries.length) {
-    const entry = entries[index];
-    const key = payeeDestinationKey(lines[entry.id]);
-    if (!key) {
-      rows.push({ entry, payeeGroup: null });
-      index += 1;
-      continue;
-    }
-    let next = index + 1;
-    while (next < entries.length && payeeDestinationKey(lines[entries[next].id]) === key) next += 1;
-    const grouped = entries.slice(index, next);
-    if (grouped.length === 1) {
-      rows.push({ entry, payeeGroup: null });
-    } else {
-      const ids = grouped.map((item) => item.id);
-      for (let i = 0; i < grouped.length; i++) {
-        rows.push({
-          entry: grouped[i],
-          payeeGroup: { key, ids, rowSpan: grouped.length, isFirst: i === 0 },
-        });
-      }
-    }
-    index = next;
-  }
-  return rows;
 }
 
 function payeeDestinationSpan(
