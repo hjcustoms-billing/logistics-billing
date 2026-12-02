@@ -3714,17 +3714,16 @@ function BillingComposePage() {
                   onClick={() => setPayeeBulkOpen(true)}
                 >
                   <Copy className="size-4" />
-                  선택 항목에 지급처 입력{payeeBulkIds.size > 0 ? ` (${payeeBulkIds.size})` : ""}
+                  일괄 적용{payeeBulkIds.size > 0 ? ` (${payeeBulkIds.size})` : ""}
                 </Button>
               </div>
               <p className="text-xs text-muted-foreground">
-                공급자를 검색하거나 체크박스로 항목을 고른 뒤, 지급처를 한 번에 입력합니다. 공급자 이름 줄의 체크박스를
-                누르면 그 공급자의 모든 건이 선택됩니다.
+                각 행에서 지급처를 지정하거나, 체크한 뒤 오른쪽 위 일괄 적용으로 여러 건에 한 번에 넣습니다.
               </p>
               <Dialog open={payeeBulkOpen} onOpenChange={setPayeeBulkOpen}>
                 <DialogContent>
                   <DialogHeader>
-                    <DialogTitle>선택 {payeeBulkIds.size}건 지급처 입력</DialogTitle>
+                    <DialogTitle>일괄 적용 · {payeeBulkIds.size}건</DialogTitle>
                     <p className="text-xs text-muted-foreground">
                       대상 공급자:{" "}
                       {payeeBulkSupplierNames.length <= 3
@@ -3826,7 +3825,7 @@ function BillingComposePage() {
                       취소
                     </Button>
                     <Button type="button" onClick={applyPayeeBulk}>
-                      선택 {payeeBulkIds.size}건에 적용
+                      일괄 적용
                     </Button>
                   </DialogFooter>
                 </DialogContent>
@@ -3880,11 +3879,10 @@ function BillingComposePage() {
                       const payeeDone = isPayeeLineComplete(line);
                       const selectedAccount = line.payee_kind === "ops" ? accounts.find((a) => a.id === line.payee_account_id) : undefined;
                       const payeeBankName = resolvePayeeBankName(line, selectedAccount, banks);
-                      const payeeCellClass = payeeDone ? "align-middle text-center" : "align-middle text-center bg-muted/30";
                       const kindBadge = entry.kind === "fire_insurance" ? entryKindBadge(entry) : null;
                       const grandTotal = entryPayeeGrandTotal(entry, invoiceWfAmounts);
                       return (
-                        <TableRow key={entry.id} className="h-[60px]">
+                        <TableRow key={entry.id} className="h-[68px]">
                           <TableCell className="align-middle text-center whitespace-nowrap">
                             <Checkbox
                               checked={payeeBulkIds.has(entry.id)}
@@ -3911,35 +3909,106 @@ function BillingComposePage() {
                             {formatKRW(grandTotal)}
                           </TableCell>
 
-                          <TableCell className={`${payeeCellClass} text-center`}>
-                            {payeeDone ? (
-                              <span className="text-sm">{payeeKind === "ops" ? "옵스" : "매입처"}</span>
+                          <TableCell className="align-middle text-center">
+                            <Select
+                              value={payeeKind}
+                              onValueChange={(v) => {
+                                const kind = v as "supplier" | "ops";
+                                updateLine(entry.id, {
+                                  payee_kind: kind,
+                                  payee_account_id: null,
+                                  payee_bank_name: null,
+                                  payee_account_number: null,
+                                  payee_account_holder: null,
+                                  payment_type: kind === "ops" ? "virtual_account" : "direct",
+                                });
+                              }}
+                            >
+                              <SelectTrigger className={`h-9 w-[96px] ${payeeDone ? "" : "border-amber-400"}`}>
+                                <SelectValue />
+                              </SelectTrigger>
+                              <SelectContent>
+                                <SelectItem value="supplier">매입처</SelectItem>
+                                <SelectItem value="ops">옵스</SelectItem>
+                              </SelectContent>
+                            </Select>
+                          </TableCell>
+                          <TableCell className="align-middle">
+                            {payeeKind === "ops" ? (
+                              <div className="flex h-9 items-center justify-center rounded-md border bg-muted/40 px-2 text-sm">
+                                {VIRTUAL_ACCOUNT_BANK}
+                              </div>
                             ) : (
-                              <Badge variant="outline" className="border-amber-500 text-amber-700 dark:text-amber-400">
-                                미지정
-                              </Badge>
+                              <BankSelect
+                                banks={banks}
+                                showAdd={false}
+                                className="h-9 w-full min-w-[120px]"
+                                value={payeeBankName}
+                                onChange={(bankName) =>
+                                  updateLine(entry.id, {
+                                    payee_kind: "supplier",
+                                    payee_bank_name: bankName,
+                                    payee_account_number: null,
+                                    payee_account_holder: null,
+                                    payee_account_id: null,
+                                    payment_type: "direct",
+                                  })
+                                }
+                              />
                             )}
                           </TableCell>
-                          <TableCell className={payeeCellClass}>
-                            <span className="text-sm">
-                              {payeeKind === "ops" ? VIRTUAL_ACCOUNT_BANK : payeeBankName || "-"}
-                            </span>
+                          <TableCell className="align-middle">
+                            {payeeKind === "ops" ? (
+                              <VirtualAccountPicker
+                                value={line.payee_account_id}
+                                accounts={virtualAccounts}
+                                onPick={(id) =>
+                                  updateLine(entry.id, {
+                                    payee_kind: "ops",
+                                    payee_account_id: id,
+                                    payee_bank_name: null,
+                                    payee_account_number: null,
+                                    payee_account_holder: null,
+                                    payment_type: "virtual_account",
+                                  })
+                                }
+                              />
+                            ) : (
+                              <Input
+                                className="h-9 font-mono text-sm"
+                                placeholder="계좌번호"
+                                value={formatAccountNumber(payeeBankName, line.payee_account_number)}
+                                disabled={!payeeBankName}
+                                onChange={(e) =>
+                                  updateLine(entry.id, {
+                                    payee_kind: "supplier",
+                                    payee_account_number: e.target.value.replace(/\D/g, ""),
+                                    payment_type: "direct",
+                                  })
+                                }
+                              />
+                            )}
                           </TableCell>
-                          <TableCell className={payeeCellClass}>
-                            <span className="text-sm tabular-nums">
-                              {payeeKind === "ops"
-                                ? selectedAccount
-                                  ? formatAccountNumber(VIRTUAL_ACCOUNT_BANK, selectedAccount.account_number)
-                                  : "-"
-                                : line.payee_account_number
-                                  ? formatAccountNumber(payeeBankName, line.payee_account_number)
-                                  : "-"}
-                            </span>
-                          </TableCell>
-                          <TableCell className={payeeCellClass}>
-                            <span className="break-all text-sm">
-                              {payeeKind === "ops" ? "관세법인한주" : line.payee_account_holder?.trim() || "-"}
-                            </span>
+                          <TableCell className="align-middle">
+                            {payeeKind === "ops" ? (
+                              <div className="flex h-9 items-center justify-center rounded-md border bg-muted/40 px-2 text-sm">
+                                관세법인한주
+                              </div>
+                            ) : (
+                              <Input
+                                className="h-9 text-sm"
+                                placeholder="예금주명"
+                                value={line.payee_account_holder ?? ""}
+                                disabled={!payeeBankName}
+                                onChange={(e) =>
+                                  updateLine(entry.id, {
+                                    payee_kind: "supplier",
+                                    payee_account_holder: e.target.value,
+                                    payment_type: "direct",
+                                  })
+                                }
+                              />
+                            )}
                           </TableCell>
                         </TableRow>
                       );
@@ -4652,7 +4721,7 @@ function VirtualAccountPicker({
       }}
     >
       <PopoverTrigger asChild>
-        <Button type="button" variant="outline" className="h-10 w-full justify-start">
+        <Button type="button" variant="outline" className="h-9 w-full justify-start text-sm">
           {selected ? selected.payee_name : "가상계좌 검색/선택"}
         </Button>
       </PopoverTrigger>
