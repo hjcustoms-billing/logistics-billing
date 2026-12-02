@@ -1266,7 +1266,13 @@ function BillingComposePage() {
   }, [lineList]);
 
   const canGoToCostStep = availableBillingMonths.length > 0;
-  const canGoToPayeeStep = !!shipperId;
+  const hasBillableItems =
+    currentMonthInvoices.some((inv) => !usedInvoiceIds.has(inv.id)) ||
+    unbilledInvoices.length > 0 ||
+    Object.values(fireInsuranceItems).some((item) =>
+      isOpenMonthCostInvoice(item.issue_date, billingMonth, closedMonths),
+    );
+  const canGoToPayeeStep = !!shipperId && hasBillableItems;
   const canGoToConfirmStep = lineList.length > 0 && lineList.every(isPayeeLineComplete);
   const hasComposeLineDraft = Object.keys(lines).length > 0;
   const confirmNeedsPayeeStep =
@@ -1973,22 +1979,23 @@ function BillingComposePage() {
   }
 
   function ensureBillableSelection() {
-    const hasCost = [...selectedIds].some(
+    const selectedCost = [...selectedIds].filter(
       (id) =>
         isFireInsuranceEntryId(id) ||
         currentMonthInvoices.some((inv) => inv.id === id && !usedInvoiceIds.has(inv.id)),
     );
-    if (!hasCost) {
-      setSelectedIds(
-        new Set([
-          ...currentMonthInvoices.filter((inv) => !usedInvoiceIds.has(inv.id)).map((inv) => inv.id),
-          ...sortedFireInsuranceItems.map((item) => item.id),
-        ]),
-      );
-    }
-    if (selectedUnbilledIds.size === 0 && unbilledInvoices.length > 0) {
-      setSelectedUnbilledIds(new Set(unbilledInvoices.map((inv) => inv.id)));
-    }
+    const nextCostIds =
+      selectedCost.length > 0
+        ? selectedCost
+        : [
+            ...currentMonthInvoices.filter((inv) => !usedInvoiceIds.has(inv.id)).map((inv) => inv.id),
+            ...sortedFireInsuranceItems.map((item) => item.id),
+          ];
+    const nextUnbilledIds =
+      selectedUnbilledIds.size > 0 ? [...selectedUnbilledIds] : unbilledInvoices.map((inv) => inv.id);
+    setSelectedIds(new Set(nextCostIds));
+    setSelectedUnbilledIds(new Set(nextUnbilledIds));
+    return nextCostIds.length + nextUnbilledIds.length > 0;
   }
 
   function changeStep(v: string) {
@@ -1997,7 +2004,7 @@ function BillingComposePage() {
       return;
     }
     if ((v === "2" || v === "3") && !canGoToPayeeStep) {
-      toast.error("화주를 선택하세요");
+      toast.error(!shipperId ? "화주를 선택하세요" : "청구할 매입 건이 없습니다");
       return;
     }
     if (v === "2" || v === "3") ensureBillableSelection();
@@ -2031,7 +2038,8 @@ function BillingComposePage() {
   function goNext() {
     if (step === "1") {
       if (!shipperId) return toast.error("화주를 선택하세요");
-      ensureBillableSelection();
+      if (!hasBillableItems) return toast.error("청구할 매입 건이 없습니다");
+      if (!ensureBillableSelection()) return toast.error("청구할 매입 건이 없습니다");
       if (rejectOutOfBillingMonthSelection()) return;
       setStep("2");
       return;
