@@ -1116,36 +1116,6 @@ function BillingComposePage() {
     [sortedInvoices, billingMonth, closedMonths, shipperId, authUser?.id],
   );
 
-  const unbilledTotal = useMemo(
-    () =>
-      unbilledInvoices.reduce(
-        (sum, inv) => sum + invoicePurchaseGrandTotal(inv, invoiceWfAmounts),
-        0,
-      ),
-    [unbilledInvoices, invoiceWfAmounts],
-  );
-
-  const unbilledPlannedSalesTotal = useMemo(
-    () =>
-      unbilledInvoices.reduce((sum, inv) => {
-        const raw = plannedSalesAmounts[inv.id] ?? (inv.planned_sales_amount ? String(inv.planned_sales_amount) : "");
-        const amount = raw.trim() === "" ? 0 : Number(raw.replace(/,/g, ""));
-        return sum + (Number.isNaN(amount) ? 0 : amount);
-      }, 0),
-    [unbilledInvoices, plannedSalesAmounts],
-  );
-
-  const selectedUnbilledSalesTotal = useMemo(
-    () =>
-      unbilledInvoices.reduce((sum, inv) => {
-        if (!selectedUnbilledIds.has(inv.id)) return sum;
-        const raw = plannedSalesAmounts[inv.id] ?? (inv.planned_sales_amount ? String(inv.planned_sales_amount) : "");
-        const amount = raw.trim() === "" ? 0 : Number(raw.replace(/,/g, ""));
-        return sum + (Number.isNaN(amount) ? 0 : amount);
-      }, 0),
-    [unbilledInvoices, selectedUnbilledIds, plannedSalesAmounts],
-  );
-
   useEffect(() => {
     if (!draftHydrated || !invoicesLoaded) return;
     const valid = new Set(unbilledInvoices.map((inv) => inv.id));
@@ -1296,7 +1266,7 @@ function BillingComposePage() {
   }, [lineList]);
 
   const canGoToCostStep = availableBillingMonths.length > 0;
-  const canGoToPayeeStep = !!shipperId && (selectedIds.size > 0 || selectedUnbilledIds.size > 0);
+  const canGoToPayeeStep = !!shipperId;
   const canGoToConfirmStep = lineList.length > 0 && lineList.every(isPayeeLineComplete);
   const hasComposeLineDraft = Object.keys(lines).length > 0;
   const confirmNeedsPayeeStep =
@@ -2002,15 +1972,35 @@ function BillingComposePage() {
     return true;
   }
 
+  function ensureBillableSelection() {
+    const hasCost = [...selectedIds].some(
+      (id) =>
+        isFireInsuranceEntryId(id) ||
+        currentMonthInvoices.some((inv) => inv.id === id && !usedInvoiceIds.has(inv.id)),
+    );
+    if (!hasCost) {
+      setSelectedIds(
+        new Set([
+          ...currentMonthInvoices.filter((inv) => !usedInvoiceIds.has(inv.id)).map((inv) => inv.id),
+          ...sortedFireInsuranceItems.map((item) => item.id),
+        ]),
+      );
+    }
+    if (selectedUnbilledIds.size === 0 && unbilledInvoices.length > 0) {
+      setSelectedUnbilledIds(new Set(unbilledInvoices.map((inv) => inv.id)));
+    }
+  }
+
   function changeStep(v: string) {
     if (v !== "1" && !shipperId) {
       toast.error("화주를 먼저 선택하세요");
       return;
     }
     if ((v === "2" || v === "3") && !canGoToPayeeStep) {
-      toast.error(!shipperId ? "화주를 선택하세요" : "비용 항목 또는 미청구 매입을 1건 이상 선택하세요");
+      toast.error("화주를 선택하세요");
       return;
     }
+    if (v === "2" || v === "3") ensureBillableSelection();
     if ((v === "2" || v === "3") && rejectOutOfBillingMonthSelection()) return;
     if (v === "3" && !canGoToConfirmStep) {
       toast.error("모든 항목에 지급처를 선택하세요");
@@ -2041,9 +2031,8 @@ function BillingComposePage() {
   function goNext() {
     if (step === "1") {
       if (!shipperId) return toast.error("화주를 선택하세요");
-      if (!canGoToPayeeStep) return toast.error("비용 항목 또는 미청구 매입을 1건 이상 선택하세요");
+      ensureBillableSelection();
       if (rejectOutOfBillingMonthSelection()) return;
-      syncLinesForPayeeStep();
       setStep("2");
       return;
     }
@@ -2073,6 +2062,11 @@ function BillingComposePage() {
     if (step === "2") setStep("1");
     else if (step === "3") setStep("2");
   }
+
+  useEffect(() => {
+    if (step !== "2" && step !== "3") return;
+    void syncLinesForPayeeStep();
+  }, [step, selectedIds, selectedUnbilledIds]);
 
   function updateLine(entryId: string, patch: Partial<ComposeLine>) {
     setLines((prev) => {
@@ -3011,6 +3005,20 @@ function BillingComposePage() {
     },
   });
 
+  const unbilledInvoiceStats = useMemo(() => {
+    let supply = 0;
+    let vat = 0;
+    let invoiceTotal = 0;
+    let wfTotal = 0;
+    for (const inv of unbilledInvoices) {
+      supply += Number(inv.supply_amount || 0);
+      vat += Number(inv.vat_amount || 0);
+      invoiceTotal += Number(inv.total_amount || 0);
+      wfTotal += Number(invoiceWfAmounts[inv.id] || 0);
+    }
+    return { supply, vat, invoiceTotal, wfTotal, total: invoiceTotal + wfTotal };
+  }, [unbilledInvoices, invoiceWfAmounts]);
+
   const unbilledSection = (
       <div ref={unbilledSectionRef} className="scroll-mt-4 space-y-3 rounded-2xl border border-amber-200 bg-amber-50/80 dark:border-amber-900 dark:bg-amber-950/30 p-4">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
@@ -3019,16 +3027,8 @@ function BillingComposePage() {
               미청구 매입 {unbilledInvoices.length}건
             </h3>
             <p className="text-sm text-muted-foreground mt-1 tabular-nums">
-              매입 총합계 {formatKRW(unbilledTotal)}
-              {unbilledPlannedSalesTotal > 0 && (
-                <>{" · "}청구금액 {formatKRW(unbilledPlannedSalesTotal)}</>
-              )}
-              {selectedUnbilledIds.size > 0 && (
-                <>
-                  {" · "}선택 {selectedUnbilledIds.size}건 · 청구금액{" "}
-                  {formatKRW(selectedUnbilledSalesTotal)}
-                </>
-              )}
+              매입 총합계 {formatKRW(unbilledInvoiceStats.total)}
+              {selectedUnbilledIds.size > 0 && <>{" · "}선택 {selectedUnbilledIds.size}건</>}
             </p>
           </div>
           <div className="flex flex-wrap items-end gap-2">
@@ -3043,19 +3043,6 @@ function BillingComposePage() {
               {selectedUnbilledIds.size === unbilledInvoices.length && unbilledInvoices.length > 0
                 ? "선택 해제"
                 : "전체 선택"}
-            </Button>
-            <div className="space-y-1">
-              <Label className="text-xs text-muted-foreground">청구 예정월 일괄</Label>
-              <Input
-                type="month"
-                className="h-9 w-[150px]"
-                value={bulkUnbilledPlannedMonth}
-                onChange={(e) => setBulkUnbilledPlannedMonth(e.target.value)}
-              />
-            </div>
-            <Button type="button" variant="secondary" className="h-9" onClick={applyBulkUnbilledPlannedMonth}>
-              <Copy className="size-4" />
-              {selectedUnbilledIds.size > 0 ? `선택 ${selectedUnbilledIds.size}건 적용` : "전체 적용"}
             </Button>
           </div>
         </div>
@@ -3077,24 +3064,27 @@ function BillingComposePage() {
                 <TableHead className="text-center whitespace-nowrap">작성일</TableHead>
                 <TableHead className="text-center whitespace-nowrap">공급자</TableHead>
                 <TableHead className="text-center whitespace-nowrap">품목</TableHead>
-                <TableHead className="text-right whitespace-nowrap">매입 총합계</TableHead>
-                <TableHead className="min-w-[150px] text-center whitespace-nowrap">청구일</TableHead>
-                <TableHead className="text-right min-w-[120px] whitespace-nowrap">청구금액</TableHead>
-                <TableHead className="min-w-[150px] text-center whitespace-nowrap">청구 예정월</TableHead>
+                <TableHead className="text-right whitespace-nowrap">공급가액</TableHead>
+                <TableHead className="text-right whitespace-nowrap">부가세</TableHead>
+                <TableHead className="text-right whitespace-nowrap">합계</TableHead>
+                <TableHead className="text-right min-w-[110px] whitespace-nowrap">W/F</TableHead>
+                <TableHead className="text-right whitespace-nowrap">총합계</TableHead>
+                <TableHead className="text-center whitespace-nowrap">파일</TableHead>
+                <TableHead className="w-20 text-center whitespace-nowrap"></TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {unbilledInvoices.length === 0 && (
                 <TableRow>
-                  <TableCell colSpan={9} className="py-6 text-center text-sm text-muted-foreground whitespace-nowrap">
+                  <TableCell colSpan={12} className="py-6 text-center text-sm text-muted-foreground whitespace-nowrap">
                     —
                   </TableCell>
                 </TableRow>
               )}
               {unbilledInvoices.map((inv, idx) => {
-                const purchaseTotal = invoicePurchaseGrandTotal(inv, invoiceWfAmounts);
-                const salesRaw = plannedSalesForInvoice(inv);
                 const checked = selectedUnbilledIds.has(inv.id);
+                const wfAmount = Number(invoiceWfAmounts[inv.id] || 0);
+                const grandTotal = inv.total_amount + wfAmount;
                 return (
                 <TableRow
                   key={inv.id}
@@ -3122,38 +3112,25 @@ function BillingComposePage() {
                       {inv.item_name}
                     </div>
                   </TableCell>
-                  <TableCell className="text-right tabular-nums font-semibold whitespace-nowrap">{formatKRW(purchaseTotal)}</TableCell>
-                  <TableCell className="text-center whitespace-nowrap">
-                    {unbilledSalesDates[inv.id] === SALES_INVOICE_ISSUE_SCHEDULED ? (
-                      <span className="text-sm font-medium">발행예정</span>
-                    ) : (
-                      <Input
-                        type="date"
-                        className="h-9 w-[150px] bg-background"
-                        value={/^\d{4}-\d{2}-\d{2}$/.test(unbilledSalesDates[inv.id] ?? "") ? unbilledSalesDates[inv.id] : ""}
-                        onChange={(e) =>
-                          setUnbilledSalesDates((prev) => ({ ...prev, [inv.id]: e.target.value }))
-                        }
-                      />
-                    )}
+                  <TableCell className="text-right tabular-nums whitespace-nowrap">{formatKRW(inv.supply_amount)}</TableCell>
+                  <TableCell className={vatMismatchClass(inv.supply_amount, inv.vat_amount, { base: "text-right tabular-nums" })}>
+                    {formatKRW(inv.vat_amount)}
                   </TableCell>
+                  <TableCell className="text-right tabular-nums font-semibold whitespace-nowrap">{formatKRW(inv.total_amount)}</TableCell>
                   <TableCell className="text-right whitespace-nowrap">
                     <Input
                       inputMode="numeric"
-                      className="h-9 w-[120px] ml-auto text-right tabular-nums bg-background"
+                      className="h-9 w-[108px] ml-auto text-right tabular-nums bg-background"
                       placeholder="0"
-                      value={formatAmountInput(salesRaw)}
-                      onChange={(e) => updatePlannedSalesAmount(inv.id, e.target.value.replace(/,/g, ""))}
+                      value={formatAmountInput(invoiceWfAmounts[inv.id] ?? "")}
+                      onChange={(e) => setInvoiceWfAmount(inv.id, e.target.value)}
                     />
                   </TableCell>
+                  <TableCell className="text-right tabular-nums font-semibold whitespace-nowrap">{formatKRW(grandTotal)}</TableCell>
                   <TableCell className="text-center whitespace-nowrap">
-                    <Input
-                      type="month"
-                      className="h-9 w-[150px] bg-background"
-                      value={plannedMonthForInvoice(inv)}
-                      onChange={(e) => updatePlannedBillingMonth(inv.id, e.target.value)}
-                    />
+                    <InvoiceFileNamePopover path={inv.source_file_url} pendingName={stashedFileNames[inv.id]} />
                   </TableCell>
+                  <TableCell className="text-center whitespace-nowrap" />
                 </TableRow>
                 );
               })}
@@ -3164,10 +3141,12 @@ function BillingComposePage() {
                   <TableCell colSpan={5} className="text-center whitespace-nowrap">
                     합계 · {unbilledInvoices.length}건
                   </TableCell>
-                  <TableCell className="text-right tabular-nums whitespace-nowrap">{formatKRW(unbilledTotal)}</TableCell>
-                  <TableCell />
-                  <TableCell className="text-right tabular-nums whitespace-nowrap">{formatKRW(unbilledPlannedSalesTotal)}</TableCell>
-                  <TableCell />
+                  <TableCell className="text-right tabular-nums whitespace-nowrap">{formatKRW(unbilledInvoiceStats.supply)}</TableCell>
+                  <TableCell className="text-right tabular-nums whitespace-nowrap">{formatKRW(unbilledInvoiceStats.vat)}</TableCell>
+                  <TableCell className="text-right tabular-nums whitespace-nowrap">{formatKRW(unbilledInvoiceStats.invoiceTotal)}</TableCell>
+                  <TableCell className="text-right tabular-nums whitespace-nowrap">{formatKRW(unbilledInvoiceStats.wfTotal)}</TableCell>
+                  <TableCell className="text-right tabular-nums whitespace-nowrap">{formatKRW(unbilledInvoiceStats.total)}</TableCell>
+                  <TableCell colSpan={2} />
                 </TableRow>
               </TableFooter>
             )}
