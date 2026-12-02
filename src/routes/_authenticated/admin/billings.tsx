@@ -17,7 +17,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Textarea } from "@/components/ui/textarea";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { BILLING_STATUSES, formatKRW, formatYearMonth, labelOf, previousMonthYm } from "@/lib/domain";
+import { BILLING_STATUSES, formatIssueDate, formatKRW, formatYearMonth, labelOf, previousMonthYm } from "@/lib/domain";
 import { listBillingMonthsFromPast } from "@/lib/billing-month-cutoffs";
 import { getBillingMonthCutoffs } from "@/lib/billing-month-cutoffs.functions";
 import {
@@ -486,6 +486,10 @@ function BillingDetailDialog({
               <Info label="부가세" value={`${formatKRW(detail.total_vat)}원`} />
               <Info label="합계" value={`${formatKRW(detail.total_amount)}원`} />
               <Info label="제출일" value={detail.created_at.slice(0, 10)} />
+              <Info
+                label="지급일자"
+                value={detail.status === "paid" ? formatIssueDate(detail.paid_at || detail.updated_at) || "-" : "-"}
+              />
             </div>
 
             {detail.memo && (

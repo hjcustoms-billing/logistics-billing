@@ -8,7 +8,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { formatKRW, labelOf, BILLING_STATUSES } from "@/lib/domain";
+import { formatIssueDate, formatKRW, labelOf, BILLING_STATUSES } from "@/lib/domain";
 import { teamNameFromBilling, type BillingDetail } from "@/lib/billing-queries";
 import { ClipboardCheck, Download } from "lucide-react";
 
@@ -60,6 +60,10 @@ export function BillingDetailDialog({
               <Info label="부가세" value={`${formatKRW(detail.total_vat)}원`} />
               <Info label="합계" value={`${formatKRW(detail.total_amount)}원`} />
               <Info label="제출일" value={detail.created_at.slice(0, 10)} />
+              <Info
+                label="지급일자"
+                value={detail.status === "paid" ? formatIssueDate(detail.paid_at || detail.updated_at) || "-" : "-"}
+              />
             </div>
 
             {detail.memo && (

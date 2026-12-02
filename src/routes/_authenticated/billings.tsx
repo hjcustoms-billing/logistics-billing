@@ -143,20 +143,21 @@ function BillingsPage() {
               <TableHead>매출 청구</TableHead>
               <TableHead>제출일자</TableHead>
               <TableHead>상태</TableHead>
+              <TableHead>지급일자</TableHead>
               <TableHead className="w-32"></TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
             {isLoading && (
               <TableRow>
-                <TableCell colSpan={7} className="text-center text-sm text-muted-foreground py-12">
+                <TableCell colSpan={8} className="text-center text-sm text-muted-foreground py-12">
                   불러오는 중...
                 </TableCell>
               </TableRow>
             )}
             {!isLoading && data?.length === 0 && (
               <TableRow>
-                <TableCell colSpan={7} className="text-center text-sm text-muted-foreground py-12">
+                <TableCell colSpan={8} className="text-center text-sm text-muted-foreground py-12">
                   작성된 청구서가 없습니다
                 </TableCell>
               </TableRow>
@@ -268,6 +269,11 @@ function BillingsPage() {
   );
 }
 
+function formatPaidAt(b: BillingListRow) {
+  if (b.status !== "paid") return "-";
+  return formatIssueDate(b.paid_at || b.updated_at) || "-";
+}
+
 function salesClaimBadgeVariant(label: BillingListRow["sales_claim_label"]) {
   if (label === "청구완료") return "default" as const;
   if (label === "청구 확인") return "secondary" as const;
@@ -328,6 +334,7 @@ function BillingRow({
           </Badge>
         )}
       </TableCell>
+      <TableCell className="tabular-nums">{formatPaidAt(b)}</TableCell>
       <TableCell>
         <div className="flex justify-end gap-1">
           <Button

@@ -248,6 +248,7 @@ export type Database = {
           memo: string | null
           review_comment: string | null
           owner_user_id: string | null
+          paid_at: string | null
           shipper_id: string
           status: Database["public"]["Enums"]["billing_status"]
           total_amount: number
@@ -265,6 +266,7 @@ export type Database = {
           memo?: string | null
           review_comment?: string | null
           owner_user_id?: string | null
+          paid_at?: string | null
           shipper_id: string
           status?: Database["public"]["Enums"]["billing_status"]
           total_amount?: number
@@ -282,6 +284,7 @@ export type Database = {
           memo?: string | null
           review_comment?: string | null
           owner_user_id?: string | null
+          paid_at?: string | null
           shipper_id?: string
           status?: Database["public"]["Enums"]["billing_status"]
           total_amount?: number

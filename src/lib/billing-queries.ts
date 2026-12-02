@@ -4,6 +4,7 @@ import {
   isMissingBillingItemsSalesColumn,
   isMissingErpVendorCodeColumn,
   isMissingOwnerUserIdColumn,
+  isMissingPaidAtColumn,
   isMissingPlannedBillingFieldsColumn,
 } from "@/lib/errors";
 import { lookupErpVendorCode, fetchErpVendorCodeMap } from "@/lib/company-queries";
@@ -28,6 +29,8 @@ export type BillingListRow = {
   memo: string | null;
   review_comment: string | null;
   created_at: string;
+  updated_at?: string | null;
+  paid_at?: string | null;
   shipper: { name: string } | null;
   item_count?: number;
   /** 직원 청구 내역: 청구일자 선택·발행예정·관리자 청구 확인을 한 칸으로 표시 */
@@ -90,15 +93,27 @@ export type UnbilledEmployeeGroup = {
   carryoverCount: number;
 };
 
+const LIST_SELECT_BASE_NO_PAID = `
+  id,billing_month,issue_date,status,total_amount,total_supply,total_vat,
+  manager_name,memo,review_comment,created_at,updated_at,
+  shipper:companies!billings_shipper_id_fkey(name)
+`;
+
 const LIST_SELECT_BASE = `
   id,billing_month,issue_date,status,total_amount,total_supply,total_vat,
-  manager_name,memo,review_comment,created_at,
+  manager_name,memo,review_comment,created_at,updated_at,paid_at,
+  shipper:companies!billings_shipper_id_fkey(name)
+`;
+
+const LIST_SELECT_FULL_NO_PAID = `
+  id,billing_month,issue_date,status,total_amount,total_supply,total_vat,
+  manager_name,team_name,memo,review_comment,created_at,updated_at,
   shipper:companies!billings_shipper_id_fkey(name)
 `;
 
 const LIST_SELECT_FULL = `
   id,billing_month,issue_date,status,total_amount,total_supply,total_vat,
-  manager_name,team_name,memo,review_comment,created_at,
+  manager_name,team_name,memo,review_comment,created_at,updated_at,paid_at,
   shipper:companies!billings_shipper_id_fkey(name)
 `;
 
@@ -124,11 +139,13 @@ const ITEMS_SELECT_MINIMAL = `
 
 const DETAIL_HEADER_FULL = `
   id,billing_month,issue_date,status,total_amount,total_supply,total_vat,
-  manager_name,team_name,memo,review_comment,created_at,
+  manager_name,team_name,memo,review_comment,created_at,updated_at,paid_at,
   shipper:companies!billings_shipper_id_fkey(name)
 `;
 
+const DETAIL_HEADER_FULL_NO_PAID = LIST_SELECT_FULL_NO_PAID;
 const DETAIL_HEADER_BASE = LIST_SELECT_BASE;
+const DETAIL_HEADER_BASE_NO_PAID = LIST_SELECT_BASE_NO_PAID;
 
 export function teamNameFromBilling(row: { team_name?: string | null; memo?: string | null }): string {
   if (row.team_name?.trim()) return row.team_name.trim();
@@ -206,6 +223,7 @@ function normalizeBillingListRow(
   return {
     ...rest,
     team_name: rest.team_name ?? null,
+    paid_at: rest.paid_at ?? null,
     item_count: itemCountFromRow(row),
   };
 }
@@ -470,38 +488,42 @@ export async function fetchBillingPurchaseIssueMonths(): Promise<Record<string, 
   return Object.fromEntries([...months].map(([id, set]) => [id, [...set]]));
 }
 
+function billingListSelects() {
+  return [LIST_SELECT_FULL, LIST_SELECT_FULL_NO_PAID, LIST_SELECT_BASE, LIST_SELECT_BASE_NO_PAID];
+}
+
+function isRetryableBillingListError(error: unknown) {
+  return isMissingBillingsTeamNameColumn(error) || isMissingPaidAtColumn(error);
+}
+
 export async function fetchBillingsList(): Promise<BillingListRow[]> {
-  let { data, error } = await supabase.from("billings").select(LIST_SELECT_FULL).order("created_at", { ascending: false });
-  if (error && isMissingBillingsTeamNameColumn(error)) {
-    ({ data, error } = await supabase.from("billings").select(LIST_SELECT_BASE).order("created_at", { ascending: false }));
+  let lastError: unknown = null;
+  for (const select of billingListSelects()) {
+    const { data, error } = await supabase.from("billings").select(select).order("created_at", { ascending: false });
+    if (!error) return ((data ?? []) as BillingListRow[]).map((row) => normalizeBillingListRow(row));
+    lastError = error;
+    if (!isRetryableBillingListError(error)) throw error;
   }
-  if (error) throw error;
-  return ((data ?? []) as BillingListRow[]).map((row) => normalizeBillingListRow(row));
+  throw lastError;
 }
 
 /** 본인이 제출한 청구서만 조회 */
 export async function fetchBillingsListForUser(userId: string): Promise<BillingListRow[]> {
-  const selectFull = `${LIST_SELECT_FULL},owner_user_id,billing_items(count)`;
-  const selectBase = `${LIST_SELECT_BASE},owner_user_id,billing_items(count)`;
-
-  let { data, error } = await supabase
-    .from("billings")
-    .select(selectFull)
-    .eq("owner_user_id", userId)
-    .order("created_at", { ascending: false });
-
-  if (error && isMissingOwnerUserIdColumn(error)) {
-    return [];
-  }
-  if (error && isMissingBillingsTeamNameColumn(error)) {
-    ({ data, error } = await supabase
+  let lastError: unknown = null;
+  for (const select of billingListSelects()) {
+    const { data, error } = await supabase
       .from("billings")
-      .select(selectBase)
+      .select(`${select},owner_user_id,billing_items(count)`)
       .eq("owner_user_id", userId)
-      .order("created_at", { ascending: false }));
+      .order("created_at", { ascending: false });
+    if (error && isMissingOwnerUserIdColumn(error)) return [];
+    if (!error) {
+      return attachSalesClaimLabels(((data ?? []) as BillingListRow[]).map((row) => normalizeBillingListRow(row)));
+    }
+    lastError = error;
+    if (!isRetryableBillingListError(error)) throw error;
   }
-  if (error) throw error;
-  return attachSalesClaimLabels(((data ?? []) as BillingListRow[]).map((row) => normalizeBillingListRow(row)));
+  throw lastError;
 }
 
 export async function fetchBillingDetailOwned(id: string, userId: string): Promise<BillingDetail> {
@@ -519,26 +541,24 @@ export async function fetchBillingDetailOwned(id: string, userId: string): Promi
 }
 
 export async function fetchBillingDetail(id: string): Promise<BillingDetail> {
-  let { data, error } = await supabase
-    .from("billings")
-    .select(DETAIL_HEADER_FULL)
-    .eq("id", id)
-    .single();
-
-  if (error && isMissingBillingsTeamNameColumn(error)) {
-    ({ data, error } = await supabase
-      .from("billings")
-      .select(DETAIL_HEADER_BASE)
-      .eq("id", id)
-      .single());
+  const headers = [DETAIL_HEADER_FULL, DETAIL_HEADER_FULL_NO_PAID, DETAIL_HEADER_BASE, DETAIL_HEADER_BASE_NO_PAID];
+  let lastError: unknown = null;
+  let row: BillingListRow | null = null;
+  for (const header of headers) {
+    const { data, error } = await supabase.from("billings").select(header).eq("id", id).single();
+    if (!error) {
+      row = data as unknown as BillingListRow;
+      break;
+    }
+    lastError = error;
+    if (!isRetryableBillingListError(error)) throw error;
   }
-
-  if (error) throw error;
-  const row = data as unknown as BillingListRow;
+  if (!row) throw lastError;
   const items = await fetchBillingItemsForBilling(id);
   return {
     ...row,
     team_name: row.team_name ?? null,
+    paid_at: row.paid_at ?? null,
     items,
   };
 }
@@ -561,7 +581,7 @@ export function isBillingItemPaymentReady(item: BillingItemRow) {
 }
 
 export async function updateBillingStatus(id: string, status: string, reviewComment?: string | null) {
-  const patch: { status: string; review_comment?: string | null } = { status };
+  const patch: { status: string; review_comment?: string | null; paid_at?: string | null } = { status };
   if (status === "rejected") {
     const comment = reviewComment?.trim() ?? "";
     if (!comment) throw new Error("반려 의견을 입력하세요");
@@ -569,7 +589,15 @@ export async function updateBillingStatus(id: string, status: string, reviewComm
   } else if (status === "review" || status === "pending_payment") {
     patch.review_comment = null;
   }
+  if (status === "paid") patch.paid_at = new Date().toISOString();
+  else patch.paid_at = null;
   const { error } = await supabase.from("billings").update(patch as never).eq("id", id);
+  if (error && isMissingPaidAtColumn(error)) {
+    const { paid_at: _paidAt, ...withoutPaidAt } = patch;
+    const retry = await supabase.from("billings").update(withoutPaidAt as never).eq("id", id);
+    if (retry.error) throw retry.error;
+    return;
+  }
   if (error) throw error;
 }
 

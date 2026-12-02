@@ -188,6 +188,11 @@ export function isMissingOwnerUserIdColumn(err: unknown): boolean {
   return msg.includes("owner_user_id");
 }
 
+export function isMissingPaidAtColumn(err: unknown): boolean {
+  const msg = rawErrorMessage(err).toLowerCase();
+  return msg.includes("paid_at");
+}
+
 export function isMissingErpVendorCodeColumn(err: unknown): boolean {
   const msg = errorToMessage(err).toLowerCase();
   return msg.includes("erp_vendor_code");
