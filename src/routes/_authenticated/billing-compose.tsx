@@ -25,7 +25,7 @@ import { Command, CommandGroup, CommandInput, CommandItem, CommandList } from "@
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { formatAccountNumber, formatAmountInput, formatBusinessNo, formatIssueDate, formatKRW, formatYearMonth, isIssueDateInMonth, labelOf, PAYMENT_TYPES, previousMonthYm, vatMismatchClass, VIRTUAL_ACCOUNT_BANK } from "@/lib/domain";
-import { listOpenBillingMonths } from "@/lib/billing-month-cutoffs";
+import { closedBillingMonths, listOpenBillingMonths } from "@/lib/billing-month-cutoffs";
 import { getBillingMonthCutoffs } from "@/lib/billing-month-cutoffs.functions";
 import {
   SALES_INVOICE_ISSUE_SCHEDULED,
@@ -100,6 +100,10 @@ import {
 } from "@/lib/purchase-invoice-insert";
 
 export const Route = createFileRoute("/_authenticated/billing-compose")({
+  validateSearch: (search: Record<string, unknown>): { month?: string; shipper?: string } => ({
+    month: typeof search.month === "string" && /^\d{4}-\d{2}$/.test(search.month) ? search.month : undefined,
+    shipper: typeof search.shipper === "string" && search.shipper.trim() ? search.shipper : undefined,
+  }),
   component: BillingComposePage,
 });
 
@@ -589,9 +593,16 @@ function StepMoveBar({ prev, next }: { prev?: React.ReactNode; next?: React.Reac
   );
 }
 
+function isOpenMonthCostInvoice(issueDate: string, billingMonth: string, closedMonths: Set<string>) {
+  const issueMonth = issueDate.slice(0, 7);
+  if (!/^\d{4}-\d{2}$/.test(issueMonth) || closedMonths.has(issueMonth)) return false;
+  return isIssueDateInMonth(issueDate, billingMonth);
+}
+
 function BillingComposePage() {
   const navigate = useNavigate();
   const qc = useQueryClient();
+  const { month: monthFromLink, shipper: shipperFromLink } = Route.useSearch();
   const today = new Date().toISOString().slice(0, 10);
   const currentYearMonth = today.slice(0, 7);
   const previousYearMonth = previousMonthYm(currentYearMonth);
@@ -614,7 +625,7 @@ function BillingComposePage() {
   const callOcr = parseTaxInvoice;
   const callGetBillingMonthCutoffs = getBillingMonthCutoffs;
 
-  const [billingMonth, setBillingMonth] = useState(previousYearMonth);
+  const [billingMonth, setBillingMonth] = useState(currentYearMonth);
   const [billingMonthRestoredFromDraft, setBillingMonthRestoredFromDraft] = useState(false);
   const [managerName, setManagerName] = useState("");
   const [teamName, setTeamName] = useState("");
@@ -852,10 +863,16 @@ function BillingComposePage() {
     [billingMonthCutoffsAll, currentYearMonth, previousYearMonth],
   );
 
+  const closedMonths = useMemo(
+    () => closedBillingMonths(billingMonthCutoffsAll),
+    [billingMonthCutoffsAll],
+  );
+
   const defaultBillingMonth = useMemo(() => {
+    if (availableBillingMonths.includes(currentYearMonth)) return currentYearMonth;
     if (availableBillingMonths.includes(previousYearMonth)) return previousYearMonth;
-    return availableBillingMonths[0] ?? previousYearMonth;
-  }, [availableBillingMonths, previousYearMonth]);
+    return availableBillingMonths[availableBillingMonths.length - 1] ?? currentYearMonth;
+  }, [availableBillingMonths, currentYearMonth, previousYearMonth]);
 
   const appliedDefaultBillingMonthRef = useRef(false);
 
@@ -939,7 +956,9 @@ function BillingComposePage() {
         if (saved) {
           hadComposeDraftRef.current = true;
           applySavedDraft(saved);
-          toast.message("작성 중이던 내용을 불러왔습니다");
+          if (!monthFromLink && !shipperFromLink) {
+            toast.message("작성 중이던 내용을 불러왔습니다");
+          }
         }
       } catch (error) {
         console.error("[billing-compose-draft] restore failed", error);
@@ -950,7 +969,24 @@ function BillingComposePage() {
     return () => {
       cancelled = true;
     };
-  }, [authFetched, authUser?.id, draftHydrated]);
+  }, [authFetched, authUser?.id, draftHydrated, monthFromLink, shipperFromLink]);
+
+  useEffect(() => {
+    if (!draftHydrated) return;
+    if (!monthFromLink && !shipperFromLink) return;
+    setStep("1");
+    if (shipperFromLink) {
+      setShipperId(shipperFromLink);
+      setSelectedIds((prev) => new Set([...prev].filter((entryId) => isFireInsuranceEntryId(entryId))));
+      setSelectedUnbilledIds(new Set());
+      setSalesBillingIds(new Set());
+      setPayeeBulkIds(new Set());
+    }
+    if (monthFromLink) {
+      setBillingMonth(monthFromLink);
+      setBillingMonthRestoredFromDraft(true);
+    }
+  }, [draftHydrated, monthFromLink, shipperFromLink]);
 
   const draftInput: BillingComposeDraftInput = {
     step,
@@ -1047,23 +1083,23 @@ function BillingComposePage() {
               inv.owner_user_id === authUser.id &&
               inv.shipper_id === shipperId &&
               !usedInvoiceIds.has(inv.id) &&
-              !isIssueDateInMonth(inv.issue_date, billingMonth),
+              !isOpenMonthCostInvoice(inv.issue_date, billingMonth, closedMonths),
           )
         : [],
-    [sortedInvoices, usedInvoiceIds, billingMonth, shipperId, authUser?.id],
+    [sortedInvoices, usedInvoiceIds, billingMonth, closedMonths, shipperId, authUser?.id],
   );
 
   const currentMonthInvoices = useMemo(
     () =>
       sortedInvoices.filter(
         (inv) =>
-          isIssueDateInMonth(inv.issue_date, billingMonth) &&
+          isOpenMonthCostInvoice(inv.issue_date, billingMonth, closedMonths) &&
           !!shipperId &&
           inv.shipper_id === shipperId &&
           !!authUser?.id &&
           inv.owner_user_id === authUser.id,
       ),
-    [sortedInvoices, billingMonth, shipperId, authUser?.id],
+    [sortedInvoices, billingMonth, closedMonths, shipperId, authUser?.id],
   );
 
   const unbilledTotal = useMemo(
@@ -1159,8 +1195,8 @@ function BillingComposePage() {
   );
 
   const selectedOutOfMonthInvoices = useMemo(
-    () => selectedInvoices.filter((inv) => !isIssueDateInMonth(inv.issue_date, billingMonth)),
-    [selectedInvoices, billingMonth],
+    () => selectedInvoices.filter((inv) => !isOpenMonthCostInvoice(inv.issue_date, billingMonth, closedMonths)),
+    [selectedInvoices, billingMonth, closedMonths],
   );
 
   useEffect(() => {
@@ -1170,18 +1206,18 @@ function BillingComposePage() {
       for (const id of prev) {
         if (isFireInsuranceEntryId(id) || isManualCostEntryId(id)) continue;
         const inv = invoices.find((item) => item.id === id);
-        if (!inv || isIssueDateInMonth(inv.issue_date, billingMonth)) continue;
+        if (!inv || isOpenMonthCostInvoice(inv.issue_date, billingMonth, closedMonths)) continue;
         next.delete(id);
         changed = true;
       }
       return changed ? next : prev;
     });
-  }, [billingMonth, invoices]);
+  }, [billingMonth, closedMonths, invoices]);
 
   const sortedSelectedEntries = useMemo(() => {
     const entries: SelectedEntry[] = [];
     for (const invoice of selectedInvoices) {
-      if (!isIssueDateInMonth(invoice.issue_date, billingMonth)) continue;
+      if (!isOpenMonthCostInvoice(invoice.issue_date, billingMonth, closedMonths)) continue;
       entries.push({ kind: "invoice", id: invoice.id, invoice });
       const wfAmount = Number(invoiceWfAmounts[invoice.id] || 0);
       if (wfAmount > 0) {
@@ -1207,7 +1243,7 @@ function BillingComposePage() {
         return a.item.supply_amount + a.item.vat_amount - (b.item.supply_amount + b.item.vat_amount);
       });
     return [...entries, ...fireEntries];
-  }, [selectedInvoices, selectedIds, fireInsuranceItems, invoiceWfAmounts, billingMonth]);
+  }, [selectedInvoices, selectedIds, fireInsuranceItems, invoiceWfAmounts, billingMonth, closedMonths]);
 
   const payeeStepEntries = useMemo(
     () => sortedSelectedEntries.filter((entry) => entry.kind !== "wf_cost"),
@@ -1227,6 +1263,8 @@ function BillingComposePage() {
 
   const canGoToCostStep = availableBillingMonths.length > 0;
   const canGoToPayeeStep = !!shipperId && selectedIds.size > 0;
+  const canLeaveCostStep = !!shipperId && (selectedIds.size > 0 || selectedUnbilledIds.size > 0);
+  const unbilledOnlyConfirm = selectedIds.size === 0 && selectedUnbilledIds.size > 0;
   const canGoToConfirmStep = lineList.length > 0 && lineList.every(isPayeeLineComplete);
   const hasComposeLineDraft = Object.keys(lines).length > 0;
   const confirmNeedsPayeeStep =
@@ -1938,16 +1976,21 @@ function BillingComposePage() {
       toast.error("화주를 먼저 선택하세요");
       return;
     }
-    if ((v === "2" || v === "3") && !canGoToPayeeStep) {
-      toast.error(!shipperId ? "화주를 선택하세요" : "비용 항목을 1건 이상 선택하세요");
+    const hasCost = selectedIds.size > 0;
+    if ((v === "2" || v === "3") && !canLeaveCostStep) {
+      toast.error(!shipperId ? "화주를 선택하세요" : "비용 항목 또는 미청구 매입을 1건 이상 선택하세요");
       return;
     }
-    if ((v === "2" || v === "3") && rejectOutOfBillingMonthSelection()) return;
-    if (v === "3" && !canGoToConfirmStep) {
+    if (v === "2" && !hasCost) {
+      toast.error("비용 항목을 1건 이상 선택하세요");
+      return;
+    }
+    if ((v === "2" || (v === "3" && hasCost)) && rejectOutOfBillingMonthSelection()) return;
+    if (v === "3" && hasCost && !canGoToConfirmStep) {
       toast.error("모든 항목에 지급처를 선택하세요");
       return;
     }
-    if (v === "2" || v === "3") syncLinesForPayeeStep();
+    if (v === "2" || (v === "3" && hasCost)) syncLinesForPayeeStep();
     if (v === "3") {
       const supplierPayees = payeeStepEntries
         .map((entry) => {
@@ -1972,10 +2015,14 @@ function BillingComposePage() {
   function goNext() {
     if (step === "1") {
       if (!shipperId) return toast.error("화주를 선택하세요");
-      if (!canGoToPayeeStep) return toast.error("비용 항목을 1건 이상 선택하세요");
-      if (rejectOutOfBillingMonthSelection()) return;
-      syncLinesForPayeeStep();
-      setStep("2");
+      if (!canLeaveCostStep) return toast.error("비용 항목 또는 미청구 매입을 1건 이상 선택하세요");
+      if (selectedIds.size > 0) {
+        if (rejectOutOfBillingMonthSelection()) return;
+        syncLinesForPayeeStep();
+        setStep("2");
+        return;
+      }
+      setStep("3");
       return;
     }
     if (step === "2") {
@@ -2002,7 +2049,7 @@ function BillingComposePage() {
 
   function goPrev() {
     if (step === "2") setStep("1");
-    else if (step === "3") setStep("2");
+    else if (step === "3") setStep(selectedIds.size > 0 ? "2" : "1");
   }
 
   function updateLine(entryId: string, patch: Partial<ComposeLine>) {
@@ -3538,8 +3585,16 @@ function BillingComposePage() {
           {shipperId && unbilledSection}
           <StepMoveBar
             next={
-              <Button onClick={goNext} disabled={!canGoToPayeeStep}>
-                Step 2. 지급처 선택 <ChevronRight className="size-4" />
+              <Button onClick={goNext} disabled={!canLeaveCostStep}>
+                {selectedIds.size === 0 ? (
+                  <>
+                    Step 3. 청구 확인 <ChevronRight className="size-4" />
+                  </>
+                ) : (
+                  <>
+                    Step 2. 지급처 선택 <ChevronRight className="size-4" />
+                  </>
+                )}
               </Button>
             }
           />
@@ -3854,7 +3909,7 @@ function BillingComposePage() {
         </TabsContent>
 
         <TabsContent value="3" className="space-y-4 mt-0">
-          {confirmNeedsCostStep || confirmNeedsPayeeStep ? (
+          {!unbilledOnlyConfirm && (confirmNeedsCostStep || confirmNeedsPayeeStep) ? (
             <div className="rounded-2xl border border-dashed bg-muted/30 p-12 text-center">
               <p className="text-muted-foreground">—</p>
             </div>
@@ -4008,6 +4063,11 @@ function BillingComposePage() {
               <div className="rounded-2xl border bg-card p-5">
               <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
                 <div className="text-sm font-semibold whitespace-nowrap">매출 청구</div>
+                {selectedUnbilledIds.size > 0 && (
+                  <p className="text-sm text-muted-foreground">
+                    미청구 매입 {selectedUnbilledIds.size}건의 청구일자를 여기서 지정합니다.
+                  </p>
+                )}
                 <div className="flex items-center gap-2">
                   <Label className="text-sm font-medium whitespace-nowrap">청구일자</Label>
                   <Input
@@ -4126,7 +4186,12 @@ function BillingComposePage() {
             </>
           )}
           <StepMoveBar
-            prev={<Button variant="outline" onClick={goPrev}><ChevronLeft className="size-4" />Step 2. 지급처 선택</Button>}
+            prev={
+              <Button variant="outline" onClick={goPrev}>
+                <ChevronLeft className="size-4" />
+                {selectedIds.size > 0 ? "Step 2. 지급처 선택" : "Step 1. 비용 항목"}
+              </Button>
+            }
             next={
               <div className="flex flex-col items-end gap-1">
                 <Button

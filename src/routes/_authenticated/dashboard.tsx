@@ -101,12 +101,12 @@ function Dashboard() {
             <p className="mt-1 text-sm text-muted-foreground">
               내가 등록하고 아직 청구하지 않은 매입만 화주별로 모았습니다.
               {unbilledCount > 0
-                ? ` ${formatYearMonth(month)} 청구서에 포함해 주세요.`
+                ? ` 마감된 달의 미청구 매입은 ${formatYearMonth(month)} 청구서의 미청구 매입(노란색)으로 들어가고, 청구 확인에서 청구일자를 고릅니다.`
                 : " 이번 달에 청구할 미청구 매입이 없습니다."}
             </p>
           </div>
           <Button asChild>
-            <Link to="/billing-compose">
+            <Link to="/billing-compose" search={{ month }}>
               <PenLine className="size-4" />
               이번 달 청구하기
             </Link>
@@ -134,7 +134,9 @@ function Dashboard() {
                   <div className="flex items-center gap-3">
                     <span className="text-sm font-semibold tabular-nums">{formatKRW(group.total)}원</span>
                     <Button variant="outline" size="sm" asChild>
-                      <Link to="/billing-compose">{formatYearMonth(month)}에 청구</Link>
+                      <Link to="/billing-compose" search={{ month, shipper: group.shipperId }}>
+                        {formatYearMonth(month)}에 청구
+                      </Link>
                     </Button>
                   </div>
                 </li>
