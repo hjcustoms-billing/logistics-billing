@@ -10,7 +10,7 @@ import { Label } from "@/components/ui/label";
 import { markAdminPasswordOk, clearAdminPasswordOk, useAdminPasswordOk } from "@/lib/admin-session";
 import { fetchUsedPurchaseInvoiceIds } from "@/lib/billing-queries";
 import { formatIssueDate, formatKRW, previousMonthYm } from "@/lib/domain";
-import { defaultComposeBillingMonth } from "@/lib/billing-month-cutoffs";
+import { closedBillingMonths, defaultComposeBillingMonth, isOpenMonthCostInvoice } from "@/lib/billing-month-cutoffs";
 import { getBillingMonthCutoffs } from "@/lib/billing-month-cutoffs.functions";
 import { isAdminProfile, useMyProfile } from "@/lib/user-admin-queries";
 import { Receipt, FileText, Wallet, CircleDollarSign, PenLine } from "lucide-react";
@@ -63,10 +63,11 @@ function Dashboard() {
   });
   const billingMonth = defaultComposeBillingMonth(billingMonthCutoffs ?? [], previousMonthYm(month), month);
 
+  const closedMonths = closedBillingMonths(billingMonthCutoffs ?? []);
   const { data: unbilledByShipper = [], isFetching: unbilledFetching } = useQuery({
-    queryKey: ["dashboard", "my-unbilled", authUser?.id, billingMonth],
+    queryKey: ["dashboard", "my-unbilled", authUser?.id, billingMonth, [...closedMonths].join(",")],
     enabled: !!authUser?.id && cutoffsFetched,
-    queryFn: () => fetchMyUnbilledByShipper(authUser!.id, billingMonth),
+    queryFn: () => fetchMyUnbilledByShipper(authUser!.id, billingMonth, closedMonths),
   });
   const unbilledCount = unbilledByShipper.reduce((sum, group) => sum + group.count, 0);
   const unbilledTotal = unbilledByShipper.reduce((sum, group) => sum + group.total, 0);
@@ -213,7 +214,11 @@ function Dashboard() {
   );
 }
 
-async function fetchMyUnbilledByShipper(userId: string, month: string): Promise<UnbilledShipperGroup[]> {
+async function fetchMyUnbilledByShipper(
+  userId: string,
+  billingMonth: string,
+  closedMonths: Set<string>,
+): Promise<UnbilledShipperGroup[]> {
   const usedIds = await fetchUsedPurchaseInvoiceIds();
   const { data, error } = await supabase
     .from("purchase_invoices")
@@ -223,11 +228,10 @@ async function fetchMyUnbilledByShipper(userId: string, month: string): Promise<
 
   const rows = (data ?? []).filter(
     (inv) =>
-      !!inv.shipper_id &&
       !usedIds.has(inv.id) &&
-      inv.issue_date.slice(0, 7) < month,
+      !isOpenMonthCostInvoice(inv.issue_date, billingMonth, closedMonths),
   );
-  const shipperIds = [...new Set(rows.map((inv) => inv.shipper_id as string))];
+  const shipperIds = [...new Set(rows.map((inv) => inv.shipper_id).filter((id): id is string => !!id))];
   const names = new Map<string, string>();
   if (shipperIds.length > 0) {
     const { data: shippers } = await supabase.from("companies").select("id,name").in("id", shipperIds);
@@ -236,7 +240,7 @@ async function fetchMyUnbilledByShipper(userId: string, month: string): Promise<
 
   const groups = new Map<string, UnbilledShipperGroup>();
   for (const inv of rows) {
-    const shipperId = inv.shipper_id as string;
+    const shipperId = (inv.shipper_id as string | null) || "__none__";
     const issueMonth = inv.issue_date.slice(0, 7);
     const item = {
       id: inv.id,
@@ -255,7 +259,7 @@ async function fetchMyUnbilledByShipper(userId: string, month: string): Promise<
     } else {
       groups.set(shipperId, {
         shipperId,
-        shipperName: names.get(shipperId) || "화주",
+        shipperName: shipperId === "__none__" ? "화주 미지정" : names.get(shipperId) || "화주",
         count: 1,
         total: item.total,
         oldestMonth: issueMonth,

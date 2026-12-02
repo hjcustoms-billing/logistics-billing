@@ -25,7 +25,7 @@ import { Command, CommandGroup, CommandInput, CommandItem, CommandList } from "@
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { formatAccountNumber, formatAmountInput, formatBusinessNo, formatIssueDate, formatKRW, formatYearMonth, isIssueDateInMonth, labelOf, PAYMENT_TYPES, previousMonthYm, vatMismatchClass, VIRTUAL_ACCOUNT_BANK } from "@/lib/domain";
-import { closedBillingMonths, defaultComposeBillingMonth, listOpenBillingMonths } from "@/lib/billing-month-cutoffs";
+import { closedBillingMonths, defaultComposeBillingMonth, isOpenMonthCostInvoice, listOpenBillingMonths } from "@/lib/billing-month-cutoffs";
 import { getBillingMonthCutoffs } from "@/lib/billing-month-cutoffs.functions";
 import {
   SALES_INVOICE_ISSUE_SCHEDULED,
@@ -591,12 +591,6 @@ function StepMoveBar({ prev, next }: { prev?: React.ReactNode; next?: React.Reac
       <div className="shrink-0">{next}</div>
     </div>
   );
-}
-
-function isOpenMonthCostInvoice(issueDate: string, billingMonth: string, closedMonths: Set<string>) {
-  const issueMonth = issueDate.slice(0, 7);
-  if (!/^\d{4}-\d{2}$/.test(issueMonth) || closedMonths.has(issueMonth)) return false;
-  return isIssueDateInMonth(issueDate, billingMonth);
 }
 
 function BillingComposePage() {
@@ -2413,14 +2407,7 @@ function BillingComposePage() {
       return 0;
     }
     const outsideMonth = rows.filter((row) => !isIssueDateInMonth(row.issue_date || today, billingMonth));
-    if (outsideMonth.length > 0) {
-      const label = formatYearMonth(billingMonth);
-      setNoticeMessage(
-        `청구월이 ${label}입니다. ${label}이 아닌 매입계산서 ${outsideMonth.length}건은 추가할 수 없고, 미청구 매입으로도 들어가지 않습니다.`,
-      );
-    }
     for (const row of rows) {
-      if (!isIssueDateInMonth(row.issue_date || today, billingMonth)) continue;
       const approval_no = normalizeApprovalNo(row.approval_no);
 
       const raw = {
@@ -2497,7 +2484,15 @@ function BillingComposePage() {
       }
     }
     qc.invalidateQueries({ queryKey: ["purchase_invoices"] });
-    setSelectedIds((prev) => new Set([...prev, ...ids]));
+    qc.invalidateQueries({ queryKey: ["dashboard", "my-unbilled"] });
+    if (outsideMonth.length === 0) {
+      setSelectedIds((prev) => new Set([...prev, ...ids]));
+    }
+    if (outsideMonth.length > 0) {
+      setNoticeMessage(
+        `${outsideMonth.length}건은 청구월(${formatYearMonth(billingMonth)})이 아니라 미청구 매입으로 등록했습니다.`,
+      );
+    }
     const matchNote = matchedCount > 0 ? ` · 거래처 매칭 ${matchedCount}건` : "";
     const dupNote = duplicateIncluded > 0 ? ` · 중복 ${duplicateIncluded}건도 목록에 표시했습니다` : "";
     const fileNote = fileSaved ? " · OCR 원본은 청구서 제출 시 저장됩니다" : "";
@@ -2535,11 +2530,6 @@ function BillingComposePage() {
       }
       if (approvedInvoiceIds.has(input.id)) throw new Error("관리자가 승인한 매입계산서는 수정할 수 없습니다");
       if (usedInvoiceIds.has(input.id)) throw new Error("청구에 사용된 계산서는 수정할 수 없습니다");
-      if (!isIssueDateInMonth(item.issue_date, billingMonth)) {
-        const label = formatYearMonth(billingMonth);
-        setNoticeMessage(`청구월이 ${label}입니다. ${label}이 아닌 매입계산서는 추가할 수 없고, 미청구 매입으로도 들어가지 않습니다.`);
-        return { mode: "blocked" as const };
-      }
       const { error, approvalNoStripped } = await updatePurchaseInvoice(
         supabase,
         input.id,

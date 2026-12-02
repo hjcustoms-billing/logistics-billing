@@ -1,4 +1,5 @@
 import { supabase } from "@/integrations/supabase/client";
+import { isIssueDateInMonth } from "@/lib/domain";
 
 export type BillingMonthCutoffRow = {
   billing_month: string;
@@ -145,6 +146,13 @@ export function listBillingMonthsFromPast(
   if (!closed.has(previousYm)) visible.add(previousYm);
   if (!closed.has(currentYm)) visible.add(currentYm);
   return [...visible].sort((a, b) => a.localeCompare(b));
+}
+
+/** 비용 항목: 마감되지 않은 청구월과 작성일이 같은 매입. 아니면 미청구 매입. */
+export function isOpenMonthCostInvoice(issueDate: string, billingMonth: string, closedMonths: Set<string>) {
+  const issueMonth = issueDate.slice(0, 7);
+  if (!/^\d{4}-\d{2}$/.test(issueMonth) || closedMonths.has(issueMonth)) return false;
+  return isIssueDateInMonth(issueDate, billingMonth);
 }
 
 export function isBillingMonthClosed(cutoffAt: string | null | undefined, nowMs = Date.now()) {
