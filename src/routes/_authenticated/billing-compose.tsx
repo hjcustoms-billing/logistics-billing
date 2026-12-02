@@ -98,6 +98,7 @@ import {
   probeApprovalNoColumn,
   updatePurchaseInvoice,
 } from "@/lib/purchase-invoice-insert";
+import { fetchMyPendingScheduledSales } from "@/lib/billing-queries";
 
 export const Route = createFileRoute("/_authenticated/billing-compose")({
   validateSearch: (search: Record<string, unknown>): { unbilled?: string; shipper?: string } => ({
@@ -675,6 +676,12 @@ function BillingComposePage() {
     },
   });
 
+  const { data: pendingScheduledGroups = [] } = useQuery({
+    queryKey: ["dashboard", "my-unbilled", authUser?.id],
+    enabled: !!authUser?.id,
+    queryFn: () => fetchMyPendingScheduledSales(authUser!.id),
+  });
+
   const { data: invoices = [], isSuccess: invoicesLoaded } = useQuery({
     queryKey: ["purchase_invoices", authUser?.id],
     enabled: !!authUser?.id,
@@ -981,11 +988,9 @@ function BillingComposePage() {
       setSalesBillingIds(new Set());
       setPayeeBulkIds(new Set());
     }
-    if (shipperFromLink) {
-      window.setTimeout(() => {
-        unbilledSectionRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
-      }, 400);
-    }
+    window.setTimeout(() => {
+      unbilledSectionRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }, 400);
   }, [
     draftHydrated,
     fromUnbilledLink,
@@ -1096,6 +1101,13 @@ function BillingComposePage() {
         : [],
     [sortedInvoices, usedInvoiceIds, billingMonth, closedMonths, shipperId, authUser?.id],
   );
+
+  const scheduledUnbilledRows = useMemo(() => {
+    const groups = shipperId
+      ? pendingScheduledGroups.filter((group) => group.shipperId === shipperId)
+      : pendingScheduledGroups;
+    return groups.flatMap((group) => group.items.map((item) => ({ ...item, shipperName: group.shipperName })));
+  }, [pendingScheduledGroups, shipperId]);
 
   const currentMonthInvoices = useMemo(
     () =>
@@ -3008,60 +3020,76 @@ function BillingComposePage() {
     let vat = 0;
     let invoiceTotal = 0;
     let wfTotal = 0;
+    for (const row of scheduledUnbilledRows) {
+      supply += Number(row.supply || 0);
+      vat += Number(row.vat || 0);
+      invoiceTotal += Number(row.total || 0);
+      wfTotal += row.purchaseInvoiceId ? Number(invoiceWfAmounts[row.purchaseInvoiceId] || 0) : 0;
+    }
     for (const inv of unbilledInvoices) {
       supply += Number(inv.supply_amount || 0);
       vat += Number(inv.vat_amount || 0);
       invoiceTotal += Number(inv.total_amount || 0);
       wfTotal += Number(invoiceWfAmounts[inv.id] || 0);
     }
-    return { supply, vat, invoiceTotal, wfTotal, total: invoiceTotal + wfTotal };
-  }, [unbilledInvoices, invoiceWfAmounts]);
+    return {
+      supply,
+      vat,
+      invoiceTotal,
+      wfTotal,
+      total: invoiceTotal + wfTotal,
+      count: scheduledUnbilledRows.length + unbilledInvoices.length,
+    };
+  }, [scheduledUnbilledRows, unbilledInvoices, invoiceWfAmounts]);
 
   const unbilledSection = (
-      <div ref={unbilledSectionRef} className="scroll-mt-4 space-y-3 rounded-2xl border border-red-200 bg-red-50/80 dark:border-red-900 dark:bg-red-950/30 p-4">
+      <div ref={unbilledSectionRef} className="scroll-mt-28 space-y-3 rounded-2xl border border-red-200 bg-red-50/80 dark:border-red-900 dark:bg-red-950/30 p-4">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
           <div>
             <h3 className="text-sm font-semibold text-red-950 dark:text-red-100">
-              당월 외 매입 {unbilledInvoices.length}건
+              미청구 내역 {unbilledInvoiceStats.count}건
             </h3>
+            <p className="text-sm text-muted-foreground mt-1">
+              청구서는 제출했지만 매출 청구일자를 발행예정으로 둔 건입니다.
+            </p>
             <p className="text-sm text-muted-foreground mt-1 tabular-nums">
               매입 총합계 {formatKRW(unbilledInvoiceStats.total)}
               {selectedUnbilledIds.size > 0 && <>{" · "}선택 {selectedUnbilledIds.size}건</>}
             </p>
           </div>
-          <div className="flex flex-wrap items-end gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              className="h-9"
-              disabled={unbilledInvoices.length === 0}
-              onClick={() => toggleSelectAllUnbilled(selectedUnbilledIds.size !== unbilledInvoices.length)}
-            >
-              {selectedUnbilledIds.size === unbilledInvoices.length && unbilledInvoices.length > 0
-                ? "선택 해제"
-                : "전체 선택"}
-            </Button>
-          </div>
+          {unbilledInvoices.length > 0 && (
+            <div className="flex flex-wrap items-end gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="h-9"
+                onClick={() => toggleSelectAllUnbilled(selectedUnbilledIds.size !== unbilledInvoices.length)}
+              >
+                {selectedUnbilledIds.size === unbilledInvoices.length ? "선택 해제" : "전체 선택"}
+              </Button>
+            </div>
+          )}
         </div>
         <div className="rounded-xl border border-red-200/80 overflow-hidden bg-red-50/50 dark:bg-red-950/20">
           <Table>
             <TableHeader>
               <TableRow className="bg-red-100/80 dark:bg-red-950/40 hover:bg-red-100/80">
                 <TableHead className="w-12 text-center whitespace-nowrap">
-                  <Checkbox
-                    checked={
-                      unbilledInvoices.length > 0 &&
-                      unbilledInvoices.every((inv) => selectedUnbilledIds.has(inv.id))
-                    }
-                    onCheckedChange={(v) => toggleSelectAllUnbilled(v === true)}
-                    aria-label="당월 외 매입 전체 선택"
-                  />
+                  {unbilledInvoices.length > 0 ? (
+                    <Checkbox
+                      checked={unbilledInvoices.every((inv) => selectedUnbilledIds.has(inv.id))}
+                      onCheckedChange={(v) => toggleSelectAllUnbilled(v === true)}
+                      aria-label="미청구 내역 전체 선택"
+                    />
+                  ) : null}
                 </TableHead>
                 <TableHead className="w-10 text-center whitespace-nowrap">연번</TableHead>
+                <TableHead className="text-center whitespace-nowrap">화주명</TableHead>
                 <TableHead className="text-center whitespace-nowrap">작성일</TableHead>
                 <TableHead className="text-center whitespace-nowrap">공급자</TableHead>
                 <TableHead className="text-center whitespace-nowrap">품목</TableHead>
+                <TableHead className="text-center whitespace-nowrap">청구일</TableHead>
                 <TableHead className="text-right whitespace-nowrap">공급가액</TableHead>
                 <TableHead className="text-right whitespace-nowrap">부가세</TableHead>
                 <TableHead className="text-right whitespace-nowrap">합계</TableHead>
@@ -3072,13 +3100,53 @@ function BillingComposePage() {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {unbilledInvoices.length === 0 && (
+              {unbilledInvoiceStats.count === 0 && (
                 <TableRow>
-                  <TableCell colSpan={12} className="py-6 text-center text-sm text-muted-foreground whitespace-nowrap">
-                    —
+                  <TableCell colSpan={14} className="py-6 text-center text-sm text-muted-foreground whitespace-nowrap">
+                    발행예정인 미청구 건이 없습니다.
                   </TableCell>
                 </TableRow>
               )}
+              {scheduledUnbilledRows.map((row, idx) => {
+                const wfAmount = row.purchaseInvoiceId ? Number(invoiceWfAmounts[row.purchaseInvoiceId] || 0) : 0;
+                const grandTotal = row.total + wfAmount;
+                return (
+                <TableRow
+                  key={`scheduled-${row.id}`}
+                  className="h-[60px] bg-red-50/70 dark:bg-red-950/25 hover:bg-red-100/70"
+                >
+                  <TableCell className="text-center whitespace-nowrap" />
+                  <TableCell className="text-center text-muted-foreground tabular-nums whitespace-nowrap">{idx + 1}</TableCell>
+                  <TableCell className="text-center whitespace-nowrap">{row.shipperName}</TableCell>
+                  <TableCell className="text-center tabular-nums whitespace-nowrap">{formatIssueDate(row.issueDate)}</TableCell>
+                  <TableCell className="max-w-[220px] font-medium text-center whitespace-nowrap">
+                    <div className="truncate" title={row.supplierName}>
+                      {row.supplierName}
+                    </div>
+                    <div className="truncate text-xs text-muted-foreground tabular-nums">
+                      {formatBusinessNo(row.supplierBusinessNo) || "-"}
+                    </div>
+                  </TableCell>
+                  <TableCell className="max-w-[260px] text-muted-foreground text-center">
+                    <div className="line-clamp-2 break-words" title={row.itemName ?? undefined}>
+                      {row.itemName}
+                    </div>
+                  </TableCell>
+                  <TableCell className="text-center whitespace-nowrap font-medium text-red-800 dark:text-red-200">발행예정</TableCell>
+                  <TableCell className="text-right tabular-nums whitespace-nowrap">{formatKRW(row.supply)}</TableCell>
+                  <TableCell className={vatMismatchClass(row.supply, row.vat, { base: "text-right tabular-nums" })}>
+                    {formatKRW(row.vat)}
+                  </TableCell>
+                  <TableCell className="text-right tabular-nums font-semibold whitespace-nowrap">{formatKRW(row.total)}</TableCell>
+                  <TableCell className="text-right tabular-nums whitespace-nowrap">{formatKRW(wfAmount)}</TableCell>
+                  <TableCell className="text-right tabular-nums font-semibold whitespace-nowrap">{formatKRW(grandTotal)}</TableCell>
+                  <TableCell className="text-center whitespace-nowrap">
+                    <InvoiceFileNamePopover path={row.sourceFileUrl} />
+                  </TableCell>
+                  <TableCell className="text-center whitespace-nowrap" />
+                </TableRow>
+                );
+              })}
               {unbilledInvoices.map((inv, idx) => {
                 const checked = selectedUnbilledIds.has(inv.id);
                 const wfAmount = Number(invoiceWfAmounts[inv.id] || 0);
@@ -3092,10 +3160,13 @@ function BillingComposePage() {
                     <Checkbox
                       checked={checked}
                       onCheckedChange={(v) => toggleUnbilledInvoice(inv.id, v === true)}
-                      aria-label={`${inv.supplier_name} 당월 외 매입 선택`}
+                      aria-label={`${inv.supplier_name} 미청구 내역 선택`}
                     />
                   </TableCell>
-                  <TableCell className="text-center text-muted-foreground tabular-nums whitespace-nowrap">{idx + 1}</TableCell>
+                  <TableCell className="text-center text-muted-foreground tabular-nums whitespace-nowrap">
+                    {scheduledUnbilledRows.length + idx + 1}
+                  </TableCell>
+                  <TableCell className="text-center whitespace-nowrap">{shipperName || "화주"}</TableCell>
                   <TableCell className="text-center tabular-nums whitespace-nowrap">{formatIssueDate(inv.issue_date)}</TableCell>
                   <TableCell className="max-w-[220px] font-medium text-center whitespace-nowrap">
                     <div className="truncate" title={inv.supplier_name}>
@@ -3110,6 +3181,7 @@ function BillingComposePage() {
                       {inv.item_name}
                     </div>
                   </TableCell>
+                  <TableCell className="text-center whitespace-nowrap">-</TableCell>
                   <TableCell className="text-right tabular-nums whitespace-nowrap">{formatKRW(inv.supply_amount)}</TableCell>
                   <TableCell className={vatMismatchClass(inv.supply_amount, inv.vat_amount, { base: "text-right tabular-nums" })}>
                     {formatKRW(inv.vat_amount)}
@@ -3133,11 +3205,11 @@ function BillingComposePage() {
                 );
               })}
             </TableBody>
-            {unbilledInvoices.length > 0 && (
+            {unbilledInvoiceStats.count > 0 && (
               <TableFooter className="sticky bottom-0 z-20 bg-muted">
                 <TableRow className="h-11 bg-muted hover:bg-muted border-t-2">
-                  <TableCell colSpan={5} className="text-center whitespace-nowrap">
-                    합계 · {unbilledInvoices.length}건
+                  <TableCell colSpan={7} className="text-center whitespace-nowrap">
+                    합계 · {unbilledInvoiceStats.count}건
                   </TableCell>
                   <TableCell className="text-right tabular-nums whitespace-nowrap">{formatKRW(unbilledInvoiceStats.supply)}</TableCell>
                   <TableCell className="text-right tabular-nums whitespace-nowrap">{formatKRW(unbilledInvoiceStats.vat)}</TableCell>
@@ -3299,7 +3371,7 @@ function BillingComposePage() {
         >
           {!shipperId && (
             <p className="rounded-lg border border-dashed bg-muted/30 px-4 py-3 text-sm text-muted-foreground">
-              상단에서 화주를 선택하면 당월 매입·당월 외 매입이 표시됩니다.
+              상단에서 화주를 선택하면 당월 매입이 표시됩니다. 미청구 내역은 화면 아래에서 확인할 수 있습니다.
             </p>
           )}
           {ocrLoading && (
@@ -3646,7 +3718,7 @@ function BillingComposePage() {
               </Button>
             </div>
           )}
-          {shipperId && unbilledSection}
+          {unbilledSection}
           <StepMoveBar
             next={
               <Button onClick={goNext} disabled={!canGoToPayeeStep}>
@@ -4022,7 +4094,6 @@ function BillingComposePage() {
               </div>
             </>
           )}
-          {shipperId && unbilledSection}
           <StepMoveBar
             prev={<Button variant="outline" onClick={goPrev}><ChevronLeft className="size-4" />Step 1. 비용 항목</Button>}
             next={

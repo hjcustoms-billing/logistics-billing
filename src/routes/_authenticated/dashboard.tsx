@@ -99,7 +99,7 @@ function Dashboard() {
             </p>
           </div>
           <Button asChild>
-            <Link to="/billing-compose">
+            <Link to="/billing-compose" search={{ unbilled: "1" }}>
               <PenLine className="size-4" />
               이번달에 청구하기
             </Link>

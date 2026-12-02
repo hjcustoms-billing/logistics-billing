@@ -169,31 +169,40 @@ function relatedName(value: { name: string } | { name: string }[] | null | undef
   return Array.isArray(value) ? value[0]?.name ?? "" : value.name;
 }
 
-function relatedInvoice(
-  value:
-    | { issue_date: string; supplier_name: string }
-    | { issue_date: string; supplier_name: string }[]
-    | null
-    | undefined,
-) {
+type PurchaseInvoiceRef = {
+  id?: string;
+  issue_date: string;
+  supplier_name: string;
+  supplier_business_no?: string | null;
+  item_name?: string | null;
+  source_file_url?: string | null;
+};
+
+function relatedInvoice(value: PurchaseInvoiceRef | PurchaseInvoiceRef[] | null | undefined) {
   if (!value) return null;
   return Array.isArray(value) ? value[0] ?? null : value;
 }
+
+export type PendingScheduledSalesItem = {
+  id: string;
+  billingId: string;
+  purchaseInvoiceId: string | null;
+  issueDate: string;
+  supplierName: string;
+  supplierBusinessNo: string | null;
+  itemName: string | null;
+  sourceFileUrl: string | null;
+  supply: number;
+  vat: number;
+  total: number;
+};
 
 export type PendingScheduledSalesGroup = {
   shipperId: string;
   shipperName: string;
   count: number;
   total: number;
-  items: {
-    id: string;
-    billingId: string;
-    issueDate: string;
-    supplierName: string;
-    supply: number;
-    vat: number;
-    total: number;
-  }[];
+  items: PendingScheduledSalesItem[];
 };
 
 /** 제출한 청구서 중 매출 청구일자를 발행예정(또는 미기재)으로 둔 미청구 건 */
@@ -218,9 +227,9 @@ export async function fetchMyPendingScheduledSales(userId: string): Promise<Pend
   const billingById = new Map(billingRows.map((row) => [row.id, row]));
   const ids = billingRows.map((row) => row.id);
   const fullSelect =
-    "id,billing_id,supply_amount,vat_amount,total_amount,sales_invoice_issue_date,sales_confirm_status,sales_confirmed_at,supplier:companies!billing_items_supplier_id_fkey(name),invoice:purchase_invoices!billing_items_purchase_invoice_id_fkey(issue_date,supplier_name)";
+    "id,billing_id,purchase_invoice_id,supply_amount,vat_amount,total_amount,sales_invoice_issue_date,sales_confirm_status,sales_confirmed_at,supplier:companies!billing_items_supplier_id_fkey(name),invoice:purchase_invoices!billing_items_purchase_invoice_id_fkey(id,issue_date,supplier_name,supplier_business_no,item_name,source_file_url)";
   const baseSelect =
-    "id,billing_id,supply_amount,vat_amount,total_amount,sales_invoice_issue_date,sales_confirmed_at,supplier:companies!billing_items_supplier_id_fkey(name),invoice:purchase_invoices!billing_items_purchase_invoice_id_fkey(issue_date,supplier_name)";
+    "id,billing_id,purchase_invoice_id,supply_amount,vat_amount,total_amount,sales_invoice_issue_date,sales_confirmed_at,supplier:companies!billing_items_supplier_id_fkey(name),invoice:purchase_invoices!billing_items_purchase_invoice_id_fkey(id,issue_date,supplier_name,supplier_business_no,item_name,source_file_url)";
   let { data, error } = await supabase.from("billing_items").select(fullSelect).in("billing_id", ids);
   if (error && (isMissingBillingItemsSalesColumn(error) || error.message?.includes("sales_confirm_status"))) {
     ({ data, error } = await supabase.from("billing_items").select(baseSelect).in("billing_id", ids));
@@ -232,6 +241,7 @@ export async function fetchMyPendingScheduledSales(userId: string): Promise<Pend
     const item = raw as {
       id: string;
       billing_id: string;
+      purchase_invoice_id: string | null;
       supply_amount: number;
       vat_amount: number;
       total_amount: number;
@@ -239,7 +249,7 @@ export async function fetchMyPendingScheduledSales(userId: string): Promise<Pend
       sales_confirm_status?: string | null;
       sales_confirmed_at?: string | null;
       supplier: { name: string } | { name: string }[] | null;
-      invoice: { issue_date: string; supplier_name: string } | { issue_date: string; supplier_name: string }[] | null;
+      invoice: PurchaseInvoiceRef | PurchaseInvoiceRef[] | null;
     };
     const pendingScheduled =
       (isSalesIssueScheduled(item.sales_invoice_issue_date) || !item.sales_invoice_issue_date) &&
@@ -250,11 +260,15 @@ export async function fetchMyPendingScheduledSales(userId: string): Promise<Pend
     const shipperId = billing.shipper_id || "__none__";
     const invoice = relatedInvoice(item.invoice);
     const issueDate = invoice?.issue_date || billing.issue_date || "";
-    const row = {
+    const row: PendingScheduledSalesItem = {
       id: item.id,
       billingId: item.billing_id,
+      purchaseInvoiceId: item.purchase_invoice_id || invoice?.id || null,
       issueDate,
       supplierName: relatedName(item.supplier) || invoice?.supplier_name || "-",
+      supplierBusinessNo: invoice?.supplier_business_no ?? null,
+      itemName: invoice?.item_name ?? null,
+      sourceFileUrl: invoice?.source_file_url ?? null,
       supply: Number(item.supply_amount || 0),
       vat: Number(item.vat_amount || 0),
       total: Number(item.total_amount || 0),
