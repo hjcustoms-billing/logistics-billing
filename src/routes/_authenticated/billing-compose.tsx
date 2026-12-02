@@ -3978,12 +3978,12 @@ function BillingComposePage() {
                       <TableHead rowSpan={2} className="sticky top-0 z-20 align-middle text-right bg-card min-w-[120px] whitespace-nowrap">
                         총합계(W/F 포함)
                       </TableHead>
-                      <TableHead colSpan={4} className="sticky top-0 z-20 border-l border-amber-200 bg-amber-100/80 text-center font-semibold shadow-[inset_0_-1px_0_0_hsl(var(--border))] whitespace-nowrap dark:border-amber-900 dark:bg-amber-950/40">
+                      <TableHead colSpan={4} className="sticky top-0 z-20 border-l border-border bg-amber-100/80 text-center font-semibold shadow-[inset_0_-1px_0_0_hsl(var(--border))] whitespace-nowrap dark:bg-amber-950/40">
                         지급처
                       </TableHead>
                     </TableRow>
                     <TableRow>
-                      <TableHead className="sticky top-10 z-20 min-w-[120px] border-l border-amber-200 bg-amber-100/80 text-center font-semibold whitespace-nowrap dark:border-amber-900 dark:bg-amber-950/40">구분</TableHead>
+                      <TableHead className="sticky top-10 z-20 min-w-[120px] border-l border-border bg-amber-100/80 text-center font-semibold whitespace-nowrap dark:bg-amber-950/40">구분</TableHead>
                       <TableHead className="sticky top-10 z-20 min-w-[150px] bg-amber-100/80 font-semibold text-center whitespace-nowrap dark:bg-amber-950/40">은행</TableHead>
                       <TableHead className="sticky top-10 z-20 min-w-[200px] bg-amber-100/80 font-semibold text-center whitespace-nowrap dark:bg-amber-950/40">계좌번호</TableHead>
                       <TableHead className="sticky top-10 z-20 min-w-[180px] bg-amber-100/80 font-semibold text-center whitespace-nowrap dark:bg-amber-950/40">예금주명</TableHead>
@@ -4000,7 +4000,6 @@ function BillingComposePage() {
                     {payeeFilteredEntries.map((entry, idx) => {
                       const line = lineForEntry(entry);
                       const payeeKind = line.payee_kind ?? "supplier";
-                      const payeeDone = isPayeeLineComplete(line);
                       const selectedAccount = line.payee_kind === "ops" ? accounts.find((a) => a.id === line.payee_account_id) : undefined;
                       const payeeBankName = resolvePayeeBankName(line, selectedAccount, banks);
                       const kindBadge = entry.kind === "fire_insurance" ? entryKindBadge(entry) : null;
@@ -4033,7 +4032,7 @@ function BillingComposePage() {
                             {formatKRW(grandTotal)}
                           </TableCell>
 
-                          <TableCell className="align-middle border-l border-amber-200 bg-amber-50/80 text-center hover:bg-amber-50/80 dark:border-amber-900 dark:bg-amber-950/25">
+                          <TableCell className="align-middle border-l border-border bg-amber-50/80 text-center hover:bg-amber-50/80 dark:bg-amber-950/25">
                             <Select
                               value={payeeKind}
                               onValueChange={(v) => {
@@ -4048,7 +4047,7 @@ function BillingComposePage() {
                                 });
                               }}
                             >
-                              <SelectTrigger className={`h-9 w-[96px] bg-white ${payeeDone ? "" : "border-amber-400"}`}>
+                              <SelectTrigger className="h-9 w-[96px] bg-white">
                                 <SelectValue />
                               </SelectTrigger>
                               <SelectContent>
