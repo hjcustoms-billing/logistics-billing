@@ -7,7 +7,16 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { formatIssueDate, formatKRW, labelOf, BILLING_STATUSES, paymentCompletesOn, paymentCompletesOnFromMonth } from "@/lib/domain";
+import {
+  formatBillingSubmittedAt,
+  formatIssueDate,
+  formatKRW,
+  labelOf,
+  BILLING_STATUSES,
+  paymentCompletesOn,
+  paymentCompletesOnFromMonth,
+  showsBillingSubmittedAt,
+} from "@/lib/domain";
 import { teamNameFromBilling, type BillingDetail } from "@/lib/billing-queries";
 import { ClipboardCheck } from "lucide-react";
 import type { ReactNode } from "react";
@@ -59,7 +68,9 @@ export function BillingDetailDialog({
               <Info label="공급가액" value={`${formatKRW(detail.total_supply)}원`} />
               <Info label="부가세" value={`${formatKRW(detail.total_vat)}원`} />
               <Info label="매입 합계" value={`${formatKRW(detail.total_amount)}원`} />
-              <Info label="제출일" value={detail.created_at.slice(0, 10)} />
+              {showsBillingSubmittedAt(detail.billing_month) ? (
+                <Info label="제출일" value={formatBillingSubmittedAt(detail.billing_month, detail.created_at) || "-"} />
+              ) : null}
               <Info
                 label="지급일자"
                 value={

@@ -17,7 +17,16 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { BILLING_STATUSES, formatIssueDate, formatKRW, formatYearMonth, labelOf, paymentCompletesOnFromMonth } from "@/lib/domain";
+import {
+  BILLING_STATUSES,
+  formatBillingSubmittedAt,
+  formatIssueDate,
+  formatKRW,
+  formatYearMonth,
+  labelOf,
+  paymentCompletesOnFromMonth,
+  showsBillingSubmittedAt,
+} from "@/lib/domain";
 import { errorToMessage, isMissingOwnerUserIdColumn } from "@/lib/errors";
 import { isBillingEditable, reopenBillingAsDraft } from "@/lib/billing-reopen";
 import { loadBillingComposeDraft } from "@/lib/billing-compose-draft";
@@ -185,7 +194,10 @@ function BillingsPage() {
                       {formatYearMonth(deleteTarget.billing_month)} · {deleteTarget.shipper?.name ?? "-"}
                     </div>
                     <div className="text-xs text-muted-foreground tabular-nums">
-                      제출일자 {formatIssueDate(deleteTarget.created_at)} · 매입 합계 {formatKRW(deleteTarget.total_amount)}원
+                      {showsBillingSubmittedAt(deleteTarget.billing_month)
+                        ? `제출일자 ${formatBillingSubmittedAt(deleteTarget.billing_month, deleteTarget.created_at)} · `
+                        : null}
+                      매입 합계 {formatKRW(deleteTarget.total_amount)}원
                     </div>
                   </div>
                 )}
@@ -224,7 +236,10 @@ function BillingsPage() {
                       {formatYearMonth(editTarget.billing_month)} · {editTarget.shipper?.name ?? "-"}
                     </div>
                     <div className="text-xs text-muted-foreground tabular-nums">
-                      제출일자 {formatIssueDate(editTarget.created_at)} · 매입 합계 {formatKRW(editTarget.total_amount)}원
+                      {showsBillingSubmittedAt(editTarget.billing_month)
+                        ? `제출일자 ${formatBillingSubmittedAt(editTarget.billing_month, editTarget.created_at)} · `
+                        : null}
+                      매입 합계 {formatKRW(editTarget.total_amount)}원
                     </div>
                   </div>
                 )}
@@ -293,7 +308,7 @@ function BillingRow({
       <TableCell>
         <Badge variant={salesClaimBadgeVariant(b.sales_claim_label)}>{b.sales_claim_label ?? "미청구"}</Badge>
       </TableCell>
-      <TableCell className="tabular-nums">{formatIssueDate(b.created_at)}</TableCell>
+      <TableCell className="tabular-nums">{formatBillingSubmittedAt(b.billing_month, b.created_at)}</TableCell>
       <TableCell>
         <Badge
           variant={

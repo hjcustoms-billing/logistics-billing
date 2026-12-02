@@ -260,6 +260,23 @@ export function formatIssueDate(value: string | null | undefined): string {
   }).format(date);
 }
 
+/** 청구월 11월부터 제출일자를 보여 준다 */
+export const SUBMITTED_AT_VISIBLE_FROM_MONTH = "2026-11";
+
+export function showsBillingSubmittedAt(billingMonth: string | null | undefined) {
+  const ym = String(billingMonth ?? "").slice(0, 7);
+  return /^\d{4}-\d{2}$/.test(ym) && ym >= SUBMITTED_AT_VISIBLE_FROM_MONTH;
+}
+
+/** 담당자가 제출한 한국 날짜. 11월 이전 청구월은 빈 값 */
+export function formatBillingSubmittedAt(
+  billingMonth: string | null | undefined,
+  createdAt: string | null | undefined,
+) {
+  if (!showsBillingSubmittedAt(billingMonth)) return "";
+  return formatIssueDate(createdAt);
+}
+
 /** 금액 입력칸. 0과 빈 값은 빈 문자열이라 placeholder가 보인다 */
 export function formatAmountInput(value: string | number | null | undefined): string {
   if (value == null || value === "") return "";
