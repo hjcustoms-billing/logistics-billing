@@ -138,11 +138,11 @@ function BillingsPage() {
           <TableHeader>
             <TableRow>
               <TableHead>청구월</TableHead>
-              <TableHead>작성일</TableHead>
               <TableHead>화주</TableHead>
               <TableHead>담당자</TableHead>
-              <TableHead>상태</TableHead>
               <TableHead className="text-right">합계금액</TableHead>
+              <TableHead>제출일자</TableHead>
+              <TableHead>상태</TableHead>
               <TableHead className="w-32"></TableHead>
             </TableRow>
           </TableHeader>
@@ -197,7 +197,7 @@ function BillingsPage() {
                       {formatYearMonth(deleteTarget.billing_month)} · {deleteTarget.shipper?.name ?? "-"}
                     </div>
                     <div className="text-xs text-muted-foreground tabular-nums">
-                      작성일 {formatIssueDate(deleteTarget.issue_date)} · 합계 {formatKRW(deleteTarget.total_amount)}원
+                      제출일자 {formatIssueDate(deleteTarget.created_at)} · 합계 {formatKRW(deleteTarget.total_amount)}원
                     </div>
                   </div>
                 )}
@@ -236,7 +236,7 @@ function BillingsPage() {
                       {formatYearMonth(editTarget.billing_month)} · {editTarget.shipper?.name ?? "-"}
                     </div>
                     <div className="text-xs text-muted-foreground tabular-nums">
-                      작성일 {formatIssueDate(editTarget.issue_date)} · 합계 {formatKRW(editTarget.total_amount)}원
+                      제출일자 {formatIssueDate(editTarget.created_at)} · 합계 {formatKRW(editTarget.total_amount)}원
                     </div>
                   </div>
                 )}
@@ -293,9 +293,10 @@ function BillingRow({
       title="더블클릭하여 상세 보기"
     >
       <TableCell className="font-medium">{b.billing_month}</TableCell>
-      <TableCell className="tabular-nums">{formatIssueDate(b.issue_date)}</TableCell>
       <TableCell>{b.shipper?.name ?? "-"}</TableCell>
       <TableCell className="text-muted-foreground">{b.manager_name || "-"}</TableCell>
+      <TableCell className="text-right tabular-nums font-semibold">{formatKRW(b.total_amount)}</TableCell>
+      <TableCell className="tabular-nums">{formatIssueDate(b.created_at)}</TableCell>
       <TableCell>
         <Badge
           variant={
@@ -319,7 +320,6 @@ function BillingRow({
           </Badge>
         )}
       </TableCell>
-      <TableCell className="text-right tabular-nums font-semibold">{formatKRW(b.total_amount)}</TableCell>
       <TableCell>
         <div className="flex justify-end gap-1">
           <Button
