@@ -3028,10 +3028,10 @@ function BillingComposePage() {
   }, [unbilledInvoices, invoiceWfAmounts]);
 
   const unbilledSection = (
-      <div ref={unbilledSectionRef} className="scroll-mt-4 space-y-3 rounded-2xl border border-amber-200 bg-amber-50/80 dark:border-amber-900 dark:bg-amber-950/30 p-4">
+      <div ref={unbilledSectionRef} className="scroll-mt-4 space-y-3 rounded-2xl border border-red-200 bg-red-50/80 dark:border-red-900 dark:bg-red-950/30 p-4">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
           <div>
-            <h3 className="text-sm font-semibold text-amber-950 dark:text-amber-100">
+            <h3 className="text-sm font-semibold text-red-950 dark:text-red-100">
               미청구 매입 {unbilledInvoices.length}건
             </h3>
             <p className="text-sm text-muted-foreground mt-1 tabular-nums">
@@ -3054,10 +3054,10 @@ function BillingComposePage() {
             </Button>
           </div>
         </div>
-        <div className="rounded-xl border border-amber-200/80 overflow-hidden bg-amber-50/50 dark:bg-amber-950/20">
+        <div className="rounded-xl border border-red-200/80 overflow-hidden bg-red-50/50 dark:bg-red-950/20">
           <Table>
             <TableHeader>
-              <TableRow className="bg-amber-100/80 dark:bg-amber-950/40 hover:bg-amber-100/80">
+              <TableRow className="bg-red-100/80 dark:bg-red-950/40 hover:bg-red-100/80">
                 <TableHead className="w-12 text-center whitespace-nowrap">
                   <Checkbox
                     checked={
@@ -3096,7 +3096,7 @@ function BillingComposePage() {
                 return (
                 <TableRow
                   key={inv.id}
-                  className={`h-[60px] bg-amber-50/70 dark:bg-amber-950/25 hover:bg-amber-100/70 ${checked ? "bg-amber-100/90 dark:bg-amber-900/40" : ""}`}
+                  className={`h-[60px] bg-red-50/70 dark:bg-red-950/25 hover:bg-red-100/70 ${checked ? "bg-red-100/90 dark:bg-red-900/40" : ""}`}
                 >
                   <TableCell className="text-center whitespace-nowrap">
                     <Checkbox

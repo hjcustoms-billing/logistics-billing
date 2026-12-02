@@ -104,10 +104,10 @@ function Dashboard() {
         title="대시보드"
         description={`내가 등록한 ${month.replace("-", "년 ")}월 현황`}
       />
-      <section className="mb-8 rounded-2xl border border-amber-200 bg-amber-50/80 p-6 dark:border-amber-900 dark:bg-amber-950/30">
+      <section className="mb-8 rounded-2xl border border-red-200 bg-red-50/80 p-6 dark:border-red-900 dark:bg-red-950/30">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
           <div>
-            <h2 className="text-sm font-semibold text-amber-950 dark:text-amber-100">화주별 미청구</h2>
+            <h2 className="text-sm font-semibold text-red-950 dark:text-red-100">화주별 미청구</h2>
             <p className="mt-1 text-sm text-muted-foreground">
               내가 등록하고 아직 청구하지 않은 매입입니다.
               {unbilledCount > 0
@@ -127,7 +127,7 @@ function Dashboard() {
         ) : unbilledByShipper.length === 0 ? (
           <p className="mt-4 text-sm text-muted-foreground">등록한 미청구 매입이 없습니다.</p>
         ) : (
-          <div className="mt-4 overflow-hidden rounded-xl border border-amber-200/80 bg-background">
+          <div className="mt-4 overflow-hidden rounded-xl border border-red-200/80 bg-background">
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
                 <thead className="bg-muted/50 text-xs text-muted-foreground">
@@ -145,7 +145,7 @@ function Dashboard() {
                     group.items.map((item) => (
                       <tr
                         key={item.id}
-                        className="cursor-pointer hover:bg-amber-50/80 dark:hover:bg-amber-950/20"
+                        className="cursor-pointer hover:bg-red-50/80 dark:hover:bg-red-950/20"
                         onClick={() =>
                           void navigate({
                             to: "/billing-compose",
