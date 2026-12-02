@@ -11,7 +11,7 @@ import { markAdminPasswordOk, clearAdminPasswordOk, useAdminPasswordOk } from "@
 import { formatIssueDate, formatKRW } from "@/lib/domain";
 import { fetchMyPendingScheduledSales } from "@/lib/billing-queries";
 import { isAdminProfile, useMyProfile } from "@/lib/user-admin-queries";
-import { Receipt, FileText, Wallet, CircleDollarSign } from "lucide-react";
+import { Receipt, FileText, Wallet, CircleDollarSign, PenLine } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { appPath } from "@/lib/app-path";
 
@@ -99,9 +99,9 @@ function Dashboard() {
             </p>
           </div>
           <Button asChild>
-            <Link to="/billings" search={{}}>
-              <Receipt className="size-4" />
-              청구 내역 보기
+            <Link to="/billing-compose">
+              <PenLine className="size-4" />
+              이번달에 청구하기
             </Link>
           </Button>
         </div>
