@@ -4203,13 +4203,13 @@ function BillingComposePage() {
                       <TableHead className="sticky top-0 z-20 bg-card text-right align-middle whitespace-nowrap border-b border-border">
                         매입 총합계
                       </TableHead>
-                      <TableHead className="sticky top-0 z-20 bg-card text-center align-middle whitespace-nowrap border-l border-muted border-b border-border">
+                      <TableHead className="sticky top-0 z-20 w-[11rem] max-w-[12rem] bg-card text-center align-middle whitespace-nowrap border-l border-muted border-b border-border">
                         입금처
                       </TableHead>
-                      <TableHead className="sticky top-0 z-20 border-l border-amber-200 bg-amber-100/80 text-center font-semibold align-middle whitespace-nowrap border-b border-border dark:border-amber-900 dark:bg-amber-950/40">
+                      <TableHead className="sticky top-0 z-20 min-w-[10rem] w-[14%] border-l border-amber-200 bg-amber-100/80 text-center font-semibold align-middle whitespace-nowrap border-b border-border dark:border-amber-900 dark:bg-amber-950/40">
                         청구일자
                       </TableHead>
-                      <TableHead className="sticky top-0 z-20 bg-amber-100/80 text-right font-semibold align-middle whitespace-nowrap border-b border-border dark:bg-amber-950/40">
+                      <TableHead className="sticky top-0 z-20 min-w-[12rem] w-[16%] bg-amber-100/80 text-right font-semibold align-middle whitespace-nowrap border-b border-border dark:bg-amber-950/40">
                         청구금액
                       </TableHead>
                     </TableRow>
@@ -4263,7 +4263,7 @@ function BillingComposePage() {
                           {payeeSpan.isFirst ? (
                           <TableCell
                             rowSpan={payeeSpan.rowSpan}
-                            className="align-middle text-center text-sm break-all border-l border-muted"
+                            className="align-middle w-[11rem] max-w-[12rem] px-2 text-center text-sm leading-snug break-all border-l border-muted"
                           >
                             {line ? formatPayeeLineForDisplay(line, account) : "-"}
                           </TableCell>
@@ -4282,7 +4282,7 @@ function BillingComposePage() {
                               <>
                                 <TableCell
                                   rowSpan={group?.rowSpan}
-                                  className="align-middle border-l border-amber-200 bg-amber-50/80 text-center tabular-nums whitespace-nowrap hover:bg-amber-50/80 dark:border-amber-900 dark:bg-amber-950/25"
+                                  className="align-middle min-w-[10rem] w-[14%] px-4 border-l border-amber-200 bg-amber-50/80 text-center tabular-nums whitespace-nowrap hover:bg-amber-50/80 dark:border-amber-900 dark:bg-amber-950/25"
                                 >
                                   {done ? (
                                     date
@@ -4294,7 +4294,7 @@ function BillingComposePage() {
                                 </TableCell>
                                 <TableCell
                                   rowSpan={group?.rowSpan}
-                                  className="align-middle bg-amber-50/80 text-right tabular-nums whitespace-nowrap hover:bg-amber-50/80 dark:bg-amber-950/25"
+                                  className="align-middle min-w-[12rem] w-[16%] px-4 bg-amber-50/80 text-right tabular-nums whitespace-nowrap hover:bg-amber-50/80 dark:bg-amber-950/25"
                                 >
                                   {done ? formatKRW(amount) : "-"}
                                 </TableCell>
