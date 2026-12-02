@@ -28,7 +28,7 @@ import {
 } from "@/lib/billing-queries";
 import { paymentTransferSummary } from "@/lib/payment-transfer-excel";
 import { isAdminProfile, useMyProfile } from "@/lib/user-admin-queries";
-import { CheckCircle2, Download, FileSpreadsheet } from "lucide-react";
+import { CheckCircle2, Download, FileSpreadsheet, Undo2 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
@@ -58,6 +58,30 @@ function purchaseReferenceMonths(
   if (fromInvoices.length > 0) return fromInvoices;
   const fallback = billing.billing_month.slice(0, 7);
   return /^\d{4}-\d{2}$/.test(fallback) ? [fallback] : [];
+}
+
+const SKIP_AUTO_PAID_KEY = "hj-skip-auto-paid-billing-ids";
+
+function readSkipAutoPaidIds() {
+  try {
+    const raw = localStorage.getItem(SKIP_AUTO_PAID_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return new Set(Array.isArray(parsed) ? parsed.filter((id: unknown) => typeof id === "string") : []);
+  } catch {
+    return new Set<string>();
+  }
+}
+
+function addSkipAutoPaidId(id: string) {
+  const next = readSkipAutoPaidIds();
+  next.add(id);
+  localStorage.setItem(SKIP_AUTO_PAID_KEY, JSON.stringify([...next]));
+}
+
+function removeSkipAutoPaidId(id: string) {
+  const next = readSkipAutoPaidIds();
+  next.delete(id);
+  localStorage.setItem(SKIP_AUTO_PAID_KEY, JSON.stringify([...next]));
 }
 
 function statusBadgeVariant(status: string) {
@@ -172,7 +196,8 @@ function AdminBillingsPage() {
   useEffect(() => {
     if (!isAdmin || billings.length === 0) return;
     let cancelled = false;
-    promoteDueBillingsToPaid(billings)
+    const skip = readSkipAutoPaidIds();
+    promoteDueBillingsToPaid(billings.filter((row) => !skip.has(row.id)))
       .then((count) => {
         if (!cancelled && count > 0) qc.invalidateQueries({ queryKey: ["billings"] });
       })
@@ -196,12 +221,18 @@ function AdminBillingsPage() {
       completeReview?: boolean;
     }) => updateBillingStatus(id, status, reviewComment),
     onSuccess: (_data, vars) => {
+      if (vars.completeReview) removeSkipAutoPaidId(vars.id);
+      else if (vars.status === "pending_payment" || vars.status === "review") addSkipAutoPaidId(vars.id);
       toast.success(
         vars.status === "rejected"
           ? "반려했습니다. 담당자가 의견을 보고 수정할 수 있습니다"
-          : vars.completeReview
-            ? "검토를 완료했습니다. 지급대기로 넘겼습니다"
-            : "상태를 변경했습니다",
+          : vars.status === "review"
+            ? "검토중으로 되돌렸습니다"
+            : vars.completeReview
+              ? "검토를 완료했습니다. 지급대기로 넘겼습니다"
+              : vars.status === "pending_payment"
+                ? "지급대기로 되돌렸습니다"
+                : "상태를 변경했습니다",
       );
       setSelectedId(null);
       qc.invalidateQueries({ queryKey: ["billings"] });
@@ -424,6 +455,32 @@ function AdminBillingsPage() {
                 }}
               >
                 {statusMut.isPending ? "처리 중..." : "의견 저장 후 반려"}
+              </Button>
+            )}
+            {detail?.status === "paid" && (
+              <Button
+                variant="outline"
+                onClick={() => {
+                  if (!selectedId) return;
+                  statusMut.mutate({ id: selectedId, status: "pending_payment" });
+                }}
+                disabled={statusMut.isPending || detailLoading}
+              >
+                <Undo2 className="size-4" />
+                {statusMut.isPending ? "처리 중..." : "지급대기로 변경"}
+              </Button>
+            )}
+            {detail?.status === "pending_payment" && (
+              <Button
+                variant="outline"
+                onClick={() => {
+                  if (!selectedId) return;
+                  statusMut.mutate({ id: selectedId, status: "review" });
+                }}
+                disabled={statusMut.isPending || detailLoading}
+              >
+                <Undo2 className="size-4" />
+                {statusMut.isPending ? "처리 중..." : "검토중으로 변경"}
               </Button>
             )}
             {detail?.status === "review" && !rejecting && (

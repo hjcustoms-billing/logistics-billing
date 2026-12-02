@@ -722,7 +722,7 @@ export async function updateBillingStatus(id: string, status: string, reviewComm
     patch.review_comment = null;
   }
   if (status === "paid") patch.paid_at = new Date().toISOString();
-  else patch.paid_at = null;
+  else if (status !== "pending_payment") patch.paid_at = null;
   const { error } = await supabase.from("billings").update(patch as never).eq("id", id);
   if (error && isMissingPaidAtColumn(error)) {
     const { paid_at: _paidAt, ...withoutPaidAt } = patch;
@@ -735,7 +735,7 @@ export async function updateBillingStatus(id: string, status: string, reviewComm
 
 /** 지급대기가 매입계산서 익월 말일 다음 날이 되면 지급완료로 바꾼다. */
 export async function promoteDueBillingsToPaid(rows: BillingListRow[]): Promise<number> {
-  const pending = rows.filter((row) => row.status === "pending_payment");
+  const pending = rows.filter((row) => row.status === "pending_payment" && !row.paid_at);
   if (pending.length === 0) return 0;
   const ids = pending.map((row) => row.id);
   const { data, error } = await supabase

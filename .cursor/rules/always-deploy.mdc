@@ -1,0 +1,13 @@
+---
+description: 사용자가 요청하면 구현 후 GitHub Pages에 바로 배포한다
+alwaysApply: true
+---
+
+# 요청하면 무조건 배포
+
+사용자가 기능·수정·문구를 요청하면, 별도로 "배포해줘"를 기다리지 말고 구현이 끝나는 즉시 `main`에 커밋하고 `origin`으로 push 한 뒤 GitHub Pages 워크플로가 성공할 때까지 확인한다.
+
+- 배포 대상: `https://hjcustoms-billing.github.io/logistics-billing/`
+- 커밋 메시지는 기존처럼 한국어 한 줄, 이유 중심
+- 시크릿·키는 출력하지 않는다
+- 배포가 끝나면 주소와 Ctrl+F5 안내를 짧게 적는다
