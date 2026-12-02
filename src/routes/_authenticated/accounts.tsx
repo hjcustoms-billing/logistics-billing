@@ -82,7 +82,6 @@ function DirectAccountsPanel() {
   const [bankName, setBankName] = useState("");
   const [accountNumber, setAccountNumber] = useState("");
   const [accountHolder, setAccountHolder] = useState("");
-  const [payeeName, setPayeeName] = useState("");
 
   const {
     data: accounts = [],
@@ -96,7 +95,6 @@ function DirectAccountsPanel() {
         .from("bank_accounts")
         .select("id,payee_name,bank_name,account_number,account_holder,payment_type")
         .eq("payment_type", "direct")
-        .order("payee_name")
         .order("bank_name")
         .order("account_number");
       if (error) throw error;
@@ -108,7 +106,7 @@ function DirectAccountsPanel() {
     const q = search.trim().toLowerCase();
     if (!q) return accounts;
     return accounts.filter((a) =>
-      [a.payee_name, a.bank_name, a.account_number, a.account_holder]
+      [a.bank_name, a.account_number, a.account_holder]
         .filter(Boolean)
         .some((v) => String(v).toLowerCase().includes(q)),
     );
@@ -119,7 +117,6 @@ function DirectAccountsPanel() {
     setBankName(account?.bank_name ?? "");
     setAccountNumber(account?.account_number ?? "");
     setAccountHolder(account?.account_holder ?? "");
-    setPayeeName(account?.payee_name ?? "");
   }
 
   const save = useMutation({
@@ -127,7 +124,7 @@ function DirectAccountsPanel() {
       const bank_name = bankName.trim();
       const account_number = accountNumber.replace(/\D/g, "");
       const account_holder = accountHolder.trim();
-      const payee_name = payeeName.trim() || account_holder;
+      const payee_name = account_holder;
       if (!bank_name || !account_number || !account_holder) {
         throw new Error("은행·계좌번호·예금주명은 필수입니다");
       }
@@ -191,7 +188,7 @@ function DirectAccountsPanel() {
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
           <Input
-            placeholder="지급처·은행·계좌·예금주 검색"
+            placeholder="은행·계좌·예금주 검색"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             className="max-w-sm"
@@ -229,13 +226,6 @@ function DirectAccountsPanel() {
                 save.mutate();
               }}
             >
-              <Field label="지급처명">
-                <Input
-                  value={payeeName}
-                  onChange={(e) => setPayeeName(e.target.value)}
-                  placeholder="비우면 예금주명으로 저장"
-                />
-              </Field>
               <Field label="은행*">
                 <BankSelect value={bankName} onChange={setBankName} required showAdd={false} className="w-full" />
               </Field>
@@ -281,7 +271,6 @@ function DirectAccountsPanel() {
         <Table>
           <TableHeader>
             <TableRow>
-              <TableHead>지급처명</TableHead>
               <TableHead>은행</TableHead>
               <TableHead>계좌번호</TableHead>
               <TableHead>예금주명</TableHead>
@@ -291,14 +280,13 @@ function DirectAccountsPanel() {
           <TableBody>
             {filtered.length === 0 && (
               <TableRow>
-                <TableCell colSpan={5} className="text-center text-sm text-muted-foreground py-12">
+                <TableCell colSpan={4} className="text-center text-sm text-muted-foreground py-12">
                   {accounts.length === 0 ? "직접입금 계좌를 추가하세요" : "검색 결과가 없습니다"}
                 </TableCell>
               </TableRow>
             )}
             {filtered.map((a) => (
               <TableRow key={a.id}>
-                <TableCell className="font-medium">{a.payee_name || "-"}</TableCell>
                 <TableCell>{a.bank_name}</TableCell>
                 <TableCell className="text-sm">
                   {formatAccountNumber(a.bank_name, a.account_number)}
