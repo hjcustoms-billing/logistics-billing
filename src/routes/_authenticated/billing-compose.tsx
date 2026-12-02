@@ -4715,7 +4715,7 @@ function VirtualAccountPicker({
       }}
     >
       <PopoverTrigger asChild>
-        <Button type="button" variant="outline" className="h-9 w-full justify-start bg-white text-sm">
+        <Button type="button" variant="outline" className="h-9 w-full justify-center bg-white px-2 text-sm font-normal shadow-none">
           {selected ? selected.payee_name : "가상계좌 검색/선택"}
         </Button>
       </PopoverTrigger>
