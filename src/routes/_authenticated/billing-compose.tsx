@@ -3854,15 +3854,15 @@ function BillingComposePage() {
                       <TableHead rowSpan={2} className="sticky top-0 z-20 align-middle text-right bg-card min-w-[120px] whitespace-nowrap">
                         총합계(W/F 포함)
                       </TableHead>
-                      <TableHead colSpan={4} className="sticky top-0 z-20 border-l border-amber-200 bg-amber-100/80 text-center font-semibold text-amber-950 shadow-[inset_0_-1px_0_0_hsl(var(--border))] whitespace-nowrap dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-100">
+                      <TableHead colSpan={4} className="sticky top-0 z-20 border-l border-amber-200 bg-amber-100/80 text-center font-semibold shadow-[inset_0_-1px_0_0_hsl(var(--border))] whitespace-nowrap dark:border-amber-900 dark:bg-amber-950/40">
                         지급처
                       </TableHead>
                     </TableRow>
                     <TableRow>
-                      <TableHead className="sticky top-10 z-20 min-w-[120px] border-l border-amber-200 bg-amber-100/80 text-center font-semibold text-amber-950 whitespace-nowrap dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-100">구분</TableHead>
-                      <TableHead className="sticky top-10 z-20 min-w-[150px] bg-amber-100/80 font-semibold text-center text-amber-950 whitespace-nowrap dark:bg-amber-950/40 dark:text-amber-100">은행</TableHead>
-                      <TableHead className="sticky top-10 z-20 min-w-[200px] bg-amber-100/80 font-semibold text-center text-amber-950 whitespace-nowrap dark:bg-amber-950/40 dark:text-amber-100">계좌번호</TableHead>
-                      <TableHead className="sticky top-10 z-20 min-w-[180px] bg-amber-100/80 font-semibold text-center text-amber-950 whitespace-nowrap dark:bg-amber-950/40 dark:text-amber-100">예금주명</TableHead>
+                      <TableHead className="sticky top-10 z-20 min-w-[120px] border-l border-amber-200 bg-amber-100/80 text-center font-semibold whitespace-nowrap dark:border-amber-900 dark:bg-amber-950/40">구분</TableHead>
+                      <TableHead className="sticky top-10 z-20 min-w-[150px] bg-amber-100/80 font-semibold text-center whitespace-nowrap dark:bg-amber-950/40">은행</TableHead>
+                      <TableHead className="sticky top-10 z-20 min-w-[200px] bg-amber-100/80 font-semibold text-center whitespace-nowrap dark:bg-amber-950/40">계좌번호</TableHead>
+                      <TableHead className="sticky top-10 z-20 min-w-[180px] bg-amber-100/80 font-semibold text-center whitespace-nowrap dark:bg-amber-950/40">예금주명</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
