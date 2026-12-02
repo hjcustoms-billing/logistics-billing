@@ -4882,6 +4882,13 @@ function initialAmount(value: number | undefined) {
   return String(Math.round(Number(value)));
 }
 
+function parseAmountOrZero(raw: string) {
+  const digits = digitsOnly(raw);
+  if (digits === "") return 0;
+  const n = Number(digits);
+  return Number.isFinite(n) ? n : 0;
+}
+
 function amountFieldText(raw: string) {
   if (raw.trim() === "") return "";
   const n = Number(raw.replace(/,/g, ""));
@@ -4972,7 +4979,7 @@ function ManualInvoiceForm({
   );
   const [itemName, setItemName] = useState(draft.item_name ?? "");
   const [supplyAmount, setSupplyAmount] = useState(initialAmount(draft.supply_amount));
-  const [vatAmount, setVatAmount] = useState(initialAmount(draft.vat_amount));
+  const [vatAmount, setVatAmount] = useState(initialAmount(draft.vat_amount) || "0");
   const [totalAmount, setTotalAmount] = useState(initialAmount(draft.total_amount));
   const [supplierSuggestOpen, setSupplierSuggestOpen] = useState(false);
   const [debouncedSupplierSearch, setDebouncedSupplierSearch] = useState("");
@@ -5026,14 +5033,9 @@ function ManualInvoiceForm({
           toast.error("공급가액을 입력하세요");
           return;
         }
-        if (vatAmount.trim() === "") {
-          toast.error("세액을 입력하세요");
-          return;
-        }
-        if (totalAmount.trim() === "") {
-          toast.error("합계를 입력하세요");
-          return;
-        }
+        const supply = parseAmountOrZero(supplyAmount);
+        const vat = parseAmountOrZero(vatAmount);
+        const total = totalAmount.trim() === "" ? supply + vat : parseAmountOrZero(totalAmount);
         const fd = new FormData(e.currentTarget);
         onSubmit({
           id: draft.id,
@@ -5042,9 +5044,9 @@ function ManualInvoiceForm({
           supplier_business_no: digitsOnly(supplierBizNo),
           issue_date: issueDate,
           item_name: itemName.trim(),
-          supply_amount: Number(digitsOnly(supplyAmount)),
-          vat_amount: Number(digitsOnly(vatAmount)),
-          total_amount: Number(digitsOnly(totalAmount)),
+          supply_amount: supply,
+          vat_amount: vat,
+          total_amount: total,
         });
       }}
       className="space-y-4"
@@ -5160,26 +5162,25 @@ function ManualInvoiceForm({
             onChange={(e) => {
               const next = digitsOnly(e.target.value);
               setSupplyAmount(next);
-              if (next !== "" && vatAmount !== "") setTotalAmount(String(Number(next) + Number(vatAmount)));
+              if (next !== "") setTotalAmount(String(Number(next) + parseAmountOrZero(vatAmount)));
             }}
             onKeyDown={(e) => focusNextOnEnter(e, vatRef)}
             onFocus={(e) => e.currentTarget.select()}
           />
         </F>
-        <F label="세액*">
+        <F label="세액">
           <Input
             ref={vatRef}
             inputMode="numeric"
             enterKeyHint="next"
             autoComplete="off"
-            required
             value={amountFieldText(vatAmount)}
             placeholder="0"
             className="text-right tabular-nums"
             onChange={(e) => {
               const next = digitsOnly(e.target.value);
               setVatAmount(next);
-              if (supplyAmount !== "" && next !== "") setTotalAmount(String(Number(supplyAmount) + Number(next)));
+              if (supplyAmount !== "") setTotalAmount(String(Number(supplyAmount) + parseAmountOrZero(next)));
             }}
             onKeyDown={(e) => focusNextOnEnter(e, totalRef)}
             onFocus={(e) => e.currentTarget.select()}

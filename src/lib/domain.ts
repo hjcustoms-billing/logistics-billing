@@ -318,6 +318,7 @@ export function vatMismatchClass(
   options?: { exempt?: boolean; base?: string },
 ): string {
   const base = options?.base ?? "text-right tabular-nums";
-  if (options?.exempt || isStandardVatRate(supply, vat)) return base;
+  const v = Number(vat ?? 0);
+  if (options?.exempt || v === 0 || isStandardVatRate(supply, vat)) return base;
   return `${base} text-destructive font-semibold`;
 }
