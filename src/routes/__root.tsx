@@ -19,6 +19,7 @@ import {
   redirectToPasswordRecoveryIfNeeded,
 } from "@/lib/auth-recovery";
 import { Toaster } from "@/components/ui/sonner";
+import { AppUpdateWatcher } from "@/components/app-update-watcher";
 import { appPath, appPathname } from "@/lib/app-path";
 
 const RESET_PATH = appPath("/reset-password");
@@ -148,6 +149,7 @@ function RootComponent() {
     <QueryClientProvider client={queryClient}>
       <Outlet />
       <Toaster richColors position="top-right" />
+      <AppUpdateWatcher />
     </QueryClientProvider>
   );
 }

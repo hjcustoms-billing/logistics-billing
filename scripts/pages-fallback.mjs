@@ -5,3 +5,4 @@ const dir = "dist/client";
 copyFileSync(`${dir}/_shell.html`, `${dir}/index.html`);
 copyFileSync(`${dir}/_shell.html`, `${dir}/404.html`);
 writeFileSync(`${dir}/.nojekyll`, "");
+writeFileSync(`${dir}/version.json`, JSON.stringify({ id: process.env.VITE_BUILD_ID ?? "dev" }));

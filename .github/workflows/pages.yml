@@ -27,6 +27,7 @@ jobs:
       - run: npm run build:pages
         env:
           PAGES_BASE: /${{ github.event.repository.name }}/
+          VITE_BUILD_ID: ${{ github.sha }}
           VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
           VITE_SUPABASE_PUBLISHABLE_KEY: ${{ vars.VITE_SUPABASE_PUBLISHABLE_KEY }}
           VITE_SUPABASE_PROJECT_ID: ${{ vars.VITE_SUPABASE_PROJECT_ID }}
