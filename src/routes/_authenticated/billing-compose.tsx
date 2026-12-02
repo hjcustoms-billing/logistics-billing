@@ -1,0 +1,5044 @@
+import { createFileRoute, useNavigate, Link } from "@tanstack/react-router";
+import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { supabase } from "@/integrations/supabase/client";
+import { PageHeader } from "@/components/app-shell";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Textarea } from "@/components/ui/textarea";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Command, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
+import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Badge } from "@/components/ui/badge";
+import { formatAccountNumber, formatAmountInput, formatBusinessNo, formatIssueDate, formatKRW, formatYearMonth, isIssueDateInMonth, labelOf, PAYMENT_TYPES, previousMonthYm, vatMismatchClass, VIRTUAL_ACCOUNT_BANK } from "@/lib/domain";
+import { listOpenBillingMonths } from "@/lib/billing-month-cutoffs";
+import { getBillingMonthCutoffs } from "@/lib/billing-month-cutoffs.functions";
+import {
+  SALES_INVOICE_ISSUE_SCHEDULED,
+  isSalesIssueDateComplete,
+  salesIssueDateForStorage,
+} from "@/lib/sales-invoice";
+import { BankSelect } from "@/components/bank-select";
+import { accountMatchesBank, fetchBanks, type Bank } from "@/lib/bank-queries";
+import { InvoiceFileNamePopover } from "@/components/invoice-file-name-popover";
+import { Upload, FolderUp, Sparkles, ChevronRight, ChevronLeft, CheckCircle2, Check, Trash2, Building2, Landmark, Copy, ChevronsUpDown } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { toast } from "sonner";
+import { storeInvoiceFile } from "@/lib/invoice-files";
+import { discardStashedInvoices, flushStashedInvoiceFiles, listStashedFileNames, stashInvoiceFile } from "@/lib/pending-invoice-files";
+import { parseTaxInvoice } from "@/lib/ocr.functions";
+import {
+  collectOcrSupplierWarnings,
+  describeOcrSupplierWarning,
+  ocrSupplierWarningDescription,
+  ocrSupplierWarningTitle,
+  type OcrSupplierWarning,
+} from "@/lib/ocr-party-warning";
+import {
+  collectOcrRequiredFieldIssues,
+  describeOcrRequiredFieldIssue,
+  splitOcrDocuments,
+  type OcrRequiredFieldIssue,
+} from "@/lib/ocr-required-fields";
+import type { OcrInvoiceItem } from "@/lib/ocr.functions";
+import { fillMissingPartyNames } from "@/lib/ocr-party-fill";
+import { renderPdfToImages } from "@/lib/pdf-to-images";
+import {
+  OCR_MAX_FILE_BYTES,
+  collectDroppedFiles,
+  isOcrSupportedFile,
+  ocrFileLabel,
+  resolveOcrMimeType,
+  sortOcrFiles,
+} from "@/lib/ocr-upload-files";
+import { countIncomingDuplicates, findDuplicateIds, normalizeApprovalNo } from "@/lib/invoice-duplicates";
+import { sortInvoicesBySupplierAndDate, supplierGroupKey } from "@/lib/invoice-sort";
+import { fetchCompanyTotalCount, findCompanyForInvoice, resolveSupplierForInvoice, searchCompanies } from "@/lib/company-queries";
+import { ensureDirectPayeeAccount } from "@/lib/supplier-payee-account";
+import {
+  fetchBankAccountsForCompose,
+  virtualAccountSearchHaystack,
+  type ComposeBankAccount,
+} from "@/lib/account-import";
+import { errorToMessage, BILLING_SALES_COLUMNS_SETUP_HINT } from "@/lib/errors";
+import { createClientId } from "@/lib/utils";
+import { displayNameFromUser } from "@/lib/auth-user";
+import { useMyProfile } from "@/lib/user-admin-queries";
+import {
+  clearBillingComposeDraft,
+  fetchRemoteBillingComposeDraft,
+  loadBillingComposeDraft,
+  migrateInvoiceWfAmounts,
+  newerBillingComposeDraft,
+  saveBillingComposeDraft,
+  syncRemoteBillingComposeDraft,
+  type BillingComposeDraft,
+  type BillingComposeDraftInput,
+  type FireInsuranceItemDraft,
+} from "@/lib/billing-compose-draft";
+import { isMissingApprovalNoColumn, isMissingBillingsTeamNameColumn, isMissingBillingItemsSalesColumn, isMissingPlannedBillingFieldsColumn } from "@/lib/errors";
+import {
+  DROP_APPROVAL_NO_UNIQUE_SQL,
+  approvalNoSetupHint,
+  insertPurchaseInvoices,
+  probeApprovalNoColumn,
+  updatePurchaseInvoice,
+} from "@/lib/purchase-invoice-insert";
+
+export const Route = createFileRoute("/_authenticated/billing-compose")({
+  component: BillingComposePage,
+});
+
+type Invoice = {
+  id: string;
+  approval_no?: string | null;
+  supplier_name: string;
+  supplier_business_no: string | null;
+  issue_date: string;
+  item_name: string | null;
+  supply_amount: number;
+  vat_amount: number;
+  total_amount: number;
+  planned_billing_month?: string | null;
+  planned_sales_amount?: number | null;
+  shipper_id?: string | null;
+  owner_user_id?: string | null;
+  source_file_url?: string | null;
+};
+
+type InvoiceInput = Omit<Invoice, "id">;
+type InvoiceDraft = Partial<InvoiceInput> & { id?: string };
+
+type OcrPendingSupplierWarning = {
+  fileLabel: string;
+  file: File;
+  warnings: OcrSupplierWarning[];
+  rows: Partial<InvoiceInput>[];
+  successMessage: string;
+};
+type OcrFileRequiredIssues = { fileLabel: string; issues: OcrRequiredFieldIssue[] };
+type OcrDuplicateApprovalWarning = {
+  fileLabel: string;
+  supplierName: string;
+  issueDate: string;
+  approvalNo: string;
+  /** 같은 번호가 이미 있던 곳(기존 목록 또는 먼저 읽은 파일) */
+  firstSeen: string;
+};
+type OcrBatchContext = {
+  zeroFireSkipped: number;
+  duplicates: OcrDuplicateApprovalWarning[];
+  /** 정규화된 승인번호 → 처음 나온 곳 */
+  approvalIndex: Map<string, string>;
+};
+type OcrFileResult =
+  | { status: "registered"; added: number; fireCount: number }
+  | { status: "fire_only"; fireCount: number }
+  | { status: "empty" }
+  | { status: "zero_fire_only"; skipped: number }
+  | { status: "failed"; message: string; quotaExceeded: boolean }
+  | { status: "required"; issues: OcrRequiredFieldIssue[] }
+  | { status: "warning"; pending: OcrPendingSupplierWarning; fireCount: number };
+
+type Company = { id: string; name: string; type: string; business_no: string | null; is_active?: boolean };
+type Account = ComposeBankAccount;
+type RecentPayee = {
+  id?: string;
+  payee_name: string;
+  bank_name: string;
+  account_number: string;
+  account_holder: string;
+  payment_type: string;
+};
+
+const RECENT_PAYEES_KEY_PREFIX = "flowwise.recentPayees.v2";
+const RECENT_PAYEES_LEGACY_KEY = "flowwise.recentPayees.v1";
+const RECENT_PAYEES_LIMIT = 20;
+
+function recentPayeesStorageKey(userId?: string | null) {
+  return userId ? `${RECENT_PAYEES_KEY_PREFIX}.${userId}` : `${RECENT_PAYEES_KEY_PREFIX}.anon`;
+}
+
+function normalizeRecentPayee(x: unknown): RecentPayee | null {
+  if (!x || typeof x !== "object") return null;
+  const row = x as Record<string, unknown>;
+  const bank_name = String(row.bank_name || "").trim();
+  const account_number = String(row.account_number || "").trim();
+  const account_holder = String(row.account_holder || "").trim();
+  if (!bank_name || !account_number || !account_holder) return null;
+  return {
+    id: typeof row.id === "string" ? row.id : undefined,
+    payee_name: String(row.payee_name || "").trim(),
+    bank_name,
+    account_number,
+    account_holder,
+    payment_type: String(row.payment_type || "direct"),
+  };
+}
+
+function recentPayeeKey(p: Pick<RecentPayee, "bank_name" | "account_number" | "account_holder">) {
+  return `${p.bank_name}|${p.account_number}|${p.account_holder}`.toLowerCase();
+}
+
+function loadRecentPayees(userId?: string | null): RecentPayee[] {
+  try {
+    const keys = [recentPayeesStorageKey(userId), RECENT_PAYEES_LEGACY_KEY];
+    const seen = new Set<string>();
+    const out: RecentPayee[] = [];
+    for (const key of keys) {
+      const raw = localStorage.getItem(key);
+      if (!raw) continue;
+      const parsed = JSON.parse(raw);
+      if (!Array.isArray(parsed)) continue;
+      for (const item of parsed) {
+        const row = normalizeRecentPayee(item);
+        if (!row) continue;
+        const k = recentPayeeKey(row);
+        if (seen.has(k)) continue;
+        seen.add(k);
+        out.push(row);
+      }
+    }
+    return out.slice(0, RECENT_PAYEES_LIMIT);
+  } catch {
+    return [];
+  }
+}
+
+function rememberSupplierPayees(userId: string | null | undefined, items: RecentPayee[]) {
+  const valid = items
+    .map((item) => normalizeRecentPayee(item))
+    .filter((item): item is RecentPayee => !!item)
+    .map((item) => ({ ...item, payment_type: "direct" }));
+  if (valid.length === 0) return loadRecentPayees(userId);
+
+  const seen = new Set<string>();
+  const merged: RecentPayee[] = [];
+  for (const item of [...valid, ...loadRecentPayees(userId)]) {
+    const key = recentPayeeKey(item);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    merged.push(item);
+  }
+  const out = merged.slice(0, RECENT_PAYEES_LIMIT);
+  localStorage.setItem(recentPayeesStorageKey(userId), JSON.stringify(out));
+  return out;
+}
+
+function formatPayeeLine(p: Pick<RecentPayee, "bank_name" | "account_number" | "account_holder">) {
+  return `${p.bank_name} / ${formatAccountNumber(p.bank_name, p.account_number)} / ${p.account_holder}`;
+}
+
+function parsePayeeLine(line: string) {
+  const parts = line.split("/").map((s) => s.trim());
+  if (parts.length < 3) return null;
+  const bank_name = parts[0];
+  const account_number = parts[1].replace(/\D/g, "");
+  const account_holder = parts.slice(2).join("/");
+  if (!bank_name || !account_number || !account_holder) return null;
+  return { bank_name, account_number, account_holder };
+}
+
+type FireInsuranceItem = FireInsuranceItemDraft;
+
+type WfCostItem = {
+  id: string;
+  linked_invoice_id: string;
+  payee_name: string;
+  issue_date: string;
+  supply_amount: number;
+};
+
+const FIRE_INSURANCE_ID_PREFIX = "fi:";
+const WF_COST_ID_PREFIX = "wf:";
+
+type SelectedEntry =
+  | { kind: "invoice"; id: string; invoice: Invoice }
+  | { kind: "fire_insurance"; id: string; item: FireInsuranceItem }
+  | { kind: "wf_cost"; id: string; item: WfCostItem };
+
+function isFireInsuranceEntryId(id: string) {
+  return id.startsWith(FIRE_INSURANCE_ID_PREFIX);
+}
+
+function isWfCostEntryId(id: string) {
+  return id.startsWith(WF_COST_ID_PREFIX);
+}
+
+function isManualCostEntryId(id: string) {
+  return isFireInsuranceEntryId(id);
+}
+
+function wfEntryIdForInvoice(invoiceId: string) {
+  return `${WF_COST_ID_PREFIX}${invoiceId}`;
+}
+
+function newFireInsuranceId() {
+  return `${FIRE_INSURANCE_ID_PREFIX}${createClientId()}`;
+}
+
+function wfItemFromInvoice(inv: Invoice, amount: number): WfCostItem {
+  return {
+    id: wfEntryIdForInvoice(inv.id),
+    linked_invoice_id: inv.id,
+    payee_name: inv.supplier_name,
+    issue_date: inv.issue_date,
+    supply_amount: amount,
+  };
+}
+
+function entrySupplierName(entry: SelectedEntry) {
+  if (entry.kind === "invoice") return entry.invoice.supplier_name;
+  if (entry.kind === "fire_insurance") return entry.item.insurer_name;
+  return entry.item.payee_name;
+}
+
+function entryIssueDate(entry: SelectedEntry) {
+  if (entry.kind === "invoice") return entry.invoice.issue_date;
+  return entry.item.issue_date;
+}
+
+function entrySupplyAmount(entry: SelectedEntry) {
+  if (entry.kind === "invoice") return entry.invoice.supply_amount;
+  return entry.item.supply_amount;
+}
+
+function entryVatAmount(entry: SelectedEntry) {
+  if (entry.kind === "invoice") return entry.invoice.vat_amount;
+  return 0;
+}
+
+function entryTotalAmount(entry: SelectedEntry) {
+  if (entry.kind === "invoice") return entry.invoice.total_amount;
+  return entry.item.supply_amount;
+}
+
+/** Step 2·3 화면용 합계 (매입계산서 + W/F) */
+function entryPayeeGrandTotal(entry: SelectedEntry, wfAmounts: Record<string, number>) {
+  if (entry.kind === "invoice") {
+    return Number(entry.invoice.total_amount) + Number(wfAmounts[entry.id] || 0);
+  }
+  if (entry.kind === "fire_insurance") {
+    return entry.item.supply_amount + entry.item.vat_amount;
+  }
+  return entryTotalAmount(entry);
+}
+
+function entryBillingSupplyAmount(entry: SelectedEntry, wfAmounts: Record<string, number>) {
+  if (entry.kind === "invoice") {
+    return Number(entry.invoice.supply_amount) + Number(wfAmounts[entry.id] || 0);
+  }
+  return entrySupplyAmount(entry);
+}
+
+function isMergedSalesLineComplete(
+  entry: SelectedEntry,
+  lineMap: Record<string, ComposeLine>,
+  wfAmounts: Record<string, number>,
+) {
+  const line = lineMap[entry.id];
+  if (!line || !isSalesLineComplete(line)) return false;
+  if (entry.kind === "invoice" && Number(wfAmounts[entry.id] || 0) > 0) {
+    const wfLine = lineMap[wfEntryIdForInvoice(entry.id)];
+    return !!wfLine && isSalesLineComplete(wfLine);
+  }
+  return true;
+}
+
+function mergedSalesAmount(
+  entry: SelectedEntry,
+  lineMap: Record<string, ComposeLine>,
+  wfAmounts: Record<string, number>,
+) {
+  const line = lineMap[entry.id];
+  if (!line?.sales_amount) return null;
+  if (entry.kind === "invoice" && Number(wfAmounts[entry.id] || 0) > 0) {
+    const wfLine = lineMap[wfEntryIdForInvoice(entry.id)];
+    return Number(line.sales_amount) + Number(wfLine?.sales_amount || 0);
+  }
+  return line.sales_amount;
+}
+
+/** 여러 건에 한 청구금액을 적용할 때 매입 총합계 비율로 분배 */
+function allocateSalesBillingAmounts(
+  targetIds: string[],
+  totalAmount: number,
+  entries: SelectedEntry[],
+  wfAmounts: Record<string, number>,
+): Map<string, number> {
+  if (targetIds.length <= 1) {
+    return new Map(targetIds.map((id) => [id, totalAmount]));
+  }
+
+  const weights = targetIds.map((id) => {
+    const entry = entries.find((e) => e.id === id);
+    return {
+      id,
+      weight: entry ? entryPayeeGrandTotal(entry, wfAmounts) : 0,
+    };
+  });
+  const weightSum = weights.reduce((sum, row) => sum + row.weight, 0);
+  if (weightSum <= 0) {
+    return new Map(targetIds.map((id) => [id, totalAmount]));
+  }
+
+  const result = new Map<string, number>();
+  let allocated = 0;
+  for (let i = 0; i < weights.length; i++) {
+    const { id, weight } = weights[i];
+    if (i === weights.length - 1) {
+      result.set(id, totalAmount - allocated);
+      continue;
+    }
+    const share = Math.round((totalAmount * weight) / weightSum);
+    result.set(id, share);
+    allocated += share;
+  }
+  return result;
+}
+
+function allocateWeightedAmounts(rows: { id: string; weight: number }[], totalAmount: number): Map<string, number> {
+  if (rows.length <= 1) return new Map(rows.map((row) => [row.id, totalAmount]));
+  const weightSum = rows.reduce((sum, row) => sum + row.weight, 0);
+  if (weightSum <= 0) {
+    const result = new Map<string, number>();
+    let allocated = 0;
+    rows.forEach((row, index) => {
+      if (index === rows.length - 1) {
+        result.set(row.id, totalAmount - allocated);
+        return;
+      }
+      const share = Math.floor(totalAmount / rows.length);
+      result.set(row.id, share);
+      allocated += share;
+    });
+    return result;
+  }
+  const result = new Map<string, number>();
+  let allocated = 0;
+  rows.forEach((row, index) => {
+    if (index === rows.length - 1) {
+      result.set(row.id, totalAmount - allocated);
+      return;
+    }
+    const share = Math.round((totalAmount * row.weight) / weightSum);
+    result.set(row.id, share);
+    allocated += share;
+  });
+  return result;
+}
+
+function splitInvoiceAndWfSalesAmount(
+  entry: SelectedEntry & { kind: "invoice" },
+  allocatedAmount: number,
+  wfAmounts: Record<string, number>,
+) {
+  const wfAmt = Number(wfAmounts[entry.id] || 0);
+  if (wfAmt <= 0) return { invoiceAmount: allocatedAmount, wfAmount: null as number | null };
+  const purchaseTotal = Number(entry.invoice.total_amount) + wfAmt;
+  const invoiceAmount = Math.round((allocatedAmount * Number(entry.invoice.total_amount)) / purchaseTotal);
+  return { invoiceAmount, wfAmount: allocatedAmount - invoiceAmount };
+}
+
+type BillingTableRow = {
+  entry: SelectedEntry;
+  rowNum: number;
+  /** 함께 청구 — 첫 행에만 청구 셀(rowSpan) 표시 */
+  billingGroup: {
+    groupId: string;
+    entries: SelectedEntry[];
+    rowSpan: number;
+    isFirst: boolean;
+  } | null;
+};
+
+function buildBillingTableRows(
+  entries: SelectedEntry[],
+  groups: Record<string, string>,
+): BillingTableRow[] {
+  const rows: BillingTableRow[] = [];
+  let rowNum = 1;
+  let index = 0;
+
+  while (index < entries.length) {
+    const entry = entries[index];
+    const groupId = groups[entry.id];
+    if (groupId) {
+      const grouped = [entry];
+      let next = index + 1;
+      while (next < entries.length && groups[entries[next].id] === groupId) {
+        grouped.push(entries[next]);
+        next += 1;
+      }
+      if (grouped.length > 1) {
+        for (let j = 0; j < grouped.length; j++) {
+          rows.push({
+            entry: grouped[j],
+            rowNum: rowNum + j,
+            billingGroup: {
+              groupId,
+              entries: grouped,
+              rowSpan: grouped.length,
+              isFirst: j === 0,
+            },
+          });
+        }
+        rowNum += grouped.length;
+        index = next;
+        continue;
+      }
+    }
+    rows.push({ entry, rowNum, billingGroup: null });
+    rowNum += 1;
+    index += 1;
+  }
+
+  return rows;
+}
+
+function invoicePurchaseGrandTotal(inv: Invoice, wfAmounts: Record<string, number>) {
+  return Number(inv.total_amount) + Number(wfAmounts[inv.id] || 0);
+}
+
+function entrySubLabel(entry: SelectedEntry, invoices: Invoice[]) {
+  if (entry.kind === "invoice") return formatBusinessNo(entry.invoice.supplier_business_no);
+  if (entry.kind === "wf_cost" && entry.item.linked_invoice_id) {
+    const linked = invoices.find((inv) => inv.id === entry.item.linked_invoice_id);
+    if (linked) return `관련 계산서 · ${formatIssueDate(linked.issue_date)}`;
+  }
+  if (entry.kind === "fire_insurance") return "화재보험료";
+  return "W/F비용";
+}
+
+function entryGroupKey(entry: SelectedEntry, invoices: Invoice[]) {
+  if (entry.kind === "invoice") return supplierGroupKey(entry.invoice);
+  if (entry.kind === "wf_cost" && entry.item.linked_invoice_id) {
+    const linked = invoices.find((inv) => inv.id === entry.item.linked_invoice_id);
+    if (linked) return supplierGroupKey(linked);
+  }
+  if (entry.kind === "fire_insurance") return `fi:${entry.item.insurer_name}`;
+  return `wf:${entry.item.payee_name}`;
+}
+
+function entryKindBadge(entry: SelectedEntry) {
+  if (entry.kind === "fire_insurance") return "화재보험료";
+  if (entry.kind === "wf_cost") return "W/F비용";
+  return null;
+}
+
+function storagePurchaseInvoiceId(entryId: string, entries: SelectedEntry[]): string | null {
+  if (isFireInsuranceEntryId(entryId)) return null;
+  if (isWfCostEntryId(entryId)) {
+    const entry = entries.find((e) => e.id === entryId);
+    return entry?.kind === "wf_cost" ? entry.item.linked_invoice_id : null;
+  }
+  return entryId;
+}
+
+type ComposeLine = {
+  purchase_invoice_id: string;
+  supplier_id: string | null;
+  payee_kind: "supplier" | "ops";
+  category: string;
+  description: string;
+  supply_amount: number;
+  vat_amount: number;
+  payee_account_id: string | null;
+  payee_bank_name: string | null;
+  payee_account_number: string | null;
+  payee_account_holder: string | null;
+  payment_type: string;
+  sales_issue_date: string | null;
+  sales_amount: number | null;
+};
+
+const STEPS = [
+  { value: "1", label: "Step 1", title: "비용 항목" },
+  { value: "2", label: "Step 2", title: "지급처 선택" },
+  { value: "3", label: "Step 3", title: "청구 확인" },
+] as const;
+
+/** 이전 4단계(1=화주) 초안 → 3단계(1=비용) */
+function migrateComposeStep(step: string) {
+  if (step === "4") return "3";
+  if (step === "3") return "2";
+  if (step === "2" || step === "1") return "1";
+  return "1";
+}
+
+function StepMoveBar({ prev, next }: { prev?: React.ReactNode; next?: React.ReactNode }) {
+  return (
+    <div className="flex items-center justify-between gap-3">
+      <div className="shrink-0">{prev}</div>
+      <div className="shrink-0">{next}</div>
+    </div>
+  );
+}
+
+function BillingComposePage() {
+  const navigate = useNavigate();
+  const qc = useQueryClient();
+  const today = new Date().toISOString().slice(0, 10);
+  const currentYearMonth = today.slice(0, 7);
+  const previousYearMonth = previousMonthYm(currentYearMonth);
+
+  const [step, setStep] = useState("1");
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [lines, setLines] = useState<Record<string, ComposeLine>>({});
+  const [draft, setDraft] = useState<InvoiceDraft | null>(null);
+  const [fireInsuranceItems, setFireInsuranceItems] = useState<Record<string, FireInsuranceItem>>({});
+  const [invoiceWfAmounts, setInvoiceWfAmounts] = useState<Record<string, number>>({});
+  const [ocrLoading, setOcrLoading] = useState(false);
+  const [ocrProgress, setOcrProgress] = useState<{ done: number; total: number; current: string } | null>(null);
+  const [ocrDragActive, setOcrDragActive] = useState(false);
+  const [ocrSupplierWarnings, setOcrSupplierWarnings] = useState<OcrPendingSupplierWarning[]>([]);
+  const [ocrRequiredFieldErrors, setOcrRequiredFieldErrors] = useState<OcrFileRequiredIssues[] | null>(null);
+  /** 확인 창을 닫아도 다시 볼 수 있도록 마지막 업로드의 필요적 기재사항 오류를 보관 */
+  const [ocrDuplicateWarnings, setOcrDuplicateWarnings] = useState<OcrDuplicateApprovalWarning[] | null>(null);
+  const [ocrRequiredFieldHistory, setOcrRequiredFieldHistory] = useState<OcrFileRequiredIssues[]>([]);
+  const ocrSupplierWarning = ocrSupplierWarnings[0] ?? null;
+  const callOcr = parseTaxInvoice;
+  const callGetBillingMonthCutoffs = getBillingMonthCutoffs;
+
+  const [billingMonth, setBillingMonth] = useState(previousYearMonth);
+  const [billingMonthRestoredFromDraft, setBillingMonthRestoredFromDraft] = useState(false);
+  const [managerName, setManagerName] = useState("");
+  const [teamName, setTeamName] = useState("");
+  const [shipperId, setShipperId] = useState("");
+  const [memo, setMemo] = useState("");
+  const [shipperPickerOpen, setShipperPickerOpen] = useState(false);
+  const [shipperSearch, setShipperSearch] = useState("");
+  const [debouncedShipperSearch, setDebouncedShipperSearch] = useState("");
+  const [recentPayees, setRecentPayees] = useState<RecentPayee[]>(() => loadRecentPayees());
+  const [draftHydrated, setDraftHydrated] = useState(false);
+  const [payeeBulkIds, setPayeeBulkIds] = useState<Set<string>>(new Set());
+  const [payeeBulkOpen, setPayeeBulkOpen] = useState(false);
+  const [payeeSearch, setPayeeSearch] = useState("");
+  const [bulkPayeeKind, setBulkPayeeKind] = useState<"supplier" | "ops">("supplier");
+  const [bulkPayeeBank, setBulkPayeeBank] = useState("");
+  const [bulkPayeeAccount, setBulkPayeeAccount] = useState("");
+  const [bulkPayeeHolder, setBulkPayeeHolder] = useState("");
+  const [bulkOpsAccountId, setBulkOpsAccountId] = useState<string | null>(null);
+  const [salesBillingIds, setSalesBillingIds] = useState<Set<string>>(new Set());
+  const [salesBillingGroups, setSalesBillingGroups] = useState<Record<string, string>>({});
+  const [salesBillingDate, setSalesBillingDate] = useState("");
+  const [salesBillingDateText, setSalesBillingDateText] = useState("");
+  const salesBillingAmountRef = useRef<HTMLInputElement>(null);
+  const [salesBillingAmount, setSalesBillingAmount] = useState("");
+  const [salesBillingScheduled, setSalesBillingScheduled] = useState(false);
+  const [plannedBillingMonths, setPlannedBillingMonths] = useState<Record<string, string>>({});
+  const [plannedSalesAmounts, setPlannedSalesAmounts] = useState<Record<string, string>>({});
+  const [selectedUnbilledIds, setSelectedUnbilledIds] = useState<Set<string>>(new Set());
+  const [unbilledSalesDates, setUnbilledSalesDates] = useState<Record<string, string>>({});
+  const [bulkUnbilledPlannedMonth, setBulkUnbilledPlannedMonth] = useState(today.slice(0, 7));
+  const [plannedFieldsColumnMissing, setPlannedFieldsColumnMissing] = useState(false);
+  const [approvalNoColumnSupported, setApprovalNoColumnSupported] = useState<boolean | null>(null);
+
+  const draftInputRef = useRef<BillingComposeDraftInput | null>(null);
+  const hadComposeDraftRef = useRef(false);
+
+  useEffect(() => {
+    const timer = setTimeout(() => setDebouncedShipperSearch(shipperSearch), 300);
+    return () => clearTimeout(timer);
+  }, [shipperSearch]);
+
+  useEffect(() => {
+    void probeApprovalNoColumn(supabase).then(setApprovalNoColumnSupported);
+  }, []);
+
+  const { data: authUser, isFetched: authFetched } = useQuery({
+    queryKey: ["auth", "user"],
+    queryFn: async () => {
+      const { data, error } = await supabase.auth.getUser();
+      if (error) throw error;
+      return data.user;
+    },
+  });
+
+  const { data: invoices = [], isSuccess: invoicesLoaded } = useQuery({
+    queryKey: ["purchase_invoices", authUser?.id],
+    enabled: !!authUser?.id,
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("purchase_invoices")
+        .select("*")
+        .eq("owner_user_id", authUser!.id);
+      if (error) throw error;
+      return data as Invoice[];
+    },
+  });
+
+  useEffect(() => {
+    if (!draftHydrated || !invoicesLoaded) return;
+    const validInvoiceIds = new Set(invoices.map((inv) => inv.id));
+    setSelectedIds((prev) => {
+      const next = new Set(
+        [...prev].filter((id) => isManualCostEntryId(id) || validInvoiceIds.has(id)),
+      );
+      return next.size === prev.size ? prev : next;
+    });
+    setLines((prev) => {
+      const next: Record<string, ComposeLine> = {};
+      let changed = false;
+      for (const [id, line] of Object.entries(prev)) {
+        if (isManualCostEntryId(id) || validInvoiceIds.has(id)) next[id] = line;
+        else changed = true;
+      }
+      return changed ? next : prev;
+    });
+  }, [draftHydrated, invoicesLoaded, invoices]);
+
+  useEffect(() => {
+    setSelectedIds((prev) => {
+      const next = new Set(
+        [...prev].filter((id) => !isFireInsuranceEntryId(id) || !!fireInsuranceItems[id]),
+      );
+      return next.size === prev.size ? prev : next;
+    });
+    setLines((prev) => {
+      const next: Record<string, ComposeLine> = {};
+      let changed = false;
+      for (const [id, line] of Object.entries(prev)) {
+        if (!isFireInsuranceEntryId(id) || fireInsuranceItems[id]) next[id] = line;
+        else changed = true;
+      }
+      return changed ? next : prev;
+    });
+  }, [fireInsuranceItems]);
+
+  const { data: invoiceUse = { used: new Set<string>(), approved: new Set<string>() } } = useQuery({
+    queryKey: ["billing_items", "used_invoices"],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("billing_items")
+        .select("purchase_invoice_id, billing:billings!billing_items_billing_id_fkey(status)")
+        .not("purchase_invoice_id", "is", null);
+      if (error) throw error;
+      const used = new Set<string>();
+      const approved = new Set<string>();
+      for (const row of (data ?? []) as unknown as {
+        purchase_invoice_id: string | null;
+        billing: { status: string } | { status: string }[] | null;
+      }[]) {
+        if (!row.purchase_invoice_id) continue;
+        used.add(row.purchase_invoice_id);
+        const billing = Array.isArray(row.billing) ? row.billing[0] : row.billing;
+        if (billing?.status === "pending_payment" || billing?.status === "paid") {
+          approved.add(row.purchase_invoice_id);
+        }
+      }
+      return { used, approved };
+    },
+  });
+  const usedInvoiceIds = invoiceUse.used;
+  const approvedInvoiceIds = invoiceUse.approved;
+
+  const { data: companyTotal = 0 } = useQuery({
+    queryKey: ["companies", "count"],
+    queryFn: fetchCompanyTotalCount,
+  });
+
+  const { data: shipperResults = [], isFetching: shipperFetching } = useQuery({
+    queryKey: ["companies", "shipper-search", debouncedShipperSearch],
+    queryFn: () => searchCompanies({ q: debouncedShipperSearch, limit: 100 }),
+    enabled: debouncedShipperSearch.trim().length > 0,
+  });
+
+  const { data: selectedShipper } = useQuery({
+    queryKey: ["companies", "one", shipperId],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("companies")
+        .select("id,name,business_no")
+        .eq("id", shipperId)
+        .single();
+      if (error) throw error;
+      return data as Company;
+    },
+    enabled: !!shipperId,
+  });
+
+  const {
+    data: accounts = [],
+    refetch: refetchAccounts,
+    isError: accountsLoadError,
+    error: accountsError,
+  } = useQuery({
+    queryKey: ["bank_accounts", "compose"],
+    queryFn: fetchBankAccountsForCompose,
+  });
+
+  const { data: stashedFileNames = {} } = useQuery({
+    queryKey: ["pending_invoice_files", authUser?.id, invoices.map((inv) => inv.id).join(",")],
+    enabled: !!authUser?.id,
+    queryFn: () => listStashedFileNames(authUser!.id).catch(() => ({}) as Record<string, string>),
+  });
+
+  const virtualAccounts = useMemo(
+    () => accounts.filter((a) => a.payment_type === "virtual_account"),
+    [accounts],
+  );
+
+  // 직접 입력·이전 계좌 불러오기로 들어온 계좌번호가 등록된 가상계좌와 같으면 구분을 "옵스"로 맞춘다
+  useEffect(() => {
+    if (virtualAccounts.length === 0) return;
+    const byNumber = new Map<string, string>();
+    for (const a of virtualAccounts) {
+      const digits = (a.account_number ?? "").replace(/\D/g, "");
+      if (digits) byNumber.set(digits, a.id);
+    }
+    setLines((prev) => {
+      let changed = false;
+      const next: typeof prev = {};
+      for (const [id, line] of Object.entries(prev)) {
+        const digits = (line.payee_account_number ?? "").replace(/\D/g, "");
+        const accountId = line.payee_kind !== "ops" && digits ? byNumber.get(digits) : undefined;
+        if (accountId) {
+          changed = true;
+          next[id] = {
+            ...line,
+            payee_kind: "ops",
+            payee_account_id: accountId,
+            payee_bank_name: null,
+            payee_account_number: null,
+            payee_account_holder: null,
+            payment_type: "virtual_account",
+          };
+        } else {
+          next[id] = line;
+        }
+      }
+      return changed ? next : prev;
+    });
+  }, [virtualAccounts, lines]);
+
+  useEffect(() => {
+    if (step === "2") void refetchAccounts();
+  }, [step, refetchAccounts]);
+
+  useEffect(() => {
+    if (step === "2" && accountsLoadError) {
+      toast.error("가상계좌 목록을 불러오지 못했습니다", { description: errorToMessage(accountsError) });
+    }
+  }, [step, accountsLoadError, accountsError]);
+
+  const { data: banks = [] } = useQuery({
+    queryKey: ["banks", "active"],
+    queryFn: () => fetchBanks(true),
+  });
+
+  const { data: billingMonthCutoffsAll = [], isFetching: billingMonthCutoffsLoading } = useQuery({
+    queryKey: ["billing_month_cutoffs", "all"],
+    queryFn: () => callGetBillingMonthCutoffs(),
+    refetchOnMount: "always",
+  });
+
+  const availableBillingMonths = useMemo(
+    () => listOpenBillingMonths(billingMonthCutoffsAll, previousYearMonth, currentYearMonth),
+    [billingMonthCutoffsAll, currentYearMonth, previousYearMonth],
+  );
+
+  const defaultBillingMonth = useMemo(() => {
+    if (availableBillingMonths.includes(previousYearMonth)) return previousYearMonth;
+    return availableBillingMonths[0] ?? previousYearMonth;
+  }, [availableBillingMonths, previousYearMonth]);
+
+  const appliedDefaultBillingMonthRef = useRef(false);
+
+  useEffect(() => {
+    if (!draftHydrated) return;
+    if (billingMonthCutoffsLoading) return;
+    if (availableBillingMonths.length === 0) return;
+
+    if (!availableBillingMonths.includes(billingMonth)) {
+      setBillingMonth(defaultBillingMonth);
+      return;
+    }
+
+    if (!billingMonthRestoredFromDraft && !appliedDefaultBillingMonthRef.current) {
+      setBillingMonth(defaultBillingMonth);
+      appliedDefaultBillingMonthRef.current = true;
+    }
+  }, [
+    availableBillingMonths,
+    billingMonth,
+    billingMonthCutoffsLoading,
+    billingMonthRestoredFromDraft,
+    defaultBillingMonth,
+    draftHydrated,
+  ]);
+
+  function applySavedDraft(saved: BillingComposeDraft) {
+    const hasSubstantiveProgress =
+      !!saved.shipperId ||
+      saved.selectedIds.length > 0 ||
+      Object.keys(saved.lines).length > 0 ||
+      Object.keys(saved.fireInsuranceItems ?? {}).length > 0 ||
+      saved.step !== "1";
+
+    setStep(migrateComposeStep(saved.step));
+    setShipperId(saved.shipperId);
+    setSelectedIds(new Set(saved.selectedIds));
+    setLines(saved.lines as Record<string, ComposeLine>);
+    setFireInsuranceItems(saved.fireInsuranceItems ?? {});
+    setInvoiceWfAmounts(migrateInvoiceWfAmounts(saved));
+    setSalesBillingGroups(saved.salesBillingGroups ?? {});
+    setSalesBillingIds(new Set(saved.salesBillingIds ?? []));
+    setSalesBillingDate(saved.salesBillingDate ?? "");
+    setSalesBillingAmount(saved.salesBillingAmount ?? "");
+    setSalesBillingScheduled(!!saved.salesBillingScheduled);
+    setSelectedUnbilledIds(new Set(saved.selectedUnbilledIds ?? []));
+    if (saved.plannedBillingMonths) setPlannedBillingMonths(saved.plannedBillingMonths);
+    if (saved.plannedSalesAmounts) setPlannedSalesAmounts(saved.plannedSalesAmounts);
+    if (saved.unbilledSalesDates) setUnbilledSalesDates(saved.unbilledSalesDates);
+    {
+      const savedDraft = saved.invoiceDraft as InvoiceDraft | null;
+      // 매입계산서 신규 수기 등록은 막고, OCR 등록분 수정 초안만 복원
+      setDraft(savedDraft?.id ? savedDraft : null);
+    }
+    if (hasSubstantiveProgress && saved.billingMonth) {
+      setBillingMonth(saved.billingMonth);
+      setBillingMonthRestoredFromDraft(true);
+    }
+    setManagerName(saved.managerName ?? "");
+    setTeamName(saved.teamName ?? "");
+    setMemo(saved.memo ?? "");
+  }
+
+  useEffect(() => {
+    if (!authFetched || draftHydrated) return;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const userId = authUser?.id ?? null;
+        const local = loadBillingComposeDraft(userId);
+        let remote: BillingComposeDraft | null = null;
+        if (userId) {
+          try {
+            remote = await fetchRemoteBillingComposeDraft();
+          } catch {
+            remote = null;
+          }
+        }
+        if (cancelled) return;
+        const saved = newerBillingComposeDraft(local, remote);
+        if (saved) {
+          hadComposeDraftRef.current = true;
+          applySavedDraft(saved);
+          toast.message("작성 중이던 내용을 불러왔습니다");
+        }
+      } catch (error) {
+        console.error("[billing-compose-draft] restore failed", error);
+      } finally {
+        if (!cancelled) setDraftHydrated(true);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [authFetched, authUser?.id, draftHydrated]);
+
+  const draftInput: BillingComposeDraftInput = {
+    step,
+    shipperId,
+    selectedIds: [...selectedIds],
+    selectedUnbilledIds: [...selectedUnbilledIds],
+    lines,
+    fireInsuranceItems,
+    invoiceWfAmounts,
+    salesBillingGroups,
+    salesBillingIds: [...salesBillingIds],
+    salesBillingDate,
+    salesBillingAmount,
+    salesBillingScheduled,
+    plannedBillingMonths,
+    plannedSalesAmounts,
+    unbilledSalesDates,
+    invoiceDraft: draft,
+    billingMonth,
+    managerName,
+    teamName,
+    memo,
+  };
+  draftInputRef.current = draftInput;
+  const draftSnapshot = JSON.stringify(draftInput);
+
+  useEffect(() => {
+    if (!draftHydrated) return;
+    const current = draftInputRef.current;
+    if (!current) return;
+    const saved = saveBillingComposeDraft(authUser?.id, current);
+    if (saved) hadComposeDraftRef.current = true;
+    if (!authUser?.id) return;
+    const userId = authUser.id;
+    const timer = window.setTimeout(() => {
+      const latest = draftInputRef.current;
+      if (!latest) return;
+      const remoteDraft = saveBillingComposeDraft(userId, latest);
+      if (remoteDraft) hadComposeDraftRef.current = true;
+      if (!remoteDraft && !hadComposeDraftRef.current) return;
+      void syncRemoteBillingComposeDraft(userId, remoteDraft);
+    }, 400);
+    return () => window.clearTimeout(timer);
+  }, [draftHydrated, authUser?.id, draftSnapshot]);
+
+  useEffect(() => {
+    if (!draftHydrated || !authUser?.id) return;
+    const userId = authUser.id;
+    const flush = () => {
+      const current = draftInputRef.current;
+      if (!current) return;
+      const saved = saveBillingComposeDraft(userId, current);
+      if (saved) hadComposeDraftRef.current = true;
+      if (!saved && !hadComposeDraftRef.current) return;
+      void syncRemoteBillingComposeDraft(userId, saved);
+    };
+    window.addEventListener("pagehide", flush);
+    return () => window.removeEventListener("pagehide", flush);
+  }, [draftHydrated, authUser?.id]);
+
+  useEffect(() => {
+    if (!authUser || managerName.trim()) return;
+    const name = displayNameFromUser(authUser);
+    if (name) setManagerName(name);
+  }, [authUser, managerName]);
+
+  const { data: myProfile } = useMyProfile();
+  const profileTeamName = myProfile?.team_name?.trim() ?? "";
+  useEffect(() => {
+    if (profileTeamName && teamName !== profileTeamName) setTeamName(profileTeamName);
+  }, [profileTeamName, teamName]);
+
+  useEffect(() => {
+    setRecentPayees(loadRecentPayees(authUser?.id));
+  }, [authUser?.id]);
+
+  const shipperName = selectedShipper?.name ?? "";
+
+  const ownInvoices = useMemo(
+    () => (authUser?.id ? invoices.filter((inv) => inv.owner_user_id === authUser.id) : []),
+    [invoices, authUser?.id],
+  );
+
+  const sortedInvoices = useMemo(
+    () => sortInvoicesBySupplierAndDate(ownInvoices),
+    [ownInvoices],
+  );
+
+  const unbilledInvoices = useMemo(
+    () =>
+      shipperId && authUser?.id
+        ? sortedInvoices.filter(
+            (inv) =>
+              inv.owner_user_id === authUser.id &&
+              inv.shipper_id === shipperId &&
+              !usedInvoiceIds.has(inv.id) &&
+              !isIssueDateInMonth(inv.issue_date, billingMonth),
+          )
+        : [],
+    [sortedInvoices, usedInvoiceIds, billingMonth, shipperId, authUser?.id],
+  );
+
+  const currentMonthInvoices = useMemo(
+    () =>
+      sortedInvoices.filter(
+        (inv) =>
+          isIssueDateInMonth(inv.issue_date, billingMonth) &&
+          !!shipperId &&
+          inv.shipper_id === shipperId &&
+          !!authUser?.id &&
+          inv.owner_user_id === authUser.id,
+      ),
+    [sortedInvoices, billingMonth, shipperId, authUser?.id],
+  );
+
+  const unbilledTotal = useMemo(
+    () =>
+      unbilledInvoices.reduce(
+        (sum, inv) => sum + invoicePurchaseGrandTotal(inv, invoiceWfAmounts),
+        0,
+      ),
+    [unbilledInvoices, invoiceWfAmounts],
+  );
+
+  const unbilledPlannedSalesTotal = useMemo(
+    () =>
+      unbilledInvoices.reduce((sum, inv) => {
+        const raw = plannedSalesAmounts[inv.id] ?? (inv.planned_sales_amount ? String(inv.planned_sales_amount) : "");
+        const amount = raw.trim() === "" ? 0 : Number(raw.replace(/,/g, ""));
+        return sum + (Number.isNaN(amount) ? 0 : amount);
+      }, 0),
+    [unbilledInvoices, plannedSalesAmounts],
+  );
+
+  const selectedUnbilledSalesTotal = useMemo(
+    () =>
+      unbilledInvoices.reduce((sum, inv) => {
+        if (!selectedUnbilledIds.has(inv.id)) return sum;
+        const raw = plannedSalesAmounts[inv.id] ?? (inv.planned_sales_amount ? String(inv.planned_sales_amount) : "");
+        const amount = raw.trim() === "" ? 0 : Number(raw.replace(/,/g, ""));
+        return sum + (Number.isNaN(amount) ? 0 : amount);
+      }, 0),
+    [unbilledInvoices, selectedUnbilledIds, plannedSalesAmounts],
+  );
+
+  const selectedUnbilledPurchaseTotal = useMemo(
+    () =>
+      unbilledInvoices.reduce((sum, inv) => {
+        if (!selectedUnbilledIds.has(inv.id)) return sum;
+        return sum + invoicePurchaseGrandTotal(inv, invoiceWfAmounts);
+      }, 0),
+    [unbilledInvoices, selectedUnbilledIds, invoiceWfAmounts],
+  );
+
+  useEffect(() => {
+    if (!draftHydrated || !invoicesLoaded) return;
+    const valid = new Set(unbilledInvoices.map((inv) => inv.id));
+    setSelectedUnbilledIds((prev) => {
+      let changed = false;
+      const next = new Set<string>();
+      for (const id of prev) {
+        if (valid.has(id)) next.add(id);
+        else changed = true;
+      }
+      return changed ? next : prev;
+    });
+  }, [draftHydrated, invoicesLoaded, unbilledInvoices]);
+
+  useEffect(() => {
+    setBulkUnbilledPlannedMonth(billingMonth);
+  }, [billingMonth]);
+
+  useEffect(() => {
+    setPlannedBillingMonths((prev) => {
+      const next = { ...prev };
+      let changed = false;
+      for (const inv of invoices) {
+        const db = inv.planned_billing_month ?? "";
+        if (db && !next[inv.id]) {
+          next[inv.id] = db;
+          changed = true;
+        }
+      }
+      return changed ? next : prev;
+    });
+  }, [invoices]);
+
+  useEffect(() => {
+    setPlannedSalesAmounts((prev) => {
+      const next = { ...prev };
+      let changed = false;
+      for (const inv of invoices) {
+        const db = inv.planned_sales_amount;
+        if (db != null && Number(db) > 0 && !next[inv.id]) {
+          next[inv.id] = String(db);
+          changed = true;
+        }
+      }
+      return changed ? next : prev;
+    });
+  }, [invoices]);
+
+  const selectedInvoices = useMemo(
+    () => sortedInvoices.filter((inv) => selectedIds.has(inv.id)),
+    [sortedInvoices, selectedIds],
+  );
+
+  const selectedOutOfMonthInvoices = useMemo(
+    () => selectedInvoices.filter((inv) => !isIssueDateInMonth(inv.issue_date, billingMonth)),
+    [selectedInvoices, billingMonth],
+  );
+
+  useEffect(() => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      let changed = false;
+      for (const id of prev) {
+        if (isFireInsuranceEntryId(id) || isManualCostEntryId(id)) continue;
+        const inv = invoices.find((item) => item.id === id);
+        if (!inv || isIssueDateInMonth(inv.issue_date, billingMonth)) continue;
+        next.delete(id);
+        changed = true;
+      }
+      return changed ? next : prev;
+    });
+  }, [billingMonth, invoices]);
+
+  const sortedSelectedEntries = useMemo(() => {
+    const entries: SelectedEntry[] = [];
+    for (const invoice of selectedInvoices) {
+      if (!isIssueDateInMonth(invoice.issue_date, billingMonth)) continue;
+      entries.push({ kind: "invoice", id: invoice.id, invoice });
+      const wfAmount = Number(invoiceWfAmounts[invoice.id] || 0);
+      if (wfAmount > 0) {
+        entries.push({
+          kind: "wf_cost",
+          id: wfEntryIdForInvoice(invoice.id),
+          item: wfItemFromInvoice(invoice, wfAmount),
+        });
+      }
+    }
+    const fireEntries: SelectedEntry[] = [...selectedIds]
+      .filter(isFireInsuranceEntryId)
+      .map((id) => {
+        const item = fireInsuranceItems[id];
+        return item ? ({ kind: "fire_insurance", id, item } as const) : null;
+      })
+      .filter((entry): entry is SelectedEntry & { kind: "fire_insurance" } => entry != null)
+      .sort((a, b) => {
+        const nameCmp = a.item.insurer_name.trim().localeCompare(b.item.insurer_name.trim(), "ko");
+        if (nameCmp !== 0) return nameCmp;
+        const dateCmp = a.item.issue_date.localeCompare(b.item.issue_date);
+        if (dateCmp !== 0) return dateCmp;
+        return a.item.supply_amount + a.item.vat_amount - (b.item.supply_amount + b.item.vat_amount);
+      });
+    return [...entries, ...fireEntries];
+  }, [selectedInvoices, selectedIds, fireInsuranceItems, invoiceWfAmounts, billingMonth]);
+
+  const payeeStepEntries = useMemo(
+    () => sortedSelectedEntries.filter((entry) => entry.kind !== "wf_cost"),
+    [sortedSelectedEntries],
+  );
+
+  const lineList = useMemo(
+    () => sortedSelectedEntries.map((entry) => lines[entry.id]).filter(Boolean) as ComposeLine[],
+    [sortedSelectedEntries, lines],
+  );
+
+  const totals = useMemo(() => {
+    const supply = lineList.reduce((s, i) => s + Number(i.supply_amount || 0), 0);
+    const vat = lineList.reduce((s, i) => s + Number(i.vat_amount || 0), 0);
+    return { supply, vat, total: supply + vat };
+  }, [lineList]);
+
+  const canGoToCostStep = availableBillingMonths.length > 0;
+  const canGoToPayeeStep = !!shipperId && selectedIds.size > 0;
+  const canGoToConfirmStep = lineList.length > 0 && lineList.every(isPayeeLineComplete);
+  const hasComposeLineDraft = Object.keys(lines).length > 0;
+  const confirmNeedsPayeeStep =
+    !canGoToConfirmStep || (canGoToConfirmStep && payeeStepEntries.length === 0);
+  const confirmNeedsCostStep = !canGoToPayeeStep && !hasComposeLineDraft;
+
+  function handleBillingMonthChange(nextMonth: string) {
+    if (
+      step === "3" &&
+      selectedInvoices.some((inv) => !isIssueDateInMonth(inv.issue_date, nextMonth))
+    ) {
+      toast.error(
+        `청구월(${formatYearMonth(nextMonth)})과 작성일이 다른 매입계산서가 포함되어 있습니다. 먼저 Step 1에서 항목을 조정하세요.`,
+      );
+      return;
+    }
+    setBillingMonth(nextMonth);
+  }
+
+  function selectShipper(id: string) {
+    if (id !== shipperId) {
+      setSelectedIds((prev) => new Set([...prev].filter((entryId) => isFireInsuranceEntryId(entryId))));
+      setSelectedUnbilledIds(new Set());
+      setSalesBillingIds(new Set());
+      setPayeeBulkIds(new Set());
+    }
+    setShipperId(id);
+    setShipperPickerOpen(false);
+    setShipperSearch("");
+  }
+
+  const canSubmit = canGoToConfirmStep && !!shipperId && lineList.every(isSalesLineComplete);
+  const salesCompleteCount = useMemo(
+    () => payeeStepEntries.filter((entry) => isMergedSalesLineComplete(entry, lines, invoiceWfAmounts)).length,
+    [payeeStepEntries, lines, invoiceWfAmounts],
+  );
+  const allSalesBillingSelected =
+    payeeStepEntries.length > 0 &&
+    payeeStepEntries.every((entry) => salesBillingIds.has(entry.id));
+
+  const billingTableRows = useMemo(
+    () => buildBillingTableRows(payeeStepEntries, salesBillingGroups),
+    [payeeStepEntries, salesBillingGroups],
+  );
+
+  const mergedBillingGroupCount = useMemo(
+    () => billingTableRows.filter((row) => row.billingGroup?.isFirst).length,
+    [billingTableRows],
+  );
+
+  const composedSalesBillingTotal = useMemo(
+    () =>
+      payeeStepEntries.reduce(
+        (sum, entry) => sum + Number(mergedSalesAmount(entry, lines, invoiceWfAmounts) || 0),
+        0,
+      ),
+    [payeeStepEntries, lines, invoiceWfAmounts],
+  );
+  const salesBillingTotal = composedSalesBillingTotal + selectedUnbilledSalesTotal;
+  const confirmSelectionRows = useMemo(() => {
+    const rows: { id: string; kind: "current" | "unbilled"; issueDate: string; supplier: string; purchaseTotal: number }[] = [];
+    for (const entry of payeeStepEntries) {
+      if (!salesBillingIds.has(entry.id)) continue;
+      rows.push({
+        id: entry.id,
+        kind: "current",
+        issueDate: entryIssueDate(entry),
+        supplier: entrySupplierName(entry),
+        purchaseTotal: entryPayeeGrandTotal(entry, invoiceWfAmounts),
+      });
+    }
+    for (const inv of unbilledInvoices) {
+      if (!selectedUnbilledIds.has(inv.id)) continue;
+      rows.push({
+        id: inv.id,
+        kind: "unbilled",
+        issueDate: inv.issue_date,
+        supplier: inv.supplier_name,
+        purchaseTotal: invoicePurchaseGrandTotal(inv, invoiceWfAmounts),
+      });
+    }
+    return rows;
+  }, [payeeStepEntries, salesBillingIds, unbilledInvoices, selectedUnbilledIds, invoiceWfAmounts]);
+  const confirmSelectionPurchaseTotal = confirmSelectionRows.reduce((sum, row) => sum + row.purchaseTotal, 0);
+  const remainingUnbilledInvoices = useMemo(
+    () => unbilledInvoices.filter((inv) => !selectedUnbilledIds.has(inv.id)),
+    [unbilledInvoices, selectedUnbilledIds],
+  );
+  const [unbilledSubmitWarningOpen, setUnbilledSubmitWarningOpen] = useState(false);
+  const [noticeMessage, setNoticeMessage] = useState<string | null>(null);
+  const billingMarginTotal = useMemo(
+    () => salesBillingTotal - totals.total - selectedUnbilledPurchaseTotal,
+    [salesBillingTotal, totals.total, selectedUnbilledPurchaseTotal],
+  );
+  /** 청구일자·청구금액이 아직 지정되지 않은 건수 (모두 지정되어야 마진을 표시) */
+  const salesPendingCount = useMemo(() => {
+    const current = payeeStepEntries.filter(
+      (entry) => !isMergedSalesLineComplete(entry, lines, invoiceWfAmounts),
+    ).length;
+    const unbilled = unbilledInvoices.filter(
+      (inv) => selectedUnbilledIds.has(inv.id) && !(unbilledSalesDates[inv.id] ?? "").trim(),
+    ).length;
+    return current + unbilled;
+  }, [payeeStepEntries, lines, invoiceWfAmounts, unbilledInvoices, selectedUnbilledIds, unbilledSalesDates]);
+  const marginReady = salesPendingCount === 0;
+  const selectedCostCount = useMemo(() => selectedIds.size, [selectedIds]);
+  const deletableSelectedCount = useMemo(
+    () =>
+      [...selectedIds].filter(
+        (id) =>
+          (isFireInsuranceEntryId(id) && !!fireInsuranceItems[id]) ||
+          (!isManualCostEntryId(id) && !usedInvoiceIds.has(id)),
+      ).length,
+    [selectedIds, usedInvoiceIds, fireInsuranceItems],
+  );
+  const deletableInvoices = useMemo(
+    () => currentMonthInvoices.filter((inv) => !usedInvoiceIds.has(inv.id)),
+    [currentMonthInvoices, usedInvoiceIds],
+  );
+  const duplicateIds = useMemo(() => findDuplicateIds(currentMonthInvoices), [currentMonthInvoices]);
+  const currentMonthInvoiceStats = useMemo(() => {
+    let supply = 0;
+    let vat = 0;
+    let invoiceTotal = 0;
+    let wfTotal = 0;
+    for (const inv of currentMonthInvoices) {
+      supply += Number(inv.supply_amount || 0);
+      vat += Number(inv.vat_amount || 0);
+      invoiceTotal += Number(inv.total_amount || 0);
+      wfTotal += Number(invoiceWfAmounts[inv.id] || 0);
+    }
+    return {
+      count: currentMonthInvoices.length,
+      supply,
+      vat,
+      invoiceTotal,
+      wfTotal,
+      total: invoiceTotal + wfTotal,
+    };
+  }, [currentMonthInvoices, invoiceWfAmounts]);
+  const fireInsuranceStats = useMemo(() => {
+    const items = Object.values(fireInsuranceItems);
+    const supply = items.reduce((sum, item) => sum + Number(item.supply_amount || 0), 0);
+    const vat = items.reduce((sum, item) => sum + Number(item.vat_amount || 0), 0);
+    return { count: items.length, supply, vat, total: supply + vat };
+  }, [fireInsuranceItems]);
+  const sortedFireInsuranceItems = useMemo(
+    () => Object.values(fireInsuranceItems).sort((a, b) => a.issue_date.localeCompare(b.issue_date)),
+    [fireInsuranceItems],
+  );
+  const monthCostCount = currentMonthInvoices.length + sortedFireInsuranceItems.length;
+  const allDeletableSelected =
+    monthCostCount > 0 &&
+    deletableInvoices.every((inv) => selectedIds.has(inv.id)) &&
+    sortedFireInsuranceItems.every((item) => selectedIds.has(item.id)) &&
+    (deletableInvoices.length > 0 || sortedFireInsuranceItems.length > 0);
+  const combinedMonthStats = useMemo(
+    () => ({
+      supply: currentMonthInvoiceStats.supply + fireInsuranceStats.supply,
+      vat: currentMonthInvoiceStats.vat + fireInsuranceStats.vat,
+      invoiceTotal: currentMonthInvoiceStats.invoiceTotal + fireInsuranceStats.total,
+      wfTotal: currentMonthInvoiceStats.wfTotal,
+      total: currentMonthInvoiceStats.total + fireInsuranceStats.total,
+    }),
+    [currentMonthInvoiceStats, fireInsuranceStats],
+  );
+  const payeeSelectedCount = useMemo(
+    () => payeeStepEntries.filter((entry) => lines[entry.id] && isPayeeLineComplete(lines[entry.id])).length,
+    [payeeStepEntries, lines],
+  );
+
+  /** 공급자 검색어로 걸러진 지급처 선택 대상 */
+  const payeeFilteredEntries = useMemo(
+    () =>
+      payeeStepEntries.filter((entry) =>
+        matchesInclusiveSearch(`${entrySupplierName(entry)} ${entrySubLabel(entry, invoices)}`, payeeSearch),
+      ),
+    [payeeStepEntries, payeeSearch, invoices],
+  );
+
+  const payeeListTotals = useMemo(() => {
+    let supply = 0;
+    let vat = 0;
+    let total = 0;
+    for (const entry of payeeFilteredEntries) {
+      supply += entryBillingSupplyAmount(entry, invoiceWfAmounts);
+      vat += entryVatAmount(entry);
+      total += entryPayeeGrandTotal(entry, invoiceWfAmounts);
+    }
+    return { supply, vat, total };
+  }, [payeeFilteredEntries, invoiceWfAmounts]);
+
+  const billingListTotals = useMemo(() => {
+    let supply = 0;
+    let vat = 0;
+    let total = 0;
+    for (const entry of payeeStepEntries) {
+      supply += entryBillingSupplyAmount(entry, invoiceWfAmounts);
+      vat += entryVatAmount(entry);
+      total += entryPayeeGrandTotal(entry, invoiceWfAmounts);
+    }
+    return { supply, vat, total };
+  }, [payeeStepEntries, invoiceWfAmounts]);
+
+  const allPayeeBulkSelected =
+    payeeFilteredEntries.length > 0 && payeeFilteredEntries.every((entry) => payeeBulkIds.has(entry.id));
+
+  /** 일괄 입력 대상에 포함된 공급자 이름(중복 제거) */
+  const payeeBulkSupplierNames = useMemo(() => {
+    const names: string[] = [];
+    for (const entry of payeeStepEntries) {
+      if (!payeeBulkIds.has(entry.id)) continue;
+      const name = entrySupplierName(entry).trim();
+      if (name && !names.includes(name)) names.push(name);
+    }
+    return names;
+  }, [payeeStepEntries, payeeBulkIds]);
+
+  function togglePayeeBulk(id: string, checked: boolean) {
+    togglePayeeBulkMany([id], checked);
+  }
+
+  function togglePayeeBulkMany(ids: string[], checked: boolean) {
+    setPayeeBulkIds((prev) => {
+      const next = new Set(prev);
+      for (const id of ids) {
+        if (checked) next.add(id);
+        else next.delete(id);
+      }
+      return next;
+    });
+  }
+
+  /** 검색 결과에 보이는 항목만 전체 선택/해제 */
+  function togglePayeeBulkAll(checked: boolean) {
+    togglePayeeBulkMany(
+      payeeFilteredEntries.map((entry) => entry.id),
+      checked,
+    );
+  }
+
+  function resetBulkPayeeForm() {
+    setBulkPayeeKind("supplier");
+    setBulkPayeeBank("");
+    setBulkPayeeAccount("");
+    setBulkPayeeHolder("");
+    setBulkOpsAccountId(null);
+  }
+
+  function syncInvoicePayeeToWf(next: Record<string, ComposeLine>, invoiceId: string) {
+    const wfId = wfEntryIdForInvoice(invoiceId);
+    if (Number(invoiceWfAmounts[invoiceId] || 0) <= 0) return;
+    const invLine = next[invoiceId];
+    const wfLine = next[wfId];
+    if (!invLine || !wfLine) return;
+    next[wfId] = { ...wfLine, ...payeeFieldsFromLine(invLine) };
+  }
+
+  function applyPayeePatch(
+    patch: ReturnType<typeof payeeFieldsFromLine>,
+    targetIds: string[],
+  ) {
+    if (targetIds.length === 0) {
+      toast.error("적용할 항목이 없습니다");
+      return;
+    }
+    const expandedTargets = new Set(targetIds);
+    for (const id of targetIds) {
+      if (Number(invoiceWfAmounts[id] || 0) > 0) expandedTargets.add(wfEntryIdForInvoice(id));
+    }
+    setLines((prev) => {
+      const next = { ...prev };
+      for (const id of expandedTargets) {
+        const entry = sortedSelectedEntries.find((e) => e.id === id);
+        const base =
+          next[id] ??
+          (entry?.kind === "invoice"
+            ? buildLine(entry.invoice)
+            : entry?.kind === "fire_insurance"
+              ? buildLineFromFireInsurance(entry.item)
+              : entry?.kind === "wf_cost"
+                ? buildLineFromWfCost(entry.item)
+                : null);
+        if (!base) continue;
+        next[id] = { ...base, ...patch };
+      }
+      return next;
+    });
+    toast.success(`${targetIds.length}건에 지급처를 적용했습니다`);
+  }
+
+  function applyPayeeBulk() {
+    if (payeeBulkIds.size === 0) {
+      toast.error("일괄 적용할 당월 매입을 선택하세요");
+      return;
+    }
+    const targets = [...payeeBulkIds];
+    if (bulkPayeeKind === "ops") {
+      if (!bulkOpsAccountId) {
+        toast.error("가상계좌를 선택하세요");
+        return;
+      }
+      applyPayeePatch(
+        {
+          payee_kind: "ops",
+          payee_account_id: bulkOpsAccountId,
+          payee_bank_name: null,
+          payee_account_number: null,
+          payee_account_holder: null,
+          payment_type: "virtual_account",
+        },
+        targets,
+      );
+      finishPayeeBulk();
+      return;
+    }
+    if (!bulkPayeeBank.trim() || !bulkPayeeAccount.trim() || !bulkPayeeHolder.trim()) {
+      toast.error("은행, 계좌번호, 예금주를 입력하세요");
+      return;
+    }
+    applyPayeePatch(
+      {
+        payee_kind: "supplier",
+        payee_account_id: null,
+        payee_bank_name: bulkPayeeBank.trim(),
+        payee_account_number: bulkPayeeAccount.trim(),
+        payee_account_holder: bulkPayeeHolder.trim(),
+        payment_type: "direct",
+      },
+      targets,
+    );
+    finishPayeeBulk();
+  }
+
+  /** 적용 후 다음 공급자를 바로 이어서 처리할 수 있도록 선택과 입력값을 비운다 */
+  function finishPayeeBulk() {
+    setPayeeBulkOpen(false);
+    setPayeeBulkIds(new Set());
+    resetBulkPayeeForm();
+  }
+
+  function toggleInvoice(id: string, checked: boolean) {
+    if (usedInvoiceIds.has(id)) return;
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (checked) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+  }
+
+  function selectAllDeletable() {
+    setSelectedIds(
+      new Set([
+        ...deletableInvoices.map((inv) => inv.id),
+        ...Object.keys(fireInsuranceItems),
+      ]),
+    );
+  }
+
+  function clearInvoiceSelection() {
+    setSelectedIds(new Set());
+  }
+
+  function toggleSelectAll(checked: boolean) {
+    if (checked) selectAllDeletable();
+    else clearInvoiceSelection();
+  }
+
+  /** 선택이 바뀌면 입력란을 선택 건의 청구일·금액으로 맞춘다 (이미 지정된 건이 같으면 표시, 아니면 비움) */
+  function syncSalesInputsToSelection(ids: Set<string>) {
+    const selected = payeeStepEntries.filter((entry) => ids.has(entry.id));
+    const dates = new Set(selected.map((entry) => lines[entry.id]?.sales_issue_date ?? ""));
+    const allComplete =
+      selected.length > 0 && selected.every((entry) => isMergedSalesLineComplete(entry, lines, invoiceWfAmounts));
+    // 묶음 중 일부만 선택하면 안분된 금액이 들어가지 않도록, 단독 건이거나 묶음 전체를 선택한 경우에만 값을 채운다
+    const groupIds = new Set(selected.map((entry) => salesBillingGroups[entry.id] ?? ""));
+    const groupId = groupIds.size === 1 ? [...groupIds][0] : null;
+    const wholeUnit =
+      groupId === null
+        ? false
+        : groupId === ""
+          ? selected.length === 1
+          : payeeStepEntries.filter((entry) => salesBillingGroups[entry.id] === groupId).length === selected.length;
+    if (allComplete && wholeUnit && dates.size === 1) {
+      const date = [...dates][0];
+      const amount = selected.reduce(
+        (sum, entry) => sum + Number(mergedSalesAmount(entry, lines, invoiceWfAmounts) || 0),
+        0,
+      );
+      const scheduled = date === SALES_INVOICE_ISSUE_SCHEDULED;
+      setSalesBillingScheduled(scheduled);
+      setSalesBillingDate(scheduled ? "" : date);
+      setSalesBillingDateText(scheduled ? "" : date);
+      setSalesBillingAmount(String(amount));
+      return;
+    }
+    setSalesBillingScheduled(false);
+    setSalesBillingDate("");
+    setSalesBillingDateText("");
+    setSalesBillingAmount("");
+  }
+
+  function toggleSalesBilling(id: string, checked: boolean) {
+    const next = new Set(salesBillingIds);
+    if (checked) next.add(id);
+    else next.delete(id);
+    setSalesBillingIds(next);
+    syncSalesInputsToSelection(next);
+  }
+
+  function toggleSalesBillingAll(checked: boolean) {
+    const next = checked ? new Set(payeeStepEntries.map((entry) => entry.id)) : new Set<string>();
+    setSalesBillingIds(next);
+    syncSalesInputsToSelection(next);
+  }
+
+  const scheduledSuggestedTotal = useMemo(() => {
+    const hasSelection = salesBillingIds.size > 0 || selectedUnbilledIds.size > 0;
+    const currentTargets = hasSelection
+      ? payeeStepEntries.filter((entry) => salesBillingIds.has(entry.id))
+      : payeeStepEntries;
+    const unbilledTargets = hasSelection
+      ? unbilledInvoices.filter((inv) => selectedUnbilledIds.has(inv.id))
+      : [];
+    const currentTotal = currentTargets.reduce(
+      (sum, entry) => sum + entryPayeeGrandTotal(entry, invoiceWfAmounts),
+      0,
+    );
+    const unbilledTotalForSchedule = unbilledTargets.reduce(
+      (sum, inv) => sum + invoicePurchaseGrandTotal(inv, invoiceWfAmounts),
+      0,
+    );
+    return currentTotal + unbilledTotalForSchedule;
+  }, [payeeStepEntries, salesBillingIds, selectedUnbilledIds, unbilledInvoices, invoiceWfAmounts]);
+
+  function syncInvoiceSalesToWf(
+    next: Record<string, ComposeLine>,
+    invoiceId: string,
+    issueDate: string,
+    entries: SelectedEntry[],
+    wfSalesAmount?: number,
+  ) {
+    const wfId = wfEntryIdForInvoice(invoiceId);
+    const wfAmt = wfSalesAmount ?? Number(invoiceWfAmounts[invoiceId] || 0);
+    if (wfAmt <= 0) return;
+    const wfEntry = entries.find((e) => e.id === wfId);
+    const wfBase =
+      next[wfId] ?? (wfEntry?.kind === "wf_cost" ? buildLineFromWfCost(wfEntry.item) : null);
+    if (!wfBase) return;
+    next[wfId] = { ...wfBase, sales_issue_date: issueDate, sales_amount: wfAmt };
+  }
+
+  function selectAllConfirmTargets(checked: boolean) {
+    if (checked) {
+      setSalesBillingIds(new Set(payeeStepEntries.map((entry) => entry.id)));
+      setSelectedUnbilledIds(new Set(unbilledInvoices.map((inv) => inv.id)));
+      return;
+    }
+    setSalesBillingIds(new Set());
+    setSelectedUnbilledIds(new Set());
+  }
+
+  async function applySalesBillingDate(options?: {
+    scheduled?: boolean;
+    date?: string;
+    amount?: string;
+    quiet?: boolean;
+  }) {
+    const scheduled = options?.scheduled ?? salesBillingScheduled;
+    const dateValue = options?.date ?? salesBillingDate;
+    const amountText = options?.amount ?? salesBillingAmount;
+    const hasExplicitSelection = salesBillingIds.size > 0 || selectedUnbilledIds.size > 0;
+    const selectedUnbilled = hasExplicitSelection
+      ? unbilledInvoices.filter((inv) => selectedUnbilledIds.has(inv.id))
+      : [];
+    const unbilledInDocument = selectedUnbilled.filter((inv) => sortedSelectedEntries.some((entry) => entry.id === inv.id));
+    const currentTargets = [
+      ...(hasExplicitSelection ? [...salesBillingIds] : payeeStepEntries.map((entry) => entry.id)),
+      ...unbilledInDocument.map((inv) => inv.id).filter((id) => !salesBillingIds.has(id) || hasExplicitSelection),
+    ].filter((id, index, list) => list.indexOf(id) === index);
+    const unbilledTargets = selectedUnbilled.filter((inv) => !sortedSelectedEntries.some((entry) => entry.id === inv.id));
+    if (currentTargets.length === 0 && unbilledTargets.length === 0) {
+      if (!options?.quiet) toast.error("청구할 항목을 선택하세요");
+      return;
+    }
+    const issueDate = scheduled ? SALES_INVOICE_ISSUE_SCHEDULED : dateValue;
+    if (!scheduled && !dateValue) {
+      if (!options?.quiet) toast.error("청구일자를 선택하거나 발행예정을 선택하세요");
+      return;
+    }
+    const amount = amountText.trim() === "" ? null : Number(amountText.replace(/,/g, ""));
+    if (!scheduled) {
+      if (amount == null || Number.isNaN(amount) || amount <= 0) {
+        if (!options?.quiet) toast.error("청구금액을 입력하세요");
+        return;
+      }
+    }
+    // 담당자가 입력한 청구금액을 그대로 반영한다 (매입 비율로 나누지 않음)
+    const combinedCount = currentTargets.length + unbilledTargets.length;
+
+    if (currentTargets.length > 1) {
+      const groupId = `sales:${Date.now()}:${currentTargets.join(",")}`;
+      setSalesBillingGroups((prev) => {
+        const next = { ...prev };
+        for (const id of currentTargets) next[id] = groupId;
+        return next;
+      });
+    } else if (currentTargets.length === 1) {
+      setSalesBillingGroups((prev) => {
+        const next = { ...prev };
+        delete next[currentTargets[0]];
+        return next;
+      });
+    }
+    if (currentTargets.length > 0) {
+      setLines((prev) => {
+        const next = { ...prev };
+        for (const id of currentTargets) {
+          const entry = sortedSelectedEntries.find((e) => e.id === id);
+          const base =
+            next[id] ??
+            (entry?.kind === "invoice"
+              ? buildLine(entry.invoice)
+              : entry?.kind === "fire_insurance"
+                ? buildLineFromFireInsurance(entry.item)
+                : entry?.kind === "wf_cost"
+                  ? buildLineFromWfCost(entry.item)
+                  : null);
+          if (!base || !entry) continue;
+          const salesAmount = scheduled ? entryPayeeGrandTotal(entry, invoiceWfAmounts) : amount!;
+          next[id] = { ...base, sales_issue_date: issueDate, sales_amount: salesAmount };
+          if (entry.kind === "invoice" && Number(invoiceWfAmounts[id] || 0) > 0) {
+            // W/F 행도 같은 청구일을 받지만 청구금액은 매입 행에만 둔다 (두 번 합산되지 않게)
+            syncInvoiceSalesToWf(next, id, issueDate, sortedSelectedEntries, 0);
+          }
+        }
+        return next;
+      });
+    }
+
+    if (unbilledTargets.length > 0) {
+      const plannedMonth = /^\d{4}-\d{2}-\d{2}$/.test(issueDate) ? issueDate.slice(0, 7) : null;
+      const nextDates = { ...unbilledSalesDates };
+      const nextAmounts = { ...plannedSalesAmounts };
+      const nextMonths = { ...plannedBillingMonths };
+      for (const inv of unbilledTargets) {
+        const salesAmount = scheduled ? invoicePurchaseGrandTotal(inv, invoiceWfAmounts) : amount!;
+        nextDates[inv.id] = issueDate;
+        nextAmounts[inv.id] = String(salesAmount);
+        if (plannedMonth) nextMonths[inv.id] = plannedMonth;
+      }
+      setUnbilledSalesDates(nextDates);
+      setPlannedSalesAmounts(nextAmounts);
+      if (plannedMonth) setPlannedBillingMonths(nextMonths);
+      if (!plannedFieldsColumnMissing) {
+        const results = await Promise.all(
+          unbilledTargets.map((inv) =>
+            supabase
+              .from("purchase_invoices")
+              .update({
+                planned_sales_amount: Number(nextAmounts[inv.id] || 0),
+                ...(plannedMonth ? { planned_billing_month: plannedMonth } : {}),
+              } as never)
+              .eq("id", inv.id),
+          ),
+        );
+        const failed = results.find((row) => row.error);
+        if (failed?.error && isMissingPlannedBillingFieldsColumn(failed.error)) {
+          setPlannedFieldsColumnMissing(true);
+        } else if (failed?.error) {
+          toast.error(errorToMessage(failed.error));
+        } else {
+          qc.invalidateQueries({ queryKey: ["purchase_invoices"] });
+        }
+      }
+    }
+
+    if (!options?.quiet) {
+      const unbilledNote = unbilledTargets.length > 0 ? ` · 미청구 ${unbilledTargets.length}건 포함` : "";
+      toast.success(
+        `${combinedCount}건에 청구일·청구금액을 적용했습니다${unbilledNote}${scheduled ? " (발행예정: 매입 총합계 자동 입력)" : ""}`,
+      );
+    }
+  }
+
+  useEffect(() => {
+    if (/^\d{4}-\d{2}-\d{2}$/.test(salesBillingDate)) setSalesBillingDateText(salesBillingDate);
+  }, [salesBillingDate]);
+
+  function commitSalesBillingDate(text: string) {
+    setSalesBillingDateText(text);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(text)) return;
+    if (text === salesBillingDate) return;
+    setSalesBillingDate(text);
+  }
+
+  /** "반영" 버튼: 체크한 건에 입력한 청구일자·청구금액을 적용 */
+  async function handleApplySalesBilling() {
+    if (salesBillingIds.size === 0 && selectedUnbilledIds.size === 0) {
+      toast.error("청구일자를 반영할 건을 먼저 체크하세요");
+      return;
+    }
+    const dateValue = salesBillingScheduled ? "" : fullDateFinal(salesBillingDateText);
+    if (!salesBillingScheduled) {
+      setSalesBillingDateText(dateValue);
+      setSalesBillingDate(dateValue);
+    }
+    await applySalesBillingDate({ date: dateValue });
+  }
+
+  function buildLine(inv: Invoice, supplierId: string | null = null): ComposeLine {
+    return {
+      purchase_invoice_id: inv.id,
+      supplier_id: supplierId,
+      payee_kind: "supplier",
+      category: "transport",
+      description: inv.item_name ?? "",
+      supply_amount: inv.supply_amount,
+      vat_amount: inv.vat_amount,
+      payee_account_id: null,
+      payee_bank_name: null,
+      payee_account_number: null,
+      payee_account_holder: null,
+      payment_type: "direct",
+      sales_issue_date: null,
+      sales_amount: null,
+    };
+  }
+
+  function buildLineFromFireInsurance(item: FireInsuranceItem): ComposeLine {
+    return {
+      purchase_invoice_id: item.id,
+      supplier_id: null,
+      payee_kind: "supplier",
+      category: "other",
+      description: item.memo ? `화재보험료 - ${item.memo}` : "화재보험료",
+      supply_amount: item.supply_amount,
+      vat_amount: item.vat_amount,
+      payee_account_id: null,
+      payee_bank_name: null,
+      payee_account_number: null,
+      payee_account_holder: null,
+      payment_type: "direct",
+      sales_issue_date: null,
+      sales_amount: null,
+    };
+  }
+
+  function buildLineFromWfCost(item: WfCostItem): ComposeLine {
+    return {
+      purchase_invoice_id: item.id,
+      supplier_id: null,
+      payee_kind: "supplier",
+      category: "other",
+      description: "W/F비용",
+      supply_amount: item.supply_amount,
+      vat_amount: 0,
+      payee_account_id: null,
+      payee_bank_name: null,
+      payee_account_number: null,
+      payee_account_holder: null,
+      payment_type: "direct",
+      sales_issue_date: null,
+      sales_amount: null,
+    };
+  }
+
+  async function syncLinesForPayeeStep() {
+    const next: Record<string, ComposeLine> = {};
+    for (const entry of sortedSelectedEntries) {
+      if (lines[entry.id]) {
+        next[entry.id] = lines[entry.id];
+        continue;
+      }
+      if (entry.kind === "invoice") {
+        const matched = await findCompanyForInvoice(entry.invoice);
+        next[entry.id] = buildLine(entry.invoice, matched?.id ?? null);
+      } else if (entry.kind === "fire_insurance") {
+        next[entry.id] = buildLineFromFireInsurance(entry.item);
+      } else {
+        let supplierId: string | null = null;
+        if (entry.item.linked_invoice_id) {
+          const linked = invoices.find((inv) => inv.id === entry.item.linked_invoice_id);
+          if (linked) {
+            const matched = await findCompanyForInvoice(linked);
+            supplierId = matched?.id ?? null;
+          }
+        }
+        next[entry.id] = { ...buildLineFromWfCost(entry.item), supplier_id: supplierId };
+      }
+    }
+    for (const entry of payeeStepEntries) {
+      if (entry.kind === "invoice") syncInvoicePayeeToWf(next, entry.id);
+    }
+    setLines(next);
+  }
+
+  function rejectOutOfBillingMonthSelection() {
+    if (selectedOutOfMonthInvoices.length === 0) return false;
+    toast.error(
+      `청구월(${formatYearMonth(billingMonth)})과 작성일이 다른 매입계산서는 이 청구서에 포함할 수 없습니다. 미청구 매입에서만 확인하세요.`,
+    );
+    return true;
+  }
+
+  function changeStep(v: string) {
+    if (v !== "1" && !shipperId) {
+      toast.error("화주를 먼저 선택하세요");
+      return;
+    }
+    if ((v === "2" || v === "3") && !canGoToPayeeStep) {
+      toast.error(!shipperId ? "화주를 선택하세요" : "비용 항목을 1건 이상 선택하세요");
+      return;
+    }
+    if ((v === "2" || v === "3") && rejectOutOfBillingMonthSelection()) return;
+    if (v === "3" && !canGoToConfirmStep) {
+      toast.error("모든 항목에 지급처를 선택하세요");
+      return;
+    }
+    if (v === "2" || v === "3") syncLinesForPayeeStep();
+    if (v === "3") {
+      const supplierPayees = payeeStepEntries
+        .map((entry) => {
+          const line = lines[entry.id];
+          if (!line || line.payee_kind === "ops" || !isPayeeLineComplete(line)) return null;
+          return {
+            payee_name: entrySupplierName(entry),
+            bank_name: line.payee_bank_name ?? "",
+            account_number: line.payee_account_number ?? "",
+            account_holder: line.payee_account_holder ?? "",
+            payment_type: "direct",
+          };
+        })
+        .filter((item): item is RecentPayee => !!item);
+      if (supplierPayees.length > 0) {
+        setRecentPayees(rememberSupplierPayees(authUser?.id, supplierPayees));
+      }
+    }
+    setStep(v);
+  }
+
+  function goNext() {
+    if (step === "1") {
+      if (!shipperId) return toast.error("화주를 선택하세요");
+      if (!canGoToPayeeStep) return toast.error("비용 항목을 1건 이상 선택하세요");
+      if (rejectOutOfBillingMonthSelection()) return;
+      syncLinesForPayeeStep();
+      setStep("2");
+      return;
+    }
+    if (step === "2") {
+      if (!canGoToConfirmStep) return toast.error("모든 항목에 지급처를 선택하세요");
+      const supplierPayees = payeeStepEntries
+        .map((entry) => {
+          const line = lines[entry.id];
+          if (!line || line.payee_kind === "ops" || !isPayeeLineComplete(line)) return null;
+          return {
+            payee_name: entrySupplierName(entry),
+            bank_name: line.payee_bank_name ?? "",
+            account_number: line.payee_account_number ?? "",
+            account_holder: line.payee_account_holder ?? "",
+            payment_type: "direct",
+          };
+        })
+        .filter((item): item is RecentPayee => !!item);
+      if (supplierPayees.length > 0) {
+        setRecentPayees(rememberSupplierPayees(authUser?.id, supplierPayees));
+      }
+      setStep("3");
+    }
+  }
+
+  function goPrev() {
+    if (step === "2") setStep("1");
+    else if (step === "3") setStep("2");
+  }
+
+  function updateLine(entryId: string, patch: Partial<ComposeLine>) {
+    setLines((prev) => {
+      const entry = sortedSelectedEntries.find((e) => e.id === entryId);
+      const base =
+        prev[entryId] ??
+        (entry?.kind === "invoice"
+          ? buildLine(entry.invoice)
+          : entry?.kind === "fire_insurance"
+            ? buildLineFromFireInsurance(entry.item)
+            : entry?.kind === "wf_cost"
+              ? buildLineFromWfCost(entry.item)
+              : null);
+      if (!base) return prev;
+      const next = { ...prev, [entryId]: { ...base, ...patch } };
+      if (!isFireInsuranceEntryId(entryId) && !isWfCostEntryId(entryId) && Number(invoiceWfAmounts[entryId] || 0) > 0) {
+        syncInvoicePayeeToWf(next, entryId);
+      }
+      return next;
+    });
+  }
+
+  function registerFireInsuranceFromOcr(items: OcrInvoiceItem[]) {
+    const created: FireInsuranceItem[] = items.map((inv) => {
+      const vat = Number(inv.vat_amount ?? 0);
+      const total = Number(inv.total_amount ?? 0);
+      const supplyRaw = Number(inv.supply_amount ?? 0);
+      const supply = supplyRaw > 0 ? supplyRaw : Math.max(0, total - vat);
+      return {
+        id: newFireInsuranceId(),
+        insurer_name: inv.supplier_name.trim() || "보험사 미확인",
+        issue_date: inv.issue_date.trim() || today,
+        supply_amount: supply,
+        vat_amount: Number.isFinite(vat) ? vat : 0,
+        memo: [inv.item_name?.trim(), inv.approval_no?.trim()].filter(Boolean).join(" · "),
+      };
+    });
+    setFireInsuranceItems((prev) => {
+      const next = { ...prev };
+      for (const item of created) next[item.id] = item;
+      return next;
+    });
+    setSelectedIds((prev) => new Set([...prev, ...created.map((item) => item.id)]));
+    return created.length;
+  }
+
+  function registerErrorMessage(err: unknown) {
+    const msg = errorToMessage(err);
+    if (isMissingApprovalNoColumn(err) || msg.includes("approval_no")) {
+      return `승인번호 컬럼이 DB에 없습니다. ${approvalNoSetupHint()}`;
+    }
+    return msg || "알 수 없는 오류가 발생했습니다.";
+  }
+
+  async function processOcrFile(
+    file: File,
+    quiet: boolean,
+    stats: OcrBatchContext,
+  ): Promise<OcrFileResult> {
+    const mimeType = resolveOcrMimeType(file) ?? "application/pdf";
+    // PDF는 글자 정보가 깨진 경우(상호 등이 안 읽힘)가 있어 눈에 보이는 모양 그대로 이미지로 바꿔 보낸다
+    let pages: string[] | undefined;
+    if (mimeType === "application/pdf") {
+      try {
+        const rendered = await renderPdfToImages(file);
+        if (rendered.length > 0) pages = rendered;
+      } catch (err) {
+        console.warn("[OCR] PDF 이미지 변환 실패, 원본 PDF로 시도합니다", err);
+      }
+    }
+    const base64 = pages ? "" : await fileToBase64(file);
+    const res = await callOcr({ data: { fileName: file.name, mimeType, base64, pages } });
+    if (!res.ok) {
+      const quotaExceeded = Boolean(res.quotaExceeded);
+      const message = quotaExceeded
+        ? "AI 요청 한도에 도달했습니다. 잠시 후 다시 시도해주세요."
+        : res.error;
+      return { status: "failed", message, quotaExceeded };
+    }
+    // 사업자번호는 읽었는데 상호만 못 읽은 경우 번호로 상호를 채운다
+    const ocrInvoices = await fillMissingPartyNames(res.data.invoices);
+    const requiredIssues = collectOcrRequiredFieldIssues(ocrInvoices);
+    if (requiredIssues.length > 0) return { status: "required", issues: requiredIssues };
+
+    const { taxInvoices, fireInvoices, skippedZeroFire } = splitOcrDocuments(ocrInvoices);
+    stats.zeroFireSkipped += skippedZeroFire;
+    // 승인번호(발급번호)가 이미 목록에 있거나 앞서 읽은 파일과 같으면 경고 대상으로 모은다(등록은 막지 않음)
+    for (const inv of taxInvoices) {
+      const key = normalizeApprovalNo(inv.approval_no);
+      if (!key) continue;
+      const firstSeen = stats.approvalIndex.get(key);
+      if (firstSeen) {
+        stats.duplicates.push({
+          fileLabel: ocrFileLabel(file),
+          supplierName: inv.supplier_name.trim() || "미확인",
+          issueDate: inv.issue_date.trim(),
+          approvalNo: inv.approval_no.trim(),
+          firstSeen,
+        });
+      } else {
+        stats.approvalIndex.set(key, ocrFileLabel(file));
+      }
+    }
+    const fireCount = fireInvoices.length > 0 ? registerFireInsuranceFromOcr(fireInvoices) : 0;
+    if (taxInvoices.length === 0) {
+      if (fireCount > 0) return { status: "fire_only", fireCount };
+      return skippedZeroFire > 0 ? { status: "zero_fire_only", skipped: skippedZeroFire } : { status: "empty" };
+    }
+    const rows = taxInvoices.map((inv) =>
+      normalizeInvoiceInput(
+        {
+          ...inv,
+          supply_amount: inv.supply_amount ?? undefined,
+          vat_amount: inv.vat_amount ?? undefined,
+          total_amount: inv.total_amount ?? undefined,
+        },
+        today,
+      ),
+    );
+    const warnings = collectOcrSupplierWarnings(taxInvoices);
+    const parts = [
+      `${taxInvoices.length}건 계산서`,
+      fireCount > 0 ? `화재보험료 ${fireCount}건` : "",
+    ].filter(Boolean);
+    const successMessage = `${parts.join(" · ")}을 인식해 목록에 추가했습니다`;
+    if (warnings.length > 0) {
+      return {
+        status: "warning",
+        fireCount,
+        pending: { fileLabel: ocrFileLabel(file), file, warnings, rows, successMessage },
+      };
+    }
+    const added = await registerInvoices(rows, successMessage, file, { quiet });
+    return { status: "registered", added, fireCount };
+  }
+
+  async function handleOcrFiles(rawFiles: File[]) {
+    if (rawFiles.length === 0) return;
+    if (!shipperId) return toast.error("화주를 먼저 선택하세요");
+    if (ocrLoading) return toast.info("OCR 분석이 진행 중입니다. 끝난 뒤 다시 올려 주세요.");
+
+    const supported = sortOcrFiles(rawFiles.filter(isOcrSupportedFile));
+    const unsupportedCount = rawFiles.length - supported.length;
+    const oversized = supported.filter((f) => f.size > OCR_MAX_FILE_BYTES);
+    const files = supported.filter((f) => f.size <= OCR_MAX_FILE_BYTES);
+    if (files.length === 0) {
+      if (oversized.length > 0) {
+        toast.error("8MB 이하의 파일만 가능합니다", { description: oversized.map(ocrFileLabel).join(", ") });
+      } else {
+        toast.error("PDF 또는 이미지 파일만 업로드할 수 있습니다");
+      }
+      return;
+    }
+
+    const batch = files.length > 1;
+    const requiredErrors: OcrFileRequiredIssues[] = [];
+    const pendingWarnings: OcrPendingSupplierWarning[] = [];
+    const failures: string[] = [];
+    let invoiceCount = 0;
+    let fireTotal = 0;
+    let emptyCount = 0;
+    const approvalIndex = new Map<string, string>();
+    for (const inv of ownInvoices) {
+      const key = normalizeApprovalNo(inv.approval_no);
+      if (key && !approvalIndex.has(key)) {
+        approvalIndex.set(key, `기존 목록(${inv.supplier_name} · ${formatIssueDate(inv.issue_date)})`);
+      }
+    }
+    const stats: OcrBatchContext = { zeroFireSkipped: 0, duplicates: [], approvalIndex };
+    let quotaStoppedAt: number | null = null;
+
+    setOcrLoading(true);
+    try {
+      for (const [i, file] of files.entries()) {
+        const label = ocrFileLabel(file);
+        if (batch) setOcrProgress({ done: i, total: files.length, current: label });
+        let result: OcrFileResult;
+        try {
+          result = await processOcrFile(file, batch, stats);
+        } catch (err) {
+          if (!batch) {
+            toast.error("등록 실패", { description: registerErrorMessage(err) });
+            return;
+          }
+          failures.push(`${label}: ${registerErrorMessage(err)}`);
+          continue;
+        }
+
+        switch (result.status) {
+          case "registered":
+            invoiceCount += result.added;
+            fireTotal += result.fireCount;
+            break;
+          case "fire_only":
+            fireTotal += result.fireCount;
+            if (!batch) toast.success(`화재보험료 ${result.fireCount}건을 인식해 목록에 추가했습니다`);
+            break;
+          case "zero_fire_only":
+            if (!batch) toast.info(`보험료 0원인 화재보험료 ${result.skipped}건은 내역에 추가하지 않았습니다`);
+            break;
+          case "empty":
+            emptyCount++;
+            if (!batch) toast.error("등록할 서류가 없습니다");
+            break;
+          case "failed":
+            if (!batch) toast.error("OCR 실패", { description: result.message });
+            else if (!result.quotaExceeded) failures.push(`${label}: ${result.message}`);
+            if (result.quotaExceeded) quotaStoppedAt = i;
+            break;
+          case "required":
+            requiredErrors.push({ fileLabel: label, issues: result.issues });
+            break;
+          case "warning":
+            fireTotal += result.fireCount;
+            pendingWarnings.push(result.pending);
+            break;
+        }
+        if (quotaStoppedAt !== null) break;
+      }
+    } finally {
+      setOcrLoading(false);
+      setOcrProgress(null);
+    }
+
+    if (stats.duplicates.length > 0) setOcrDuplicateWarnings(stats.duplicates);
+    setOcrRequiredFieldHistory(requiredErrors);
+    if (requiredErrors.length > 0) setOcrRequiredFieldErrors(requiredErrors);
+    if (pendingWarnings.length > 0) setOcrSupplierWarnings((prev) => [...prev, ...pendingWarnings]);
+
+    if (!batch) return;
+    const unprocessed = quotaStoppedAt === null ? [] : files.slice(quotaStoppedAt);
+    const summary = [
+      invoiceCount > 0 ? `계산서 ${invoiceCount}건 등록` : "",
+      fireTotal > 0 ? `화재보험료 ${fireTotal}건 추가` : "",
+      pendingWarnings.length > 0 ? `공급받는자 확인 ${pendingWarnings.length}개 파일` : "",
+      requiredErrors.length > 0 ? `필요적 기재사항 오류 ${requiredErrors.length}개 파일` : "",
+      stats.zeroFireSkipped > 0 ? `0원 화재보험료 ${stats.zeroFireSkipped}건 제외` : "",
+      emptyCount > 0 ? `서류 없음 ${emptyCount}개 파일` : "",
+      failures.length > 0 ? `실패 ${failures.length}개 파일` : "",
+      oversized.length > 0 ? `8MB 초과 ${oversized.length}개 제외` : "",
+      unsupportedCount > 0 ? `지원하지 않는 형식 ${unsupportedCount}개 제외` : "",
+    ].filter(Boolean);
+    if (unprocessed.length > 0) {
+      const done = files.length - unprocessed.length;
+      toast.error(`AI 요청 한도에 도달해 ${unprocessed.length}개 파일은 처리하지 못했습니다`, {
+        description: [
+          `${files.length}개 중 ${done}개 처리 · ${summary.join(" · ")}`,
+          `처리 못 한 첫 파일: ${ocrFileLabel(unprocessed[0])}`,
+          "한도가 풀린 뒤 처리 못 한 파일만 다시 올려 주세요.",
+          ...failures,
+        ]
+          .filter(Boolean)
+          .join("\n"),
+        duration: Infinity,
+        closeButton: true,
+      });
+      return;
+    }
+    const title = `OCR ${files.length}개 파일 처리 완료`;
+    const description = [summary.join(" · "), ...failures].filter(Boolean).join("\n");
+    if (failures.length > 0 || requiredErrors.length > 0) toast.warning(title, { description, duration: 10000 });
+    else toast.success(title, { description });
+  }
+
+  function handleOcrInputChange(e: React.ChangeEvent<HTMLInputElement>) {
+    const files = Array.from(e.target.files ?? []);
+    e.target.value = "";
+    void handleOcrFiles(files);
+  }
+
+  function handleOcrDragOver(e: React.DragEvent<HTMLElement>) {
+    if (!e.dataTransfer.types.includes("Files")) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "copy";
+    if (!ocrDragActive) setOcrDragActive(true);
+  }
+
+  function handleOcrDragLeave(e: React.DragEvent<HTMLElement>) {
+    if (e.currentTarget.contains(e.relatedTarget as Node | null)) return;
+    setOcrDragActive(false);
+  }
+
+  async function handleOcrDrop(e: React.DragEvent<HTMLElement>) {
+    if (!e.dataTransfer.types.includes("Files")) return;
+    e.preventDefault();
+    setOcrDragActive(false);
+    const files = await collectDroppedFiles(e.dataTransfer);
+    await handleOcrFiles(files);
+  }
+
+  async function confirmOcrSupplierWarning() {
+    const current = ocrSupplierWarning;
+    if (!current) return;
+    setOcrSupplierWarnings((prev) => prev.slice(1));
+    setOcrLoading(true);
+    try {
+      await registerInvoices(current.rows, current.successMessage, current.file);
+    } catch (err) {
+      toast.error("등록 실패", { description: registerErrorMessage(err) });
+    } finally {
+      setOcrLoading(false);
+    }
+  }
+
+  async function registerInvoices(
+    rows: Partial<InvoiceInput>[],
+    successMessage: string,
+    sourceFile?: File | null,
+    options?: { quiet?: boolean },
+  ): Promise<number> {
+    const payload: {
+      approval_no: string | null;
+      supplier_name: string;
+      supplier_business_no: string | null;
+      matched_company_id: string | null;
+      issue_date: string;
+      item_name: string | null;
+      supply_amount: number;
+      vat_amount: number;
+      total_amount: number;
+      owner_user_id?: string | null;
+    }[] = [];
+    let matchedCount = 0;
+
+    const outsideMonth = rows.filter((row) => !isIssueDateInMonth(row.issue_date || today, billingMonth));
+    if (outsideMonth.length > 0) {
+      const label = formatYearMonth(billingMonth);
+      setNoticeMessage(
+        `청구월이 ${label}입니다. ${label}이 아닌 매입계산서 ${outsideMonth.length}건은 추가할 수 없고, 미청구 매입으로도 들어가지 않습니다.`,
+      );
+    }
+    for (const row of rows) {
+      if (!isIssueDateInMonth(row.issue_date || today, billingMonth)) continue;
+      const approval_no = normalizeApprovalNo(row.approval_no);
+
+      const raw = {
+        approval_no,
+        supplier_name: row.supplier_name || "미확인",
+        supplier_business_no: row.supplier_business_no || null,
+        issue_date: row.issue_date || today,
+        item_name: row.item_name || null,
+        supply_amount: Number(row.supply_amount || 0),
+        vat_amount: Number(row.vat_amount || 0),
+        total_amount: Number(row.total_amount || 0) || Number(row.supply_amount || 0) + Number(row.vat_amount || 0),
+      };
+      const resolved = await resolveSupplierForInvoice({
+        supplier_name: raw.supplier_name,
+        supplier_business_no: raw.supplier_business_no,
+      });
+      const item = {
+        ...raw,
+        supplier_name: resolved.supplier_name,
+        supplier_business_no: resolved.supplier_business_no,
+        matched_company_id: resolved.matched_company_id,
+        owner_user_id: authUser?.id ?? null,
+        shipper_id: shipperId || null,
+      };
+      if (resolved.matched_company_id) matchedCount++;
+      payload.push(item);
+    }
+
+    if (payload.length === 0) {
+      if (outsideMonth.length > 0) return 0;
+      if (!options?.quiet) toast.info("등록할 항목이 없습니다");
+      return 0;
+    }
+
+    const duplicateIncluded = countIncomingDuplicates(ownInvoices, payload);
+    const insertResult = await insertPurchaseInvoices(
+      supabase,
+      payload,
+      approvalNoColumnSupported !== false,
+    );
+    if (insertResult.error) throw insertResult.error;
+    if (insertResult.approvalNoStripped) {
+      setApprovalNoColumnSupported(false);
+      toast.info("승인번호는 저장되지 않았습니다", { description: approvalNoSetupHint() });
+    }
+    if (insertResult.duplicateApprovalStripped) {
+      toast.warning("DB에 승인번호 중복 제한이 남아 있어 일부 승인번호를 저장하지 못했습니다", {
+        id: "approval-no-unique-index",
+        description: `Supabase SQL Editor에서 ${DROP_APPROVAL_NO_UNIQUE_SQL} 을 실행하면 중복 건도 승인번호까지 저장됩니다. (건은 모두 등록되었습니다)`,
+        duration: 15000,
+      });
+    }
+    if (insertResult.ownerUserIdStripped) {
+      toast.info("담당자 정보는 저장되지 않았습니다", {
+        description: "Supabase SQL Editor에서 supabase/setup_purchase_invoice_owner.sql 을 실행해 주세요.",
+      });
+    }
+    const ids = (insertResult.data ?? []).map((r) => r.id);
+    let fileSaved = false;
+    if (sourceFile && authUser?.id && ids.length > 0) {
+      try {
+        // 청구서를 제출할 때 원본을 저장소에 올린다 (그 전에는 이 브라우저에 임시 보관)
+        await stashInvoiceFile(authUser.id, ids, sourceFile);
+        fileSaved = true;
+      } catch (stashError) {
+        console.warn("[billing-compose] stash failed, uploading now", stashError);
+        try {
+          await storeInvoiceFile(authUser.id, ids, sourceFile);
+        } catch (err) {
+          toast.warning("계산서는 등록됐지만 OCR 원본은 보관하지 못했습니다", {
+            description: errorToMessage(err),
+          });
+        }
+      }
+    }
+    qc.invalidateQueries({ queryKey: ["purchase_invoices"] });
+    setSelectedIds((prev) => new Set([...prev, ...ids]));
+    const matchNote = matchedCount > 0 ? ` · 거래처 매칭 ${matchedCount}건` : "";
+    const dupNote = duplicateIncluded > 0 ? ` · 중복 ${duplicateIncluded}건도 목록에 표시했습니다` : "";
+    const fileNote = fileSaved ? " · OCR 원본은 청구서 제출 시 저장됩니다" : "";
+    if (!options?.quiet) toast.success(`${successMessage}${matchNote}${dupNote}${fileNote}`);
+    return ids.length;
+  }
+
+  const saveInvoice = useMutation({
+    mutationFn: async (input: InvoiceDraft) => {
+      const resolved = await resolveSupplierForInvoice({
+        supplier_name: input.supplier_name || "미확인",
+        supplier_business_no: input.supplier_business_no || null,
+      });
+      const item = {
+        approval_no: normalizeApprovalNo(input.approval_no),
+        supplier_name: resolved.supplier_name,
+        supplier_business_no: resolved.supplier_business_no,
+        matched_company_id: resolved.matched_company_id,
+        issue_date: input.issue_date || today,
+        item_name: input.item_name || null,
+        supply_amount: Number(input.supply_amount || 0),
+        vat_amount: Number(input.vat_amount || 0),
+        total_amount:
+          Number(input.total_amount || 0) || Number(input.supply_amount || 0) + Number(input.vat_amount || 0),
+      };
+
+      if (!input.id) {
+        throw new Error("매입계산서는 OCR 업로드로만 등록할 수 있습니다. W/F(대납비용)만 수기 입력하세요.");
+      }
+      if (approvedInvoiceIds.has(input.id)) throw new Error("관리자가 승인한 매입계산서는 수정할 수 없습니다");
+      if (usedInvoiceIds.has(input.id)) throw new Error("청구에 사용된 계산서는 수정할 수 없습니다");
+      if (!isIssueDateInMonth(item.issue_date, billingMonth)) {
+        const label = formatYearMonth(billingMonth);
+        setNoticeMessage(`청구월이 ${label}입니다. ${label}이 아닌 매입계산서는 추가할 수 없고, 미청구 매입으로도 들어가지 않습니다.`);
+        return { mode: "blocked" as const };
+      }
+      const { error, approvalNoStripped } = await updatePurchaseInvoice(
+        supabase,
+        input.id,
+        item,
+        approvalNoColumnSupported !== false,
+      );
+      if (error) throw error;
+      if (approvalNoStripped) {
+        setApprovalNoColumnSupported(false);
+        toast.info("승인번호는 저장되지 않았습니다", { description: approvalNoSetupHint() });
+      }
+      return { mode: "update" as const, id: input.id, item };
+    },
+    onSuccess: (result) => {
+      if (result.mode === "blocked") return;
+      const { id, item } = result;
+      setLines((prev) => {
+        if (!prev[id]) return prev;
+        return {
+          ...prev,
+          [id]: {
+            ...prev[id],
+            description: item.item_name ?? "",
+            supply_amount: item.supply_amount,
+            vat_amount: item.vat_amount,
+          },
+        };
+      });
+      qc.invalidateQueries({ queryKey: ["purchase_invoices"] });
+      toast.success("매입계산서를 수정했습니다");
+      setDraft(null);
+    },
+    onError: (e: unknown) => toast.error("수정 실패", { description: errorToMessage(e) }),
+  });
+
+  const deleteInvoices = useMutation({
+    mutationFn: async (ids: string[]) => {
+      const { error } = await supabase.from("purchase_invoices").delete().in("id", ids);
+      if (error) throw error;
+      return ids;
+    },
+    onSuccess: (ids) => {
+      if (authUser?.id) void discardStashedInvoices(authUser.id, ids).catch(() => undefined);
+      toast.success(`${ids.length}건이 삭제되었습니다`);
+      setSelectedIds((prev) => {
+        const next = new Set(prev);
+        ids.forEach((id) => next.delete(id));
+        return next;
+      });
+      setLines((prev) => {
+        const next = { ...prev };
+        ids.forEach((id) => {
+          delete next[id];
+          delete next[wfEntryIdForInvoice(id)];
+        });
+        return next;
+      });
+      setInvoiceWfAmounts((prev) => {
+        const next = { ...prev };
+        ids.forEach((id) => delete next[id]);
+        return next;
+      });
+      qc.invalidateQueries({ queryKey: ["purchase_invoices"] });
+      qc.invalidateQueries({ queryKey: ["billing_items", "used_invoices"] });
+    },
+    onError: (e: Error) => toast.error("삭제 실패", { description: e.message }),
+  });
+
+  function requestDelete(ids: string[]) {
+    const currentMonthIds = new Set(currentMonthInvoices.map((inv) => inv.id));
+    const targets = ids.filter((id) => currentMonthIds.has(id));
+    if (targets.some((id) => approvedInvoiceIds.has(id))) {
+      setNoticeMessage("관리자가 승인한 매입계산서는 삭제할 수 없습니다.");
+      return;
+    }
+    const deletable = targets.filter((id) => !usedInvoiceIds.has(id) && !approvedInvoiceIds.has(id));
+    if (deletable.length === 0) {
+      toast.error("청구에 사용된 계산서는 삭제할 수 없습니다");
+      return;
+    }
+    const skipped = ids.length - deletable.length;
+    const message =
+      skipped > 0
+        ? `삭제 가능 ${deletable.length}건을 삭제합니다.\n(청구 사용 ${skipped}건은 제외됩니다)`
+        : `선택한 ${deletable.length}건을 삭제하시겠습니까?`;
+    if (!confirm(message)) return;
+    deleteInvoices.mutate(deletable);
+  }
+
+  function deleteFireInsuranceItem(id: string) {
+    if (!confirm("이 화재보험료 항목을 삭제하시겠습니까?")) return;
+    setFireInsuranceItems((prev) => {
+      const next = { ...prev };
+      delete next[id];
+      return next;
+    });
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      next.delete(id);
+      return next;
+    });
+    setLines((prev) => {
+      const next = { ...prev };
+      delete next[id];
+      return next;
+    });
+  }
+
+  function toggleFireInsurance(id: string, checked: boolean) {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (checked) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+  }
+
+  function setInvoiceWfAmount(invoiceId: string, raw: string) {
+    const amount = raw.trim() === "" ? 0 : Number(raw.replace(/,/g, ""));
+    const normalized = Number.isFinite(amount) && amount > 0 ? amount : 0;
+    setInvoiceWfAmounts((prev) => {
+      const next = { ...prev };
+      if (normalized > 0) next[invoiceId] = normalized;
+      else delete next[invoiceId];
+      return next;
+    });
+    const wfId = wfEntryIdForInvoice(invoiceId);
+    setLines((prev) => {
+      const next = { ...prev };
+      delete next[wfId];
+      return next;
+    });
+  }
+
+  function lineForEntry(entry: SelectedEntry): ComposeLine {
+    if (lines[entry.id]) return lines[entry.id];
+    if (entry.kind === "invoice") return buildLine(entry.invoice);
+    if (entry.kind === "fire_insurance") return buildLineFromFireInsurance(entry.item);
+    return buildLineFromWfCost(entry.item);
+  }
+
+  function plannedMonthForInvoice(inv: Invoice) {
+    return plannedBillingMonths[inv.id] ?? inv.planned_billing_month ?? "";
+  }
+
+  function plannedSalesForInvoice(inv: Invoice) {
+    return plannedSalesAmounts[inv.id] ?? (inv.planned_sales_amount ? String(inv.planned_sales_amount) : "");
+  }
+
+  async function updatePlannedBillingMonth(invoiceId: string, month: string) {
+    setPlannedBillingMonths((prev) => ({ ...prev, [invoiceId]: month }));
+    if (plannedFieldsColumnMissing) return;
+    const { error } = await supabase
+      .from("purchase_invoices")
+      .update({ planned_billing_month: month || null } as never)
+      .eq("id", invoiceId);
+    if (error && isMissingPlannedBillingFieldsColumn(error)) {
+      setPlannedFieldsColumnMissing(true);
+      toast.error("청구 예정 정보 저장을 위해 DB 마이그레이션이 필요합니다");
+      return;
+    }
+    if (error) {
+      toast.error(errorToMessage(error));
+      return;
+    }
+    qc.invalidateQueries({ queryKey: ["purchase_invoices"] });
+  }
+
+  async function updatePlannedSalesAmount(invoiceId: string, raw: string) {
+    setPlannedSalesAmounts((prev) => ({ ...prev, [invoiceId]: raw }));
+    if (plannedFieldsColumnMissing) return;
+    const amount = raw.trim() === "" ? null : Number(raw.replace(/,/g, ""));
+    if (raw.trim() !== "" && (amount == null || Number.isNaN(amount) || amount < 0)) return;
+    const { error } = await supabase
+      .from("purchase_invoices")
+      .update({ planned_sales_amount: amount } as never)
+      .eq("id", invoiceId);
+    if (error && isMissingPlannedBillingFieldsColumn(error)) {
+      setPlannedFieldsColumnMissing(true);
+      toast.error("청구 예정 정보 저장을 위해 DB 마이그레이션이 필요합니다");
+      return;
+    }
+    if (error) {
+      toast.error(errorToMessage(error));
+      return;
+    }
+    qc.invalidateQueries({ queryKey: ["purchase_invoices"] });
+  }
+
+  async function applyBulkUnbilledPlannedMonth() {
+    if (!bulkUnbilledPlannedMonth) {
+      toast.error("청구 예정월을 선택하세요");
+      return;
+    }
+    const targets =
+      selectedUnbilledIds.size > 0
+        ? unbilledInvoices.filter((inv) => selectedUnbilledIds.has(inv.id))
+        : unbilledInvoices;
+    if (targets.length === 0) return;
+    const next: Record<string, string> = { ...plannedBillingMonths };
+    for (const inv of targets) next[inv.id] = bulkUnbilledPlannedMonth;
+    setPlannedBillingMonths(next);
+    if (plannedFieldsColumnMissing) {
+      toast.message(`${targets.length}건에 청구 예정월을 지정했습니다 (DB 미연동)`);
+      return;
+    }
+    const results = await Promise.all(
+      targets.map((inv) =>
+        supabase
+          .from("purchase_invoices")
+          .update({ planned_billing_month: bulkUnbilledPlannedMonth } as never)
+          .eq("id", inv.id),
+      ),
+    );
+    const failed = results.find((r) => r.error);
+    if (failed?.error && isMissingPlannedBillingFieldsColumn(failed.error)) {
+      setPlannedFieldsColumnMissing(true);
+      toast.error("청구 예정 정보 저장을 위해 DB 마이그레이션이 필요합니다");
+      return;
+    }
+    if (failed?.error) {
+      toast.error(errorToMessage(failed.error));
+      return;
+    }
+    qc.invalidateQueries({ queryKey: ["purchase_invoices"] });
+    toast.success(`${targets.length}건에 청구 예정월을 적용했습니다`);
+  }
+
+  function toggleUnbilledInvoice(id: string, checked: boolean) {
+    setSelectedUnbilledIds((prev) => {
+      const next = new Set(prev);
+      if (checked) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+  }
+
+  function toggleSelectAllUnbilled(checked: boolean) {
+    if (checked) setSelectedUnbilledIds(new Set(unbilledInvoices.map((inv) => inv.id)));
+    else setSelectedUnbilledIds(new Set());
+  }
+
+  function entryNoteText(entry: SelectedEntry, line: ComposeLine) {
+    if (entry.kind === "invoice") {
+      const base = line.description || entry.invoice.item_name || "";
+      if (Number(invoiceWfAmounts[entry.id] || 0) > 0) {
+        return base ? `${base} · W/F비용` : "W/F비용";
+      }
+      return base;
+    }
+    if (line.description) return line.description;
+    if (entry.kind === "fire_insurance") {
+      return entry.item.memo ? `화재보험료 - ${entry.item.memo}` : "화재보험료";
+    }
+    return "W/F비용";
+  }
+
+  const saveBilling = useMutation({
+    mutationFn: async () => {
+      if (!shipperId) throw new Error("화주를 선택하세요");
+      if (!canGoToConfirmStep) throw new Error("지급처를 모두 선택하세요");
+      if (!lineList.every(isSalesLineComplete)) throw new Error("모든 항목에 청구일·청구금액을 지정하세요");
+
+      const trimmedTeam = teamName.trim();
+      const trimmedMemo = memo.trim();
+      const memoWithTeam =
+        trimmedMemo && trimmedTeam
+          ? `${trimmedMemo}\n팀: ${trimmedTeam}`
+          : trimmedTeam
+            ? `팀: ${trimmedTeam}`
+            : trimmedMemo || null;
+
+      const baseRow = {
+        billing_month: billingMonth,
+        manager_name: managerName.trim() || null,
+        owner_user_id: authUser?.id ?? null,
+        shipper_id: shipperId,
+        memo: trimmedMemo || null,
+        status: "review" as const,
+        total_supply: totals.supply,
+        total_vat: totals.vat,
+        total_amount: totals.total,
+      };
+
+      let billing: { id: string } | null = null;
+      let teamNameSkipped = false;
+      let ownerUserIdSkipped = false;
+
+      if (trimmedTeam) {
+        const { data, error } = await supabase
+          .from("billings")
+          .insert({ ...baseRow, team_name: trimmedTeam } as never)
+          .select("id")
+          .single();
+        if (!error && data) {
+          billing = data as { id: string };
+        } else if (error && isMissingBillingsTeamNameColumn(error)) {
+          teamNameSkipped = true;
+        } else if (error && error.message?.includes("owner_user_id")) {
+          ownerUserIdSkipped = true;
+        } else if (error) {
+          throw error;
+        }
+      }
+
+      if (!billing) {
+        const insertRow = ownerUserIdSkipped
+          ? (({ owner_user_id: _o, ...rest }) => rest)(baseRow)
+          : baseRow;
+        const { data, error } = await supabase
+          .from("billings")
+          .insert({
+            ...insertRow,
+            memo: teamNameSkipped ? memoWithTeam : baseRow.memo,
+          } as never)
+          .select("id")
+          .single();
+        if (error) throw error;
+        billing = data as { id: string };
+      }
+
+      const billingId = billing.id;
+
+      const resolvedLines = await Promise.all(
+        lineList.map(async (it) => {
+          const entry = sortedSelectedEntries.find((e) => e.id === it.purchase_invoice_id);
+          const supplierName =
+            entry?.kind === "invoice"
+              ? entry.invoice.supplier_name
+              : entry?.kind === "fire_insurance"
+                ? entry.item.insurer_name
+                : entry?.kind === "wf_cost"
+                  ? entry.item.linked_invoice_id
+                    ? invoices.find((inv) => inv.id === entry.item.linked_invoice_id)?.supplier_name ??
+                      entry.item.payee_name
+                    : entry.item.payee_name
+                  : "";
+          if (it.payee_kind === "ops") {
+            if (!it.payee_account_id) throw new Error("가상계좌를 선택하세요");
+            return it;
+          }
+          const payee_account_id = await ensureDirectPayeeAccount({
+            supplierId: it.supplier_id,
+            supplierName,
+            bankName: it.payee_bank_name ?? "",
+            accountNumber: it.payee_account_number ?? "",
+            accountHolder: it.payee_account_holder ?? "",
+          });
+          return { ...it, payee_account_id, payment_type: "direct" as const };
+        }),
+      );
+
+      const rows = resolvedLines.map((it, idx) => ({
+        billing_id: billingId,
+        purchase_invoice_id: storagePurchaseInvoiceId(it.purchase_invoice_id, sortedSelectedEntries),
+        supplier_id: it.supplier_id,
+        category: it.category,
+        description: it.description || null,
+        supply_amount: Number(it.supply_amount || 0),
+        vat_amount: Number(it.vat_amount || 0),
+        total_amount: Number(it.supply_amount || 0) + Number(it.vat_amount || 0),
+        payee_account_id: it.payee_account_id,
+        payment_type: it.payment_type,
+        sort_order: idx,
+        sales_invoice_issue_date: salesIssueDateForStorage(it.sales_issue_date),
+        sales_invoice_recipient: shipperName || null,
+        sales_invoice_amount:
+          it.sales_amount != null && Number(it.sales_amount) > 0 ? Number(it.sales_amount) : null,
+      }));
+
+      let salesFieldsSkipped = false;
+      let itemsError: { message: string } | null = null;
+      ({ error: itemsError } = await supabase.from("billing_items").insert(rows as never));
+      if (itemsError && isMissingBillingItemsSalesColumn(itemsError)) {
+        salesFieldsSkipped = true;
+        const basicRows = rows.map(
+          ({ sales_invoice_issue_date, sales_invoice_recipient, sales_invoice_amount, ...rest }) => rest,
+        );
+        ({ error: itemsError } = await supabase.from("billing_items").insert(basicRows as never));
+      }
+      if (itemsError) {
+        await supabase.from("billings").delete().eq("id", billingId);
+        throw itemsError;
+      }
+      if (rows.length === 0) {
+        await supabase.from("billings").delete().eq("id", billingId);
+        throw new Error("청구 항목이 없습니다");
+      }
+
+      const rememberedPayees = rememberSupplierPayees(
+        authUser?.id,
+        resolvedLines
+          .filter((it) => it.payee_kind !== "ops")
+          .map((it) => {
+            const entry = sortedSelectedEntries.find((e) => e.id === it.purchase_invoice_id);
+            return {
+              payee_name: entry ? entrySupplierName(entry) : it.payee_account_holder ?? "",
+              bank_name: it.payee_bank_name ?? "",
+              account_number: it.payee_account_number ?? "",
+              account_holder: it.payee_account_holder ?? "",
+              payment_type: "direct",
+            };
+          }),
+      );
+
+      let fileSaveFailed = 0;
+      if (authUser?.id) {
+        const billedInvoiceIds = rows
+          .map((row) => row.purchase_invoice_id)
+          .filter((id): id is string => !!id);
+        try {
+          const flushed = await flushStashedInvoiceFiles(authUser.id, billedInvoiceIds);
+          fileSaveFailed = flushed.failed;
+        } catch (flushError) {
+          console.warn("[billing-compose] flush stashed files failed", flushError);
+          fileSaveFailed = 1;
+        }
+      }
+
+      return { billingId, teamNameSkipped, salesFieldsSkipped, rememberedPayees, fileSaveFailed };
+    },
+    onSuccess: ({ teamNameSkipped, salesFieldsSkipped, rememberedPayees, fileSaveFailed }) => {
+      clearBillingComposeDraft(authUser?.id);
+      if (fileSaveFailed > 0) {
+        toast.warning("청구서는 제출됐지만 OCR 원본 일부를 저장하지 못했습니다", {
+          description: "관리자가 원본을 받을 수 없을 수 있습니다. 해당 계산서를 OCR로 다시 올려 주세요.",
+          duration: 15000,
+        });
+      }
+      setRecentPayees(rememberedPayees);
+      const notes: string[] = [];
+      if (teamNameSkipped) {
+        notes.push("팀명은 비고에 저장되었습니다 (team_name 컬럼 추가 필요)");
+      }
+      if (salesFieldsSkipped) {
+        notes.push(`청구일·청구금액은 DB에 저장되지 않았습니다. ${BILLING_SALES_COLUMNS_SETUP_HINT}`);
+      }
+      if (notes.length > 0) {
+        toast.success("청구서가 제출되었습니다", { description: notes.join(" · ") });
+      } else {
+        toast.success("청구서가 제출되었습니다");
+      }
+      qc.invalidateQueries({ queryKey: ["billings"] });
+      qc.invalidateQueries({ queryKey: ["billing_items", "used_invoices"] });
+      setStep("1");
+      setShipperId("");
+      setSelectedIds(new Set());
+      setSelectedUnbilledIds(new Set());
+      setUnbilledSalesDates({});
+      setLines({});
+      setSalesBillingGroups({});
+      setSalesBillingIds(new Set());
+      setFireInsuranceItems({});
+      setInvoiceWfAmounts({});
+      setMemo("");
+      setTeamName("");
+      setManagerName("");
+      setDraft(null);
+      navigate({ to: "/billings" });
+    },
+    onError: (e: unknown) => {
+      const msg = errorToMessage(e);
+      const description = isMissingBillingItemsSalesColumn(e)
+        ? `${msg}\n\n${BILLING_SALES_COLUMNS_SETUP_HINT}`
+        : msg;
+      toast.error("제출 실패", { description });
+    },
+  });
+
+  const unbilledSection = (
+      <div className="space-y-3 rounded-2xl border border-amber-200 bg-amber-50/80 dark:border-amber-900 dark:bg-amber-950/30 p-4">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+          <div>
+            <h3 className="text-sm font-semibold text-amber-950 dark:text-amber-100">
+              미청구 매입 {unbilledInvoices.length}건
+            </h3>
+            <p className="text-sm text-muted-foreground mt-1 tabular-nums">
+              매입 총합계 {formatKRW(unbilledTotal)}
+              {unbilledPlannedSalesTotal > 0 && (
+                <>{" · "}청구금액 {formatKRW(unbilledPlannedSalesTotal)}</>
+              )}
+              {selectedUnbilledIds.size > 0 && (
+                <>
+                  {" · "}선택 {selectedUnbilledIds.size}건 · 청구금액{" "}
+                  {formatKRW(selectedUnbilledSalesTotal)}
+                </>
+              )}
+            </p>
+          </div>
+          <div className="flex flex-wrap items-end gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="h-9"
+              disabled={unbilledInvoices.length === 0}
+              onClick={() => toggleSelectAllUnbilled(selectedUnbilledIds.size !== unbilledInvoices.length)}
+            >
+              {selectedUnbilledIds.size === unbilledInvoices.length && unbilledInvoices.length > 0
+                ? "선택 해제"
+                : "전체 선택"}
+            </Button>
+            <div className="space-y-1">
+              <Label className="text-xs text-muted-foreground">청구 예정월 일괄</Label>
+              <Input
+                type="month"
+                className="h-9 w-[150px]"
+                value={bulkUnbilledPlannedMonth}
+                onChange={(e) => setBulkUnbilledPlannedMonth(e.target.value)}
+              />
+            </div>
+            <Button type="button" variant="secondary" className="h-9" onClick={applyBulkUnbilledPlannedMonth}>
+              <Copy className="size-4" />
+              {selectedUnbilledIds.size > 0 ? `선택 ${selectedUnbilledIds.size}건 적용` : "전체 적용"}
+            </Button>
+          </div>
+        </div>
+        <div className="rounded-xl border border-amber-200/80 overflow-hidden bg-amber-50/50 dark:bg-amber-950/20">
+          <Table>
+            <TableHeader>
+              <TableRow className="bg-amber-100/80 dark:bg-amber-950/40 hover:bg-amber-100/80">
+                <TableHead className="w-12 text-center whitespace-nowrap">
+                  <Checkbox
+                    checked={
+                      unbilledInvoices.length > 0 &&
+                      unbilledInvoices.every((inv) => selectedUnbilledIds.has(inv.id))
+                    }
+                    onCheckedChange={(v) => toggleSelectAllUnbilled(v === true)}
+                    aria-label="미청구 매입 전체 선택"
+                  />
+                </TableHead>
+                <TableHead className="w-10 text-center whitespace-nowrap">연번</TableHead>
+                <TableHead className="text-center whitespace-nowrap">작성일</TableHead>
+                <TableHead className="text-center whitespace-nowrap">공급자</TableHead>
+                <TableHead className="text-center whitespace-nowrap">품목</TableHead>
+                <TableHead className="text-right whitespace-nowrap">매입 총합계</TableHead>
+                <TableHead className="min-w-[150px] text-center whitespace-nowrap">청구일</TableHead>
+                <TableHead className="text-right min-w-[120px] whitespace-nowrap">청구금액</TableHead>
+                <TableHead className="min-w-[150px] text-center whitespace-nowrap">청구 예정월</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {unbilledInvoices.length === 0 && (
+                <TableRow>
+                  <TableCell colSpan={9} className="py-6 text-center text-sm text-muted-foreground whitespace-nowrap">
+                    —
+                  </TableCell>
+                </TableRow>
+              )}
+              {unbilledInvoices.map((inv, idx) => {
+                const purchaseTotal = invoicePurchaseGrandTotal(inv, invoiceWfAmounts);
+                const salesRaw = plannedSalesForInvoice(inv);
+                const checked = selectedUnbilledIds.has(inv.id);
+                return (
+                <TableRow
+                  key={inv.id}
+                  className={`h-[60px] bg-amber-50/70 dark:bg-amber-950/25 hover:bg-amber-100/70 ${checked ? "bg-amber-100/90 dark:bg-amber-900/40" : ""}`}
+                >
+                  <TableCell className="text-center whitespace-nowrap">
+                    <Checkbox
+                      checked={checked}
+                      onCheckedChange={(v) => toggleUnbilledInvoice(inv.id, v === true)}
+                      aria-label={`${inv.supplier_name} 미청구 매입 선택`}
+                    />
+                  </TableCell>
+                  <TableCell className="text-center text-muted-foreground tabular-nums whitespace-nowrap">{idx + 1}</TableCell>
+                  <TableCell className="text-center tabular-nums whitespace-nowrap">{formatIssueDate(inv.issue_date)}</TableCell>
+                  <TableCell className="max-w-[220px] font-medium text-center whitespace-nowrap">
+                    <div className="truncate" title={inv.supplier_name}>
+                      {inv.supplier_name}
+                    </div>
+                    <div className="truncate text-xs text-muted-foreground tabular-nums">
+                      {formatBusinessNo(inv.supplier_business_no) || "-"}
+                    </div>
+                  </TableCell>
+                  <TableCell className="max-w-[260px] text-muted-foreground text-center">
+                    <div className="line-clamp-2 break-words" title={inv.item_name ?? undefined}>
+                      {inv.item_name}
+                    </div>
+                  </TableCell>
+                  <TableCell className="text-right tabular-nums font-semibold whitespace-nowrap">{formatKRW(purchaseTotal)}</TableCell>
+                  <TableCell className="text-center whitespace-nowrap">
+                    {unbilledSalesDates[inv.id] === SALES_INVOICE_ISSUE_SCHEDULED ? (
+                      <span className="text-sm font-medium">발행예정</span>
+                    ) : (
+                      <Input
+                        type="date"
+                        className="h-9 w-[150px] bg-background"
+                        value={/^\d{4}-\d{2}-\d{2}$/.test(unbilledSalesDates[inv.id] ?? "") ? unbilledSalesDates[inv.id] : ""}
+                        onChange={(e) =>
+                          setUnbilledSalesDates((prev) => ({ ...prev, [inv.id]: e.target.value }))
+                        }
+                      />
+                    )}
+                  </TableCell>
+                  <TableCell className="text-right whitespace-nowrap">
+                    <Input
+                      inputMode="numeric"
+                      className="h-9 w-[120px] ml-auto text-right tabular-nums bg-background"
+                      placeholder="0"
+                      value={formatAmountInput(salesRaw)}
+                      onChange={(e) => updatePlannedSalesAmount(inv.id, e.target.value.replace(/,/g, ""))}
+                    />
+                  </TableCell>
+                  <TableCell className="text-center whitespace-nowrap">
+                    <Input
+                      type="month"
+                      className="h-9 w-[150px] bg-background"
+                      value={plannedMonthForInvoice(inv)}
+                      onChange={(e) => updatePlannedBillingMonth(inv.id, e.target.value)}
+                    />
+                  </TableCell>
+                </TableRow>
+                );
+              })}
+            </TableBody>
+            {unbilledInvoices.length > 0 && (
+              <TableFooter className="sticky bottom-0 z-20 bg-muted">
+                <TableRow className="h-11 bg-muted hover:bg-muted border-t-2">
+                  <TableCell colSpan={5} className="text-center whitespace-nowrap">
+                    합계 · {unbilledInvoices.length}건
+                  </TableCell>
+                  <TableCell className="text-right tabular-nums whitespace-nowrap">{formatKRW(unbilledTotal)}</TableCell>
+                  <TableCell />
+                  <TableCell className="text-right tabular-nums whitespace-nowrap">{formatKRW(unbilledPlannedSalesTotal)}</TableCell>
+                  <TableCell />
+                </TableRow>
+              </TableFooter>
+            )}
+          </Table>
+        </div>
+      </div>
+  );
+
+  if (!draftHydrated) {
+    return (
+      <div>
+        <PageHeader title="물류비용 청구서 작성" />
+      </div>
+    );
+  }
+
+  return (
+    <div>
+      <PageHeader title="물류비용 청구서 작성" />
+
+      <Tabs value={step} onValueChange={changeStep}>
+        <div className="sticky top-0 z-30 -mx-8 mb-6 space-y-3 border-b bg-background/95 px-8 py-3 backdrop-blur supports-[backdrop-filter]:bg-background/80">
+          <TabsList className="w-full h-auto p-2 grid grid-cols-3 gap-1 bg-muted/60">
+            {STEPS.map((s) => (
+              <TabsTrigger
+                key={s.value}
+                value={s.value}
+                disabled={
+                  (s.value === "1" && !canGoToCostStep) ||
+                  (s.value === "2" && !canGoToPayeeStep) ||
+                  (s.value === "3" && !canGoToConfirmStep)
+                }
+                className="flex flex-col items-center gap-0.5 py-3 px-2 rounded-lg data-[state=active]:bg-background data-[state=active]:shadow-sm data-[state=active]:font-semibold"
+              >
+                <span className="text-[11px] uppercase tracking-wide text-muted-foreground data-[state=active]:text-primary">
+                  {s.label}
+                </span>
+                <span className="text-sm">{s.title}</span>
+              </TabsTrigger>
+            ))}
+          </TabsList>
+
+          <div className="flex flex-nowrap items-center gap-3 overflow-x-auto rounded-xl border bg-card px-4 py-3 text-sm">
+            <span className="shrink-0 text-sm text-muted-foreground">청구월</span>
+            <Select
+              value={availableBillingMonths.includes(billingMonth) ? billingMonth : ""}
+              onValueChange={handleBillingMonthChange}
+              disabled={billingMonthCutoffsLoading || availableBillingMonths.length === 0}
+            >
+              <SelectTrigger className="h-10 w-[140px] shrink-0">
+                <SelectValue placeholder={billingMonthCutoffsLoading ? "…" : "선택"} />
+              </SelectTrigger>
+              <SelectContent>
+                {availableBillingMonths.map((m) => (
+                  <SelectItem key={m} value={m}>
+                    {formatYearMonth(m)}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <span className="mx-1 h-4 w-px shrink-0 bg-border" />
+            <span className="shrink-0 text-sm text-muted-foreground">화주</span>
+            <Popover
+              open={shipperPickerOpen}
+              onOpenChange={(open) => {
+                setShipperPickerOpen(open);
+                if (!open) setShipperSearch("");
+              }}
+            >
+              <PopoverTrigger asChild>
+                <Button
+                  type="button"
+                  variant="outline"
+                  role="combobox"
+                  aria-expanded={shipperPickerOpen}
+                  className="h-10 min-w-[260px] max-w-[400px] justify-between gap-2 px-3 font-normal"
+                >
+                  <span className={`truncate ${shipperName ? "font-medium" : "text-muted-foreground"}`}>
+                    {shipperName
+                      ? `${shipperName}${selectedShipper?.business_no ? ` · ${formatBusinessNo(selectedShipper.business_no)}` : ""}`
+                      : "거래처명·사업자번호 검색"}
+                  </span>
+                  <ChevronsUpDown className="size-3.5 shrink-0 opacity-50" />
+                </Button>
+              </PopoverTrigger>
+              <PopoverContent className="w-[360px] p-0" align="start">
+                <Command shouldFilter={false}>
+                  <CommandInput
+                    placeholder="거래처명 또는 사업자번호 검색"
+                    value={shipperSearch}
+                    onValueChange={setShipperSearch}
+                  />
+                  <CommandList>
+                    {!shipperSearch.trim() ? (
+                      <div className="px-3 py-6 text-center text-sm text-muted-foreground">
+                        {companyTotal === 0 ? (
+                          <Button variant="outline" size="sm" asChild>
+                            <Link to="/companies">
+                              <Building2 className="size-4" />
+                              거래처 관리
+                            </Link>
+                          </Button>
+                        ) : (
+                          "거래처명 또는 사업자번호로 검색하세요"
+                        )}
+                      </div>
+                    ) : shipperFetching ? (
+                      <div className="px-3 py-6 text-center text-sm text-muted-foreground">검색 중...</div>
+                    ) : shipperResults.length === 0 ? (
+                      <div className="px-3 py-6 text-center text-sm text-muted-foreground">검색 결과가 없습니다</div>
+                    ) : (
+                      <CommandGroup heading={`검색 결과 ${shipperResults.length}건`}>
+                        {shipperResults.map((c) => {
+                          const selected = shipperId === c.id;
+                          return (
+                            <CommandItem
+                              key={c.id}
+                              value={c.id}
+                              onSelect={() => selectShipper(c.id)}
+                              className="flex items-start gap-2"
+                            >
+                              <Check className={`mt-0.5 size-4 shrink-0 ${selected ? "opacity-100" : "opacity-0"}`} />
+                              <div className="min-w-0 flex-1">
+                                <div className="truncate font-medium">{c.name}</div>
+                                <div className="tabular-nums text-xs text-muted-foreground">
+                                  {formatBusinessNo(c.business_no) || "사업자번호 없음"}
+                                </div>
+                              </div>
+                            </CommandItem>
+                          );
+                        })}
+                      </CommandGroup>
+                    )}
+                  </CommandList>
+                </Command>
+              </PopoverContent>
+            </Popover>
+          </div>
+          {availableBillingMonths.length === 0 && !billingMonthCutoffsLoading && (
+            <p className="text-xs text-destructive">
+              마감으로 인해 선택 가능한 청구월이 없습니다. 관리자에게 문의하세요.
+            </p>
+          )}
+        </div>
+
+        <TabsContent
+          value="1"
+          className={`space-y-4 mt-0 rounded-xl transition-shadow ${ocrDragActive ? "ring-2 ring-primary ring-offset-4 ring-offset-background" : ""}`}
+          onDragOver={handleOcrDragOver}
+          onDragLeave={handleOcrDragLeave}
+          onDrop={(e) => void handleOcrDrop(e)}
+        >
+          {!shipperId && (
+            <p className="rounded-lg border border-dashed bg-muted/30 px-4 py-3 text-sm text-muted-foreground">
+              상단에서 화주를 선택하면 당월 매입·미청구 매입이 표시됩니다.
+            </p>
+          )}
+          {ocrLoading && (
+            <div className="flex items-center gap-2 rounded-lg border border-primary/30 bg-primary/5 px-4 py-2 text-sm text-foreground">
+              <Sparkles className="size-4 animate-pulse text-primary" />
+              {ocrProgress
+                ? `OCR 분석 중 ${ocrProgress.done + 1}/${ocrProgress.total} · ${ocrProgress.current}`
+                : "OCR 분석 중..."}
+            </div>
+          )}
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            <label>
+              <input
+                type="file"
+                accept="application/pdf,image/*"
+                multiple
+                className="hidden"
+                onChange={handleOcrInputChange}
+                disabled={ocrLoading || !shipperId}
+              />
+              <Button asChild disabled={ocrLoading || !shipperId}>
+                <span>
+                  {ocrLoading ? (
+                    <>
+                      <Sparkles className="size-4 animate-pulse" />
+                      분석 중...
+                    </>
+                  ) : (
+                    <>
+                      <Upload className="size-4" />
+                      OCR 업로드
+                    </>
+                  )}
+                </span>
+              </Button>
+            </label>
+            <label>
+              <input
+                type="file"
+                multiple
+                className="hidden"
+                onChange={handleOcrInputChange}
+                disabled={ocrLoading || !shipperId}
+                {...{ webkitdirectory: "", directory: "" }}
+              />
+              <Button asChild variant="outline" disabled={ocrLoading || !shipperId}>
+                <span>
+                  <FolderUp className="size-4" />
+                  폴더 업로드
+                </span>
+              </Button>
+            </label>
+            {ocrRequiredFieldHistory.length > 0 && (
+              <Button
+                variant="outline"
+                size="sm"
+                className="text-destructive hover:text-destructive"
+                onClick={() => setOcrRequiredFieldErrors(ocrRequiredFieldHistory)}
+              >
+                기재사항 오류 {ocrRequiredFieldHistory.length}개 파일 보기
+              </Button>
+            )}
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={deletableInvoices.length === 0 && sortedFireInsuranceItems.length === 0}
+              onClick={selectAllDeletable}
+            >
+              전체 선택
+            </Button>
+            <Button variant="outline" size="sm" disabled={selectedCostCount === 0} onClick={clearInvoiceSelection}>
+              선택 해제
+            </Button>
+            <Button
+              variant="outline"
+              className="text-destructive hover:text-destructive"
+              disabled={deletableSelectedCount === 0 || deleteInvoices.isPending}
+              onClick={() => {
+                const invoiceIds = [...selectedIds].filter((id) => !isManualCostEntryId(id));
+                const fireIds = [...selectedIds].filter((id) => isFireInsuranceEntryId(id) && fireInsuranceItems[id]);
+                if (invoiceIds.length === 0 && fireIds.length === 0) {
+                  toast.error("삭제할 항목을 선택하세요");
+                  return;
+                }
+                if (fireIds.length > 0) {
+                  if (!confirm(`선택한 화재보험료 ${fireIds.length}건을 삭제할까요?`)) return;
+                  setFireInsuranceItems((prev) => {
+                    const next = { ...prev };
+                    fireIds.forEach((id) => delete next[id]);
+                    return next;
+                  });
+                  setSelectedIds((prev) => {
+                    const next = new Set(prev);
+                    fireIds.forEach((id) => next.delete(id));
+                    return next;
+                  });
+                  setLines((prev) => {
+                    const next = { ...prev };
+                    fireIds.forEach((id) => delete next[id]);
+                    return next;
+                  });
+                }
+                if (invoiceIds.length > 0) requestDelete(invoiceIds);
+              }}
+            >
+              <Trash2 className="size-4" />
+              {deleteInvoices.isPending
+                ? "삭제 중..."
+                : `선택 삭제${deletableSelectedCount > 0 ? ` (${deletableSelectedCount})` : ""}`}
+            </Button>
+            <span className="text-sm text-muted-foreground">
+              선택 {selectedCostCount}건
+            </span>
+          </div>
+
+          <div className="rounded-2xl border bg-card overflow-hidden">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead className="w-12 text-center whitespace-nowrap">
+                    <Checkbox
+                      checked={allDeletableSelected}
+                      disabled={monthCostCount === 0}
+                      onCheckedChange={(v) => toggleSelectAll(v === true)}
+                      aria-label="전체 선택"
+                    />
+                  </TableHead>
+                  <TableHead className="w-10 text-center whitespace-nowrap">연번</TableHead>
+                  <TableHead className="text-center whitespace-nowrap">작성일</TableHead>
+                  <TableHead className="text-center whitespace-nowrap">공급자</TableHead>
+                  <TableHead className="text-center whitespace-nowrap">품목</TableHead>
+                  <TableHead className="text-right whitespace-nowrap">공급가액</TableHead>
+                  <TableHead className="text-right whitespace-nowrap">부가세</TableHead>
+                  <TableHead className="text-right whitespace-nowrap">합계</TableHead>
+                  <TableHead className="text-right min-w-[110px] whitespace-nowrap">W/F</TableHead>
+                  <TableHead className="text-right whitespace-nowrap">총합계</TableHead>
+                  <TableHead className="text-center whitespace-nowrap">파일</TableHead>
+                  <TableHead className="w-20 text-center whitespace-nowrap"></TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {monthCostCount === 0 && (
+                  <TableRow>
+                    <TableCell colSpan={12} className="text-center text-sm text-muted-foreground py-12 whitespace-nowrap">
+                      —
+                    </TableCell>
+                  </TableRow>
+                )}
+                {currentMonthInvoices.map((inv, idx) => {
+                  const used = usedInvoiceIds.has(inv.id);
+                  const checked = selectedIds.has(inv.id);
+                  const isDup = duplicateIds.has(inv.id);
+                  const groupStart = idx > 0 && supplierGroupKey(inv) !== supplierGroupKey(currentMonthInvoices[idx - 1]);
+                  const wfAmount = Number(invoiceWfAmounts[inv.id] || 0);
+                  const grandTotal = inv.total_amount + wfAmount;
+                  return (
+                    <TableRow
+                      key={inv.id}
+                      className={
+                        [
+                          "h-[60px]",
+                          used && "opacity-50",
+                          groupStart && "border-t-2 border-muted",
+                          !used && isDup && "bg-amber-50/60 dark:bg-amber-950/20",
+                        ]
+                          .filter(Boolean)
+                          .join(" ") || undefined
+                      }
+                    >
+                      <TableCell className="text-center whitespace-nowrap">
+                        <Checkbox
+                          checked={checked}
+                          disabled={used}
+                          onCheckedChange={(v) => toggleInvoice(inv.id, v === true)}
+                        />
+                      </TableCell>
+                      <TableCell className="text-center text-muted-foreground tabular-nums whitespace-nowrap">{idx + 1}</TableCell>
+                      <TableCell className="text-center tabular-nums whitespace-nowrap">{formatIssueDate(inv.issue_date)}</TableCell>
+                      <TableCell className="max-w-[220px] font-medium text-center whitespace-nowrap">
+                        <div className="truncate" title={inv.supplier_name}>
+                          {inv.supplier_name}
+                        </div>
+                        <div className="truncate text-xs text-muted-foreground tabular-nums">
+                          {formatBusinessNo(inv.supplier_business_no) || "-"}
+                        </div>
+                      </TableCell>
+                      <TableCell className="max-w-[260px] text-muted-foreground text-center">
+                        <div className="line-clamp-2 break-words" title={inv.item_name ?? undefined}>
+                          {inv.item_name}
+                        </div>
+                      </TableCell>
+                      <TableCell className="text-right tabular-nums whitespace-nowrap">{formatKRW(inv.supply_amount)}</TableCell>
+                      <TableCell className={vatMismatchClass(inv.supply_amount, inv.vat_amount, { base: "text-right tabular-nums" })}>
+                        {formatKRW(inv.vat_amount)}
+                      </TableCell>
+                      <TableCell className="text-right tabular-nums font-semibold whitespace-nowrap">{formatKRW(inv.total_amount)}</TableCell>
+                      <TableCell className="text-right whitespace-nowrap">
+                        <Input
+                          inputMode="numeric"
+                          className="h-9 w-[108px] ml-auto text-right tabular-nums"
+                          placeholder="0"
+                          disabled={used}
+                          value={formatAmountInput(invoiceWfAmounts[inv.id] ?? "")}
+                          onChange={(e) => setInvoiceWfAmount(inv.id, e.target.value)}
+                        />
+                      </TableCell>
+                      <TableCell className="text-right tabular-nums font-semibold whitespace-nowrap">{formatKRW(grandTotal)}</TableCell>
+                      <TableCell className="text-center whitespace-nowrap">
+                        <InvoiceFileNamePopover path={inv.source_file_url} pendingName={stashedFileNames[inv.id]} />
+                      </TableCell>
+                      <TableCell className="text-center whitespace-nowrap">
+                        {!used && (
+                          <div className="flex justify-end gap-1">
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              title="삭제"
+                              disabled={deleteInvoices.isPending}
+                              onClick={() => requestDelete([inv.id])}
+                            >
+                              <Trash2 className="size-4 text-muted-foreground" />
+                            </Button>
+                          </div>
+                        )}
+                      </TableCell>
+                    </TableRow>
+                  );
+                })}
+                {sortedFireInsuranceItems.map((item, idx) => {
+                  const checked = selectedIds.has(item.id);
+                  const total = item.supply_amount + item.vat_amount;
+                  const rowNum = currentMonthInvoices.length + idx + 1;
+                  return (
+                    <TableRow key={item.id} className="h-[60px]">
+                      <TableCell className="text-center whitespace-nowrap">
+                        <Checkbox
+                          checked={checked}
+                          onCheckedChange={(v) => toggleFireInsurance(item.id, v === true)}
+                        />
+                      </TableCell>
+                      <TableCell className="text-center text-muted-foreground tabular-nums whitespace-nowrap">{rowNum}</TableCell>
+                      <TableCell className="text-center tabular-nums whitespace-nowrap">{formatIssueDate(item.issue_date)}</TableCell>
+                      <TableCell className="max-w-[220px] font-medium text-center whitespace-nowrap">
+                        <div className="truncate" title={item.insurer_name}>
+                          {item.insurer_name}
+                        </div>
+                        <div className="truncate text-xs text-muted-foreground">화재보험료</div>
+                      </TableCell>
+                      <TableCell className="max-w-[260px] text-muted-foreground text-center">
+                        <div className="line-clamp-2 break-words" title={item.memo || undefined}>
+                          {item.memo || "-"}
+                        </div>
+                      </TableCell>
+                      <TableCell className="text-right tabular-nums whitespace-nowrap">{formatKRW(item.supply_amount)}</TableCell>
+                      <TableCell className={vatMismatchClass(item.supply_amount, item.vat_amount, { base: "text-right tabular-nums" })}>
+                        {formatKRW(item.vat_amount)}
+                      </TableCell>
+                      <TableCell className="text-right tabular-nums font-semibold whitespace-nowrap">{formatKRW(total)}</TableCell>
+                      <TableCell className="text-center text-muted-foreground whitespace-nowrap">—</TableCell>
+                      <TableCell className="text-right tabular-nums font-semibold whitespace-nowrap">{formatKRW(total)}</TableCell>
+                      <TableCell className="text-center whitespace-nowrap text-muted-foreground">-</TableCell>
+                      <TableCell className="text-center whitespace-nowrap">
+                        <div className="flex justify-end">
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            title="삭제"
+                            onClick={() => deleteFireInsuranceItem(item.id)}
+                          >
+                            <Trash2 className="size-4 text-muted-foreground" />
+                          </Button>
+                        </div>
+                      </TableCell>
+                    </TableRow>
+                  );
+                })}
+              </TableBody>
+              {monthCostCount > 0 && (
+                <TableFooter className="sticky bottom-0 z-20 bg-muted">
+                  <TableRow className="h-11 bg-muted hover:bg-muted border-t-2">
+                    <TableCell colSpan={5} className="text-center whitespace-nowrap">
+                      합계 · {monthCostCount}건
+                    </TableCell>
+                    <TableCell className="text-right tabular-nums whitespace-nowrap">
+                      {formatKRW(combinedMonthStats.supply)}
+                    </TableCell>
+                    <TableCell className="text-right tabular-nums whitespace-nowrap">
+                      {formatKRW(combinedMonthStats.vat)}
+                    </TableCell>
+                    <TableCell className="text-right tabular-nums whitespace-nowrap">
+                      {formatKRW(combinedMonthStats.invoiceTotal)}
+                    </TableCell>
+                    <TableCell className="text-right tabular-nums whitespace-nowrap">
+                      {formatKRW(combinedMonthStats.wfTotal)}
+                    </TableCell>
+                    <TableCell className="text-right tabular-nums whitespace-nowrap">
+                      {formatKRW(combinedMonthStats.total)}
+                    </TableCell>
+                    <TableCell colSpan={2} />
+                  </TableRow>
+                </TableFooter>
+              )}
+            </Table>
+          </div>
+          {shipperId && unbilledSection}
+          <StepMoveBar
+            next={
+              <Button onClick={goNext} disabled={!canGoToPayeeStep}>
+                Step 2. 지급처 선택 <ChevronRight className="size-4" />
+              </Button>
+            }
+          />
+        </TabsContent>
+
+        <TabsContent value="2" className="space-y-4 mt-0">
+          {accountsLoadError && (
+            <p className="rounded-lg border border-destructive/40 bg-destructive/5 px-4 py-3 text-sm text-destructive">
+              가상계좌 목록을 불러오지 못했습니다. {errorToMessage(accountsError)} 페이지를 새로고침하거나 계좌 관리에서
+              목록이 보이는지 확인해 주세요.
+            </p>
+          )}
+          {!canGoToPayeeStep ? (
+            <div className="rounded-2xl border border-dashed bg-muted/30 p-12 text-center">
+              <p className="text-muted-foreground">—</p>
+            </div>
+          ) : (
+            <>
+              <div className="flex flex-wrap items-center gap-2">
+                <Input
+                  className="h-9 w-64"
+                  placeholder="공급자 상호·사업자번호 검색"
+                  value={payeeSearch}
+                  onChange={(e) => setPayeeSearch(e.target.value)}
+                />
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={payeeFilteredEntries.length === 0}
+                  onClick={() => togglePayeeBulkAll(true)}
+                >
+                  {payeeSearch.trim() ? `검색 결과 ${payeeFilteredEntries.length}건 선택` : "전체 선택"}
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={payeeBulkIds.size === 0}
+                  onClick={() => setPayeeBulkIds(new Set())}
+                >
+                  선택 해제
+                </Button>
+                <span className="ml-auto text-sm text-muted-foreground">
+                  {payeeStepEntries.length}건 · 미입력 {payeeStepEntries.length - payeeSelectedCount} · 선택{" "}
+                  {payeeBulkIds.size}건
+                </span>
+                <Button
+                  type="button"
+                  disabled={payeeBulkIds.size === 0}
+                  onClick={() => setPayeeBulkOpen(true)}
+                >
+                  <Copy className="size-4" />
+                  선택 항목에 지급처 입력{payeeBulkIds.size > 0 ? ` (${payeeBulkIds.size})` : ""}
+                </Button>
+              </div>
+              <p className="text-xs text-muted-foreground">
+                공급자를 검색하거나 체크박스로 항목을 고른 뒤, 지급처를 한 번에 입력합니다. 공급자 이름 줄의 체크박스를
+                누르면 그 공급자의 모든 건이 선택됩니다.
+              </p>
+              <Dialog open={payeeBulkOpen} onOpenChange={setPayeeBulkOpen}>
+                <DialogContent>
+                  <DialogHeader>
+                    <DialogTitle>선택 {payeeBulkIds.size}건 지급처 입력</DialogTitle>
+                    <p className="text-xs text-muted-foreground">
+                      대상 공급자:{" "}
+                      {payeeBulkSupplierNames.length <= 3
+                        ? payeeBulkSupplierNames.join(", ")
+                        : `${payeeBulkSupplierNames.slice(0, 3).join(", ")} 외 ${payeeBulkSupplierNames.length - 3}곳`}
+                    </p>
+                  </DialogHeader>
+                  <div className="grid grid-cols-1 gap-3">
+                  <div className="space-y-1">
+                    <Label className="text-xs text-muted-foreground">구분</Label>
+                    <Select
+                      value={bulkPayeeKind}
+                      onValueChange={(v) => {
+                        const kind = v as "supplier" | "ops";
+                        setBulkPayeeKind(kind);
+                        setBulkPayeeBank("");
+                        setBulkPayeeAccount("");
+                        setBulkPayeeHolder("");
+                        setBulkOpsAccountId(null);
+                      }}
+                    >
+                      <SelectTrigger className="h-10">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="supplier">매입처</SelectItem>
+                        <SelectItem value="ops">옵스</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div className="space-y-1">
+                    <Label className="text-xs text-muted-foreground">은행</Label>
+                    {bulkPayeeKind === "ops" ? (
+                      <div className="flex h-10 items-center rounded-md border bg-muted/40 px-3 text-sm font-medium">
+                        {VIRTUAL_ACCOUNT_BANK}
+                      </div>
+                    ) : (
+                      <div className="space-y-2">
+                        <RecentSupplierPayeePicker
+                          items={recentPayees}
+                          preferredName={payeeBulkSupplierNames.length === 1 ? payeeBulkSupplierNames[0] : ""}
+                          onPick={(payee) => {
+                            setBulkPayeeBank(payee.bank_name);
+                            setBulkPayeeAccount(payee.account_number);
+                            setBulkPayeeHolder(payee.account_holder);
+                          }}
+                        />
+                        <BankSelect
+                          banks={banks}
+                          showAdd={false}
+                          className="h-10 w-full"
+                          value={bulkPayeeBank}
+                          onChange={(bankName) => {
+                            setBulkPayeeBank(bankName);
+                            setBulkPayeeAccount("");
+                            setBulkPayeeHolder("");
+                          }}
+                        />
+                      </div>
+                    )}
+                  </div>
+                  <div className="space-y-1">
+                    <Label className="text-xs text-muted-foreground">계좌번호</Label>
+                    {bulkPayeeKind === "ops" ? (
+                      <VirtualAccountPicker
+                        value={bulkOpsAccountId}
+                        accounts={virtualAccounts}
+                        onPick={setBulkOpsAccountId}
+                      />
+                    ) : (
+                      <Input
+                        className="h-10 font-mono text-sm"
+                        placeholder="계좌번호 입력"
+                        value={formatAccountNumber(bulkPayeeBank, bulkPayeeAccount)}
+                        disabled={!bulkPayeeBank}
+                        onChange={(e) => setBulkPayeeAccount(e.target.value.replace(/\D/g, ""))}
+                      />
+                    )}
+                  </div>
+                  <div className="space-y-1">
+                    <Label className="text-xs text-muted-foreground">예금주명</Label>
+                    {bulkPayeeKind === "ops" ? (
+                      <div className="flex h-10 items-center rounded-md border bg-muted/40 px-3 text-sm font-medium">
+                        관세법인한주
+                      </div>
+                    ) : (
+                      <Input
+                        className="h-10 text-sm"
+                        placeholder="예금주명 입력"
+                        value={bulkPayeeHolder}
+                        disabled={!bulkPayeeBank}
+                        onChange={(e) => setBulkPayeeHolder(e.target.value)}
+                      />
+                    )}
+                  </div>
+                </div>
+                  <DialogFooter>
+                    <Button type="button" variant="outline" onClick={() => setPayeeBulkOpen(false)}>
+                      취소
+                    </Button>
+                    <Button type="button" onClick={applyPayeeBulk}>
+                      선택 {payeeBulkIds.size}건에 적용
+                    </Button>
+                  </DialogFooter>
+                </DialogContent>
+              </Dialog>
+              <div className="rounded-2xl border bg-card overflow-hidden">
+                <div className="max-h-[calc(100vh-16rem)] overflow-auto">
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead rowSpan={2} className="sticky top-0 z-20 w-10 align-middle bg-card text-center whitespace-nowrap">
+                        <Checkbox
+                          checked={allPayeeBulkSelected}
+                          onCheckedChange={(v) => togglePayeeBulkAll(v === true)}
+                          aria-label="전체 선택"
+                        />
+                      </TableHead>
+                      <TableHead rowSpan={2} className="sticky top-0 z-20 w-10 text-center align-middle bg-card whitespace-nowrap">연번</TableHead>
+                      <TableHead rowSpan={2} className="sticky top-0 z-20 text-center align-middle bg-card whitespace-nowrap">작성일</TableHead>
+                      <TableHead rowSpan={2} className="sticky top-0 z-20 align-middle bg-card text-center whitespace-nowrap">공급자</TableHead>
+                      <TableHead rowSpan={2} className="sticky top-0 z-20 align-middle text-right bg-card min-w-[110px] whitespace-nowrap">
+                        공급가액
+                      </TableHead>
+                      <TableHead rowSpan={2} className="sticky top-0 z-20 align-middle text-right bg-card min-w-[100px] whitespace-nowrap">
+                        세액
+                      </TableHead>
+                      <TableHead rowSpan={2} className="sticky top-0 z-20 align-middle text-right bg-card min-w-[120px] whitespace-nowrap">
+                        총합계(W/F 포함)
+                      </TableHead>
+                      <TableHead colSpan={4} className="sticky top-0 z-20 bg-card text-center font-semibold text-foreground shadow-[inset_0_-1px_0_0_hsl(var(--border))] whitespace-nowrap">
+                        지급처
+                      </TableHead>
+                    </TableRow>
+                    <TableRow>
+                      <TableHead className="sticky top-10 z-20 min-w-[120px] bg-card text-center font-semibold whitespace-nowrap">구분</TableHead>
+                      <TableHead className="sticky top-10 z-20 min-w-[150px] bg-card font-semibold text-center whitespace-nowrap">은행</TableHead>
+                      <TableHead className="sticky top-10 z-20 min-w-[200px] bg-card font-semibold text-center whitespace-nowrap">계좌번호</TableHead>
+                      <TableHead className="sticky top-10 z-20 min-w-[180px] bg-card font-semibold text-center whitespace-nowrap">예금주명</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {payeeFilteredEntries.length === 0 && (
+                      <TableRow>
+                        <TableCell colSpan={11} className="py-10 text-center text-sm text-muted-foreground whitespace-nowrap">
+                          검색 결과가 없습니다
+                        </TableCell>
+                      </TableRow>
+                    )}
+                    {payeeFilteredEntries.map((entry, idx) => {
+                      const line = lineForEntry(entry);
+                      const payeeKind = line.payee_kind ?? "supplier";
+                      const payeeDone = isPayeeLineComplete(line);
+                      const selectedAccount = line.payee_kind === "ops" ? accounts.find((a) => a.id === line.payee_account_id) : undefined;
+                      const payeeBankName = resolvePayeeBankName(line, selectedAccount, banks);
+                      const payeeCellClass = payeeDone ? "align-middle text-center" : "align-middle text-center bg-muted/30";
+                      const kindBadge = entry.kind === "fire_insurance" ? entryKindBadge(entry) : null;
+                      const grandTotal = entryPayeeGrandTotal(entry, invoiceWfAmounts);
+                      return (
+                        <TableRow key={entry.id} className="h-[60px]">
+                          <TableCell className="align-middle text-center whitespace-nowrap">
+                            <Checkbox
+                              checked={payeeBulkIds.has(entry.id)}
+                              onCheckedChange={(v) => togglePayeeBulk(entry.id, v === true)}
+                              aria-label={`${entrySupplierName(entry)} 일괄 적용 선택`}
+                            />
+                          </TableCell>
+                          <TableCell className="text-center text-muted-foreground align-middle whitespace-nowrap">{idx + 1}</TableCell>
+                          <TableCell className="text-center text-sm text-muted-foreground align-middle tabular-nums whitespace-nowrap">{formatIssueDate(entryIssueDate(entry))}</TableCell>
+                          <TableCell className="align-middle text-center whitespace-nowrap">
+                            <div className="flex items-center justify-center gap-1 font-medium">
+                              {entrySupplierName(entry)}
+                              {kindBadge && <Badge variant="outline">{kindBadge}</Badge>}
+                            </div>
+                            <div className="text-xs text-muted-foreground">{entrySubLabel(entry, invoices)}</div>
+                          </TableCell>
+                          <TableCell className="text-right tabular-nums text-sm align-middle whitespace-nowrap">
+                            {formatKRW(entryBillingSupplyAmount(entry, invoiceWfAmounts))}
+                          </TableCell>
+                          <TableCell className="text-right tabular-nums text-sm align-middle whitespace-nowrap">
+                            {formatKRW(entryVatAmount(entry))}
+                          </TableCell>
+                          <TableCell className="text-right tabular-nums text-sm font-semibold align-middle whitespace-nowrap">
+                            {formatKRW(grandTotal)}
+                          </TableCell>
+
+                          <TableCell className={`${payeeCellClass} text-center`}>
+                            {payeeDone ? (
+                              <span className="text-sm">{payeeKind === "ops" ? "옵스" : "매입처"}</span>
+                            ) : (
+                              <Badge variant="outline" className="border-amber-500 text-amber-700 dark:text-amber-400">
+                                미지정
+                              </Badge>
+                            )}
+                          </TableCell>
+                          <TableCell className={payeeCellClass}>
+                            <span className="text-sm">
+                              {payeeKind === "ops" ? VIRTUAL_ACCOUNT_BANK : payeeBankName || "-"}
+                            </span>
+                          </TableCell>
+                          <TableCell className={payeeCellClass}>
+                            <span className="text-sm tabular-nums">
+                              {payeeKind === "ops"
+                                ? selectedAccount
+                                  ? formatAccountNumber(VIRTUAL_ACCOUNT_BANK, selectedAccount.account_number)
+                                  : "-"
+                                : line.payee_account_number
+                                  ? formatAccountNumber(payeeBankName, line.payee_account_number)
+                                  : "-"}
+                            </span>
+                          </TableCell>
+                          <TableCell className={payeeCellClass}>
+                            <span className="break-all text-sm">
+                              {payeeKind === "ops" ? "관세법인한주" : line.payee_account_holder?.trim() || "-"}
+                            </span>
+                          </TableCell>
+                        </TableRow>
+                      );
+                    })}
+                  </TableBody>
+                  {payeeFilteredEntries.length > 0 && (
+                    <TableFooter className="sticky bottom-0 z-20 bg-muted">
+                      <TableRow className="h-11 bg-muted hover:bg-muted border-t-2">
+                        <TableCell colSpan={4} className="text-center whitespace-nowrap">
+                          합계{payeeSearch.trim() ? " (검색 결과)" : ""} · {payeeFilteredEntries.length}건
+                        </TableCell>
+                        <TableCell className="text-right tabular-nums whitespace-nowrap">{formatKRW(payeeListTotals.supply)}</TableCell>
+                        <TableCell className="text-right tabular-nums whitespace-nowrap">{formatKRW(payeeListTotals.vat)}</TableCell>
+                        <TableCell className="text-right tabular-nums whitespace-nowrap">{formatKRW(payeeListTotals.total)}</TableCell>
+                        <TableCell colSpan={4} />
+                      </TableRow>
+                    </TableFooter>
+                  )}
+                </Table>
+                </div>
+              </div>
+            </>
+          )}
+          {shipperId && unbilledSection}
+          <StepMoveBar
+            prev={<Button variant="outline" onClick={goPrev}><ChevronLeft className="size-4" />Step 1. 비용 항목</Button>}
+            next={
+              <Button onClick={goNext} disabled={!canGoToConfirmStep}>
+                Step 3. 청구 확인 <ChevronRight className="size-4" />
+              </Button>
+            }
+          />
+        </TabsContent>
+
+        <TabsContent value="3" className="space-y-4 mt-0">
+          {confirmNeedsCostStep || confirmNeedsPayeeStep ? (
+            <div className="rounded-2xl border border-dashed bg-muted/30 p-12 text-center">
+              <p className="text-muted-foreground">—</p>
+            </div>
+          ) : (
+            <>
+              <div className="rounded-2xl border bg-card overflow-hidden">
+                <div className="max-h-[calc(100vh-20rem)] overflow-auto">
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead className="sticky top-0 z-20 w-10 bg-card text-center align-middle whitespace-nowrap">
+                        <Checkbox
+                          checked={allSalesBillingSelected}
+                          onCheckedChange={(v) => toggleSalesBillingAll(v === true)}
+                          aria-label="전체 선택"
+                        />
+                      </TableHead>
+                      <TableHead className="sticky top-0 z-20 w-14 bg-card text-center align-middle whitespace-nowrap border-b border-border">
+                        연번
+                      </TableHead>
+                      <TableHead className="sticky top-0 z-20 bg-card text-center align-middle whitespace-nowrap border-b border-border">
+                        작성일자
+                      </TableHead>
+                      <TableHead className="sticky top-0 z-20 bg-card text-center align-middle whitespace-nowrap border-b border-border">
+                        공급자
+                      </TableHead>
+                      <TableHead className="sticky top-0 z-20 bg-card text-right align-middle whitespace-nowrap border-b border-border">
+                        공급가액
+                      </TableHead>
+                      <TableHead className="sticky top-0 z-20 bg-card text-right align-middle whitespace-nowrap border-b border-border">
+                        세액
+                      </TableHead>
+                      <TableHead className="sticky top-0 z-20 bg-card text-right align-middle whitespace-nowrap border-b border-border">
+                        매입 총합계
+                      </TableHead>
+                      <TableHead className="sticky top-0 z-20 bg-card text-center align-middle whitespace-nowrap border-l border-muted border-b border-border">
+                        입금처
+                      </TableHead>
+                      <TableHead className="sticky top-0 z-20 bg-card text-center align-middle whitespace-nowrap border-b border-border">
+                        청구일자
+                      </TableHead>
+                      <TableHead className="sticky top-0 z-20 bg-card text-right align-middle whitespace-nowrap border-b border-border">
+                        청구금액
+                      </TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {billingTableRows.map((tableRow, idx) => {
+                      const { entry, rowNum } = tableRow;
+                      const line = lineForEntry(entry);
+                      const account = accounts.find((a) => a.id === line?.payee_account_id);
+                      const kindBadge = entry.kind === "fire_insurance" ? entryKindBadge(entry) : null;
+                      const grandTotal = entryPayeeGrandTotal(entry, invoiceWfAmounts);
+                      const supplyAmount = entryBillingSupplyAmount(entry, invoiceWfAmounts);
+                      const groupStart =
+                        idx > 0 &&
+                        entryGroupKey(entry, invoices) !==
+                          entryGroupKey(billingTableRows[idx - 1].entry, invoices);
+
+                      return (
+                        <TableRow
+                          key={entry.id}
+                          className={groupStart ? "h-[60px] border-t-2 border-muted" : "h-[60px]"}
+                        >
+                          <TableCell className="align-middle text-center whitespace-nowrap">
+                            <Checkbox
+                              checked={salesBillingIds.has(entry.id)}
+                              onCheckedChange={(v) => toggleSalesBilling(entry.id, v === true)}
+                              aria-label={`${entrySupplierName(entry)} 청구 선택`}
+                            />
+                          </TableCell>
+                          <TableCell className="align-middle text-center tabular-nums whitespace-nowrap">{rowNum}</TableCell>
+                          <TableCell className="align-middle text-center tabular-nums whitespace-nowrap">{formatIssueDate(entryIssueDate(entry))}</TableCell>
+                          <TableCell className="align-middle font-medium text-center whitespace-nowrap">
+                            <div className="flex items-center justify-center gap-1">
+                              {entrySupplierName(entry)}
+                              {kindBadge && <Badge variant="outline">{kindBadge}</Badge>}
+                            </div>
+                            <div className="text-xs font-normal text-muted-foreground">{entrySubLabel(entry, invoices)}</div>
+                          </TableCell>
+                          <TableCell className="align-middle text-right tabular-nums whitespace-nowrap">{formatKRW(supplyAmount)}</TableCell>
+                          <TableCell
+                            className={vatMismatchClass(entrySupplyAmount(entry), entryVatAmount(entry), {
+                              base: "align-middle text-right tabular-nums whitespace-nowrap",
+                            })}
+                          >
+                            {formatKRW(entryVatAmount(entry))}
+                          </TableCell>
+                          <TableCell className="align-middle text-right tabular-nums font-semibold whitespace-nowrap">
+                            {formatKRW(grandTotal)}
+                          </TableCell>
+                          <TableCell className="align-middle text-center text-sm break-all border-l border-muted">
+                            {line ? formatPayeeLineForDisplay(line, account) : "-"}
+                          </TableCell>
+                          {(() => {
+                            const group = tableRow.billingGroup;
+                            if (group && !group.isFirst) return null;
+                            const targets = group ? group.entries : [entry];
+                            const done = targets.every((e) => isMergedSalesLineComplete(e, lines, invoiceWfAmounts));
+                            const amount = targets.reduce(
+                              (sum, e) => sum + Number(mergedSalesAmount(e, lines, invoiceWfAmounts) || 0),
+                              0,
+                            );
+                            const date = lines[entry.id]?.sales_issue_date ?? "";
+                            return (
+                              <>
+                                <TableCell
+                                  rowSpan={group?.rowSpan}
+                                  className="align-middle text-center tabular-nums whitespace-nowrap"
+                                >
+                                  {done ? (
+                                    date
+                                  ) : (
+                                    <Badge variant="outline" className="border-amber-500 text-amber-700 dark:text-amber-400">
+                                      미지정
+                                    </Badge>
+                                  )}
+                                </TableCell>
+                                <TableCell
+                                  rowSpan={group?.rowSpan}
+                                  className="align-middle text-right tabular-nums whitespace-nowrap"
+                                >
+                                  {done ? formatKRW(amount) : "-"}
+                                </TableCell>
+                              </>
+                            );
+                          })()}
+                        </TableRow>
+                      );
+                    })}
+                  </TableBody>
+                  {billingTableRows.length > 0 && (
+                    <TableFooter className="sticky bottom-0 z-20 bg-muted">
+                      <TableRow className="h-11 bg-muted hover:bg-muted border-t-2">
+                        <TableCell colSpan={4} className="text-center whitespace-nowrap">
+                          합계 · {billingTableRows.length}건
+                        </TableCell>
+                        <TableCell className="text-right tabular-nums whitespace-nowrap">{formatKRW(billingListTotals.supply)}</TableCell>
+                        <TableCell className="text-right tabular-nums whitespace-nowrap">{formatKRW(billingListTotals.vat)}</TableCell>
+                        <TableCell className="text-right tabular-nums whitespace-nowrap">{formatKRW(billingListTotals.total)}</TableCell>
+                        <TableCell />
+                        <TableCell />
+                        <TableCell className="text-right tabular-nums whitespace-nowrap">{formatKRW(composedSalesBillingTotal)}</TableCell>
+                      </TableRow>
+                    </TableFooter>
+                  )}
+                </Table>
+                </div>
+              </div>
+
+              <div className="rounded-2xl border bg-card p-5">
+              <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
+                <div className="text-sm font-semibold whitespace-nowrap">매출 청구</div>
+                <div className="flex items-center gap-2">
+                  <Label className="text-sm font-medium whitespace-nowrap">청구일자</Label>
+                  <Input
+                    inputMode="numeric"
+                    autoComplete="off"
+                    enterKeyHint="next"
+                    className="h-10 w-[160px] bg-background tabular-nums"
+                    placeholder={salesBillingScheduled ? "발행예정" : "yyyy-mm-dd"}
+                    value={salesBillingScheduled ? "" : salesBillingDateText}
+                    disabled={salesBillingScheduled}
+                    onChange={(e) => setSalesBillingDateText(fullDateFromTyping(e.target.value))}
+                    onBlur={() => setSalesBillingDateText((prev) => fullDateFinal(prev))}
+                    onKeyDown={(e) => {
+                      if (e.key !== "Enter") return;
+                      const text = fullDateFinal(salesBillingDateText);
+                      setSalesBillingDateText(text);
+                      focusNextOnEnter(e, salesBillingAmountRef);
+                    }}
+                  />
+                  <Button
+                    type="button"
+                    variant={salesBillingScheduled ? "default" : "outline"}
+                    className="h-10"
+                    aria-pressed={salesBillingScheduled}
+                    onClick={() => {
+                      const next = !salesBillingScheduled;
+                      setSalesBillingScheduled(next);
+                      if (!next) return;
+                      const amount = String(Math.max(0, Math.round(scheduledSuggestedTotal)));
+                      setSalesBillingDate("");
+                      setSalesBillingDateText("");
+                      setSalesBillingAmount(amount);
+                    }}
+                  >
+                    발행예정
+                  </Button>
+                </div>
+                <div className="flex items-center gap-2">
+                  <Label className="text-sm font-medium whitespace-nowrap">청구금액</Label>
+                  <Input
+                    ref={salesBillingAmountRef}
+                    inputMode="numeric"
+                    className="h-10 w-[170px] bg-background text-right font-semibold tabular-nums"
+                    placeholder="금액"
+                    value={formatAmountInput(salesBillingAmount)}
+                    onChange={(e) => setSalesBillingAmount(e.target.value.replace(/[^\d.]/g, ""))}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        e.preventDefault();
+                        void handleApplySalesBilling();
+                      }
+                    }}
+                  />
+                </div>
+                <Button
+                  type="button"
+                  className="h-10"
+                  disabled={salesBillingIds.size === 0 && selectedUnbilledIds.size === 0}
+                  onClick={() => void handleApplySalesBilling()}
+                >
+                  <Check className="size-4" />
+                  반영
+                  {salesBillingIds.size + selectedUnbilledIds.size > 0 &&
+                    ` (${salesBillingIds.size + selectedUnbilledIds.size}건)`}
+                </Button>
+              </div>
+              </div>
+
+              <div className="rounded-2xl border bg-card p-5">
+                <div className="mb-3 flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                  <div className="text-sm font-semibold">마진 (전체 합산)</div>
+                  {!marginReady && (
+                    <p className="text-xs text-muted-foreground">
+                      청구일자가 지정되지 않은 건이 {salesPendingCount}건 있습니다. 모든 건의 청구일자를 지정하면 마진이 표시됩니다.
+                    </p>
+                  )}
+                </div>
+                <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+                  <MarginStat
+                    label="청구금액 합계"
+                    value={marginReady ? `${formatKRW(salesBillingTotal)}원` : "-"}
+                  />
+                  <MarginStat
+                    label="매입 합계"
+                    value={`${formatKRW(totals.total + selectedUnbilledPurchaseTotal)}원`}
+                  />
+                  <MarginStat
+                    label="마진 합계"
+                    value={marginReady ? `${formatKRW(billingMarginTotal)}원` : "-"}
+                    strong
+                    tone={marginReady ? (billingMarginTotal < 0 ? "negative" : "positive") : undefined}
+                  />
+                  <MarginStat
+                    label="마진율"
+                    value={
+                      marginReady && salesBillingTotal > 0
+                        ? `${((billingMarginTotal / salesBillingTotal) * 100).toFixed(1)}%`
+                        : "-"
+                    }
+                    tone={marginReady && billingMarginTotal < 0 ? "negative" : undefined}
+                  />
+                </div>
+              </div>
+
+              <div className="rounded-2xl border bg-card p-5">
+                <div className="flex flex-wrap items-center gap-3">
+                  <Label className="text-sm font-medium whitespace-nowrap">특이사항</Label>
+                  <Input
+                    className="h-11 min-w-[240px] flex-1 bg-background"
+                    value={memo}
+                    onChange={(e) => setMemo(e.target.value)}
+                    placeholder="특이사항"
+                  />
+                </div>
+              </div>
+            </>
+          )}
+          <StepMoveBar
+            prev={<Button variant="outline" onClick={goPrev}><ChevronLeft className="size-4" />Step 2. 지급처 선택</Button>}
+            next={
+              <div className="flex flex-col items-end gap-1">
+                <Button
+                  onClick={() => {
+                    if (remainingUnbilledInvoices.length > 0) setUnbilledSubmitWarningOpen(true);
+                    else saveBilling.mutate();
+                  }}
+                  disabled={saveBilling.isPending || !canSubmit}
+                >
+                  <CheckCircle2 className="size-4" />
+                  {saveBilling.isPending ? "제출 중..." : "청구서 제출"}
+                </Button>
+                {!canSubmit && canGoToConfirmStep && (
+                  <p className="text-xs text-destructive">모든 항목에 청구일·청구금액을 지정하세요</p>
+                )}
+              </div>
+            }
+          />
+        </TabsContent>
+      </Tabs>
+
+      <AlertDialog open={!!noticeMessage} onOpenChange={(open) => !open && setNoticeMessage(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>알림</AlertDialogTitle>
+            <AlertDialogDescription>{noticeMessage}</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogAction onClick={() => setNoticeMessage(null)}>확인</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      <AlertDialog open={unbilledSubmitWarningOpen} onOpenChange={setUnbilledSubmitWarningOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>미청구 매입이 아직 {remainingUnbilledInvoices.length}건 남아 있습니다</AlertDialogTitle>
+            <AlertDialogDescription asChild>
+              <div className="space-y-3 text-sm text-muted-foreground">
+                <p>
+                  {shipperName || "이 화주"}의 이전 달 매입계산서 중 이번 청구에 포함하지 않은 건입니다. 그래도 제출할까요?
+                </p>
+                <ul className="max-h-48 overflow-auto rounded-md border bg-muted/30 divide-y">
+                  {remainingUnbilledInvoices.map((inv) => (
+                    <li key={inv.id} className="flex items-center justify-between gap-3 px-3 py-2 text-foreground">
+                      <span className="truncate">
+                        <span className="tabular-nums text-muted-foreground">{formatIssueDate(inv.issue_date)}</span> {inv.supplier_name}
+                      </span>
+                      <span className="tabular-nums font-medium shrink-0">
+                        {formatKRW(invoicePurchaseGrandTotal(inv, invoiceWfAmounts))}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>돌아가서 확인</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => {
+                setUnbilledSubmitWarningOpen(false);
+                saveBilling.mutate();
+              }}
+            >
+              그대로 제출
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      <AlertDialog
+        open={!!ocrRequiredFieldErrors}
+        onOpenChange={(open) => {
+          if (!open) setOcrRequiredFieldErrors(null);
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>필요적 기재사항 인식 오류</AlertDialogTitle>
+            <AlertDialogDescription asChild>
+              <div className="space-y-3 text-sm text-muted-foreground">
+                <p>
+                  계산서는 공급자·공급받는자 사업자등록번호/상호, 공급가액, 작성연월일이 필요합니다.
+                  세액(부가세)이 0원이거나 없어도 영세율 계산서로 보아 등록합니다.
+                  화재보험료는 보험사명·납부일·보험료가 필요하며, 보험료가 0원이면 추가하지 않고 건너뜁니다.
+                  합계금액만 잘린 계산서는 등록 가능합니다.
+                </p>
+                {ocrRequiredFieldErrors && (
+                  <div className="max-h-72 space-y-3 overflow-y-auto">
+                    {ocrRequiredFieldErrors.map((entry, i) => (
+                      <div key={`${entry.fileLabel}-${i}`}>
+                        <p className="break-all font-medium text-foreground">{entry.fileLabel}</p>
+                        <ul className="list-disc space-y-1 pl-5 text-foreground">
+                          {entry.issues.map((issue) => (
+                            <li key={issue.index}>
+                              {describeOcrRequiredFieldIssue(issue)}
+                              <span className="block text-xs text-muted-foreground">
+                                {issue.recognized.length > 0
+                                  ? `읽힌 값: ${issue.recognized.join(" · ")}`
+                                  : "읽힌 값 없음"}
+                              </span>
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    ))}
+                  </div>
+                )}
+                {ocrRequiredFieldErrors && ocrRequiredFieldErrors.length > 1 && (
+                  <p>위 파일들은 등록하지 않았습니다. 나머지 파일은 정상 처리되었습니다.</p>
+                )}
+              </div>
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogAction onClick={() => setOcrRequiredFieldErrors(null)}>확인</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      <AlertDialog
+        open={!!ocrSupplierWarning && !ocrRequiredFieldErrors}
+        onOpenChange={(open) => {
+          if (!open) setOcrSupplierWarnings((prev) => prev.slice(1));
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              {ocrSupplierWarning ? ocrSupplierWarningTitle(ocrSupplierWarning.warnings) : "공급받는자 확인"}
+              {ocrSupplierWarnings.length > 1 ? ` (남은 ${ocrSupplierWarnings.length}개 파일)` : ""}
+            </AlertDialogTitle>
+            <AlertDialogDescription asChild>
+              <div className="space-y-3 text-sm text-muted-foreground">
+                {ocrSupplierWarning && (
+                  <p className="break-all font-medium text-foreground">{ocrSupplierWarning.fileLabel}</p>
+                )}
+                <p>
+                  {ocrSupplierWarning
+                    ? ocrSupplierWarningDescription(ocrSupplierWarning.warnings)
+                    : ""}
+                </p>
+                {ocrSupplierWarning && (
+                  <ul className="list-disc space-y-1 pl-5 text-foreground">
+                    {ocrSupplierWarning.warnings.map((w) => (
+                      <li key={w.index}>{describeOcrSupplierWarning(w)}</li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>{ocrSupplierWarnings.length > 1 ? "이 파일 건너뛰기" : "취소"}</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={(e) => {
+                // 기본 닫기 동작이 onOpenChange로 큐를 한 번 더 비우지 않도록 막는다
+                e.preventDefault();
+                void confirmOcrSupplierWarning();
+              }}
+            >
+              계속 등록
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      <AlertDialog
+        open={!!ocrDuplicateWarnings && !ocrRequiredFieldErrors && !ocrSupplierWarning}
+        onOpenChange={(open) => {
+          if (!open) setOcrDuplicateWarnings(null);
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>승인번호가 같은 계산서가 있습니다</AlertDialogTitle>
+            <AlertDialogDescription asChild>
+              <div className="space-y-3 text-sm text-muted-foreground">
+                <p>
+                  OCR로 읽은 계산서 중 승인번호(발급번호)가 이미 목록에 있거나 다른 파일과 같은 건이 있습니다.
+                  같은 계산서를 중복으로 올렸는지 확인해 주세요. 해당 건은 목록에 등록되어 있으니 필요 없으면 삭제하세요.
+                </p>
+                {ocrDuplicateWarnings && (
+                  <ul className="max-h-72 list-disc space-y-2 overflow-y-auto pl-5 text-foreground">
+                    {ocrDuplicateWarnings.map((w, i) => (
+                      <li key={`${w.approvalNo}-${i}`}>
+                        <span className="break-all font-medium">{w.fileLabel}</span>
+                        <span className="block text-xs text-muted-foreground">
+                          {w.supplierName}
+                          {w.issueDate ? ` · ${w.issueDate}` : ""} · 승인번호 {w.approvalNo}
+                        </span>
+                        <span className="block break-all text-xs text-muted-foreground">
+                          같은 번호: {w.firstSeen}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogAction onClick={() => setOcrDuplicateWarnings(null)}>확인</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </div>
+  );
+}
+
+function isPayeeLineComplete(line: ComposeLine): boolean {
+  if (line.payee_kind === "ops") return !!line.payee_account_id;
+  return !!(
+    line.payee_bank_name?.trim() &&
+    line.payee_account_number?.trim() &&
+    line.payee_account_holder?.trim()
+  );
+}
+
+function isSalesLineComplete(line: ComposeLine): boolean {
+  return (
+    isSalesIssueDateComplete(line.sales_issue_date) &&
+    line.sales_amount != null &&
+    Number(line.sales_amount) > 0
+  );
+}
+
+function payeeFieldsFromLine(
+  line: ComposeLine,
+): Pick<
+  ComposeLine,
+  | "payee_kind"
+  | "payee_account_id"
+  | "payee_bank_name"
+  | "payee_account_number"
+  | "payee_account_holder"
+  | "payment_type"
+> {
+  return {
+    payee_kind: line.payee_kind,
+    payee_account_id: line.payee_account_id,
+    payee_bank_name: line.payee_bank_name,
+    payee_account_number: line.payee_account_number,
+    payee_account_holder: line.payee_account_holder,
+    payment_type: line.payment_type,
+  };
+}
+
+function formatPayeeLineForDisplay(line: ComposeLine, account?: Account) {
+  if (line.payee_kind === "ops" && account) {
+    return formatPayeeLine({
+      bank_name: account.bank_name,
+      account_number: account.account_number,
+      account_holder: account.account_holder,
+    });
+  }
+  return formatPayeeLine({
+    bank_name: line.payee_bank_name || account?.bank_name || "",
+    account_number: line.payee_account_number || account?.account_number || "",
+    account_holder: line.payee_account_holder || account?.account_holder || "",
+  });
+}
+
+function resolvePayeeBankName(line: ComposeLine, account: Account | undefined, banks: Bank[]): string {
+  if (line.payee_bank_name) return line.payee_bank_name;
+  if (!account) return "";
+  const match = banks.find((b) => accountMatchesBank(account.bank_name, b.name));
+  return match?.name ?? "";
+}
+
+function matchesInclusiveSearch(value: string, search: string) {
+  const q = search.trim().replace(/[\s-]/g, "").toLowerCase();
+  if (!q) return true;
+  return value.replace(/[\s-]/g, "").toLowerCase().includes(q);
+}
+
+function RecentSupplierPayeePicker({
+  items,
+  preferredName,
+  onPick,
+}: {
+  items: RecentPayee[];
+  preferredName: string;
+  onPick: (payee: RecentPayee) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [search, setSearch] = useState("");
+
+  const ordered = useMemo(() => {
+    const preferred = preferredName.trim().toLowerCase();
+    const matched: RecentPayee[] = [];
+    const others: RecentPayee[] = [];
+    for (const item of items) {
+      if (preferred && item.payee_name.trim().toLowerCase() === preferred) matched.push(item);
+      else others.push(item);
+    }
+    return [...matched, ...others];
+  }, [items, preferredName]);
+
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return ordered;
+    return ordered.filter((item) => {
+      const haystack = [item.payee_name, item.bank_name, item.account_number, item.account_holder]
+        .join(" ")
+        .toLowerCase();
+      return haystack.includes(q);
+    });
+  }, [ordered, search]);
+
+  if (items.length === 0) return null;
+
+  return (
+    <Popover
+      open={open}
+      onOpenChange={(next) => {
+        setOpen(next);
+        if (!next) setSearch("");
+      }}
+    >
+      <PopoverTrigger asChild>
+        <Button type="button" variant="outline" size="sm" className="h-8 w-full justify-start text-xs">
+          최근 매입처 계좌 ({items.length})
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent className="w-[360px] p-0" align="start" side="bottom" avoidCollisions={false}>
+        <Command shouldFilter={false}>
+          <CommandInput
+            placeholder="상호·은행·계좌·예금주 검색"
+            value={search}
+            onValueChange={setSearch}
+          />
+          <CommandList>
+            {filtered.length === 0 ? (
+              <div className="py-6 text-center text-sm text-muted-foreground px-4">
+                최근 계좌가 없거나 검색 결과가 없습니다
+              </div>
+            ) : (
+              <CommandGroup heading="내가 입력한 매입처 계좌">
+                {filtered.map((item) => {
+                  const sameSupplier =
+                    preferredName.trim() &&
+                    item.payee_name.trim().toLowerCase() === preferredName.trim().toLowerCase();
+                  return (
+                    <CommandItem
+                      key={recentPayeeKey(item)}
+                      value={recentPayeeKey(item)}
+                      onSelect={() => {
+                        onPick(item);
+                        setOpen(false);
+                        setSearch("");
+                      }}
+                    >
+                      <div className="flex flex-col gap-0.5">
+                        <span className="font-medium">
+                          {item.payee_name || item.account_holder}
+                          {sameSupplier && (
+                            <span className="ml-2 text-[10px] font-normal text-primary">동일 공급자</span>
+                          )}
+                        </span>
+                        <span className="text-xs text-muted-foreground tabular-nums">
+                          {formatPayeeLine(item)}
+                        </span>
+                      </div>
+                    </CommandItem>
+                  );
+                })}
+              </CommandGroup>
+            )}
+          </CommandList>
+        </Command>
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+function VirtualAccountPicker({
+  value,
+  accounts,
+  onPick,
+}: {
+  value: string | null;
+  accounts: Account[];
+  onPick: (id: string | null) => void;
+}) {
+  const selected = accounts.find((a) => a.id === value);
+  const [open, setOpen] = useState(false);
+  const [search, setSearch] = useState("");
+
+  const filteredAccounts = useMemo(() => {
+    const q = search.trim();
+    if (!q) return accounts;
+    return accounts.filter((a) => matchesInclusiveSearch(virtualAccountSearchHaystack(a), q));
+  }, [accounts, search]);
+
+  return (
+    <Popover
+      open={open}
+      onOpenChange={(next) => {
+        setOpen(next);
+        if (!next) setSearch("");
+      }}
+    >
+      <PopoverTrigger asChild>
+        <Button type="button" variant="outline" className="h-10 w-full justify-start">
+          {selected ? selected.payee_name : "가상계좌 검색/선택"}
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent className="w-[320px] p-0" align="start" side="bottom" avoidCollisions={false}>
+        <Command shouldFilter={false}>
+          <CommandInput
+            placeholder="상호·지점·코드·계좌번호 검색"
+            value={search}
+            onValueChange={setSearch}
+          />
+          <CommandList>
+            {filteredAccounts.length === 0 ? (
+              <div className="py-6 text-center text-sm text-muted-foreground px-4">
+                {accounts.length === 0
+                  ? "등록된 가상계좌가 없습니다. 계좌 관리에서 추가하세요."
+                  : search.trim()
+                    ? `"${search.trim()}"에 맞는 가상계좌가 없습니다. 상호·계좌번호로 다시 검색해 보세요. (전체 ${accounts.length.toLocaleString("ko-KR")}건)`
+                    : "검색 결과가 없습니다"}
+              </div>
+            ) : (
+              <CommandGroup heading={`가상계좌 (${filteredAccounts.length}건)`}>
+                {filteredAccounts.map((a) => (
+                  <CommandItem
+                    key={a.id}
+                    value={a.id}
+                    onSelect={() => {
+                      onPick(a.id);
+                      setOpen(false);
+                      setSearch("");
+                    }}
+                  >
+                    <div className="flex flex-col">
+                      <span className="font-medium">{a.payee_name}</span>
+                      <span className="text-xs text-muted-foreground tabular-nums">
+                        {[a.branch, a.account_code, formatAccountNumber(VIRTUAL_ACCOUNT_BANK, a.account_number)].filter(Boolean).join(" · ")}
+                      </span>
+                    </div>
+                  </CommandItem>
+                ))}
+              </CommandGroup>
+            )}
+          </CommandList>
+        </Command>
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+function F({ label, children }: { label: string; children: React.ReactNode }) {
+  return <div className="space-y-1.5"><Label className="text-xs">{label}</Label>{children}</div>;
+}
+
+function parseYmdParts(date: string | undefined, fallback: string) {
+  const raw = (date && /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : fallback).slice(0, 10);
+  const [y, m, d] = raw.split("-");
+  return { year: y, month: String(Number(m)), day: String(Number(d)) };
+}
+
+function digitsOnly(value: string) {
+  return value.replace(/\D/g, "");
+}
+
+function clampMonth(raw: string) {
+  const n = Number(digitsOnly(raw));
+  if (!n) return "";
+  return String(Math.min(12, Math.max(1, n)));
+}
+
+function daysInMonth(year: string, month: string) {
+  const y = Number(year);
+  const m = Number(month);
+  if (!Number.isFinite(y) || m < 1 || m > 12) return 31;
+  return new Date(y, m, 0).getDate();
+}
+
+function clampDay(raw: string, year: string, month: string) {
+  const n = Number(digitsOnly(raw));
+  if (!n) return "";
+  return String(Math.min(daysInMonth(year, month), Math.max(1, n)));
+}
+
+function initialAmount(value: number | undefined) {
+  if (value == null) return "";
+  return String(Math.round(Number(value)));
+}
+
+function amountFieldText(raw: string) {
+  if (raw.trim() === "") return "";
+  const n = Number(raw.replace(/,/g, ""));
+  if (!Number.isFinite(n)) return "";
+  return n.toLocaleString("ko-KR");
+}
+
+/** 1~9월은 한 자리, 10~12월과 0으로 시작하는 월은 두 자리로 나눈다. 예: 930 → 9월 30일, 1030 → 10월 30일 */
+function splitMonthDay(body: string) {
+  if (!body) return { month: "", day: "" };
+  if (body[0] === "0" || (body[0] === "1" && body.length >= 2 && "012".includes(body[1]))) {
+    return { month: body.slice(0, 2), day: body.slice(2, 4) };
+  }
+  return { month: body.slice(0, 1), day: body.slice(1, 3) };
+}
+
+/** 연월일 8자리까지 직접 입력 (예: 20261130 → 2026-11-30) */
+function fullDateFromTyping(raw: string) {
+  const digits = digitsOnly(raw).slice(0, 8);
+  if (digits.length <= 4) return digits;
+  if (digits.length <= 6) return `${digits.slice(0, 4)}-${digits.slice(4)}`;
+  return `${digits.slice(0, 4)}-${digits.slice(4, 6)}-${digits.slice(6)}`;
+}
+
+function fullDateFinal(raw: string) {
+  const digits = digitsOnly(raw).slice(0, 8);
+  if (digits.length === 0) return "";
+  const year = digits.slice(0, 4);
+  if (digits.length <= 4) return year;
+  const month = clampMonth(digits.slice(4, 6));
+  if (digits.length <= 6) return `${year}-${month}`;
+  const day = clampDay(digits.slice(6, 8), year, month);
+  return `${year}-${month}-${day}`;
+}
+
+function issueDateBody(raw: string, year: string) {
+  const digits = digitsOnly(raw);
+  const body = digits.startsWith(year) ? digits.slice(year.length) : digits;
+  return body.slice(0, 4);
+}
+
+function issueDateFromTyping(raw: string, year: string) {
+  const { month, day } = splitMonthDay(issueDateBody(raw, year));
+  if (!month) return `${year}-`;
+  const monthDone = month.length === 2 || (month.length === 1 && Number(month) >= 2);
+  if (day.length === 2 && monthDone) return issueDateFinal(raw, year);
+  if (!day) return `${year}-${month}`;
+  return `${year}-${month}-${day}`;
+}
+
+function issueDateFinal(raw: string, year: string) {
+  const parts = splitMonthDay(issueDateBody(raw, year));
+  const month = clampMonth(parts.month);
+  if (!month) return `${year}-`;
+  const day = clampDay(parts.day, year, month);
+  if (!day) return `${year}-${month.padStart(2, "0")}-`;
+  return `${year}-${month.padStart(2, "0")}-${day.padStart(2, "0")}`;
+}
+
+function focusNextOnEnter(
+  event: React.KeyboardEvent<HTMLInputElement>,
+  next: { current: HTMLInputElement | null },
+) {
+  if (event.key !== "Enter") return;
+  event.preventDefault();
+  next.current?.focus();
+  next.current?.select();
+}
+
+function ManualInvoiceForm({
+  draft,
+  pending,
+  onSubmit,
+}: {
+  draft: InvoiceDraft;
+  pending: boolean;
+  onSubmit: (input: InvoiceDraft) => void;
+}) {
+  const today = new Date().toISOString().slice(0, 10);
+  const initial = parseYmdParts(draft.issue_date, today);
+  const [supplierName, setSupplierName] = useState(draft.supplier_name ?? "");
+  const [supplierBizNo, setSupplierBizNo] = useState(formatBusinessNo(draft.supplier_business_no));
+  const [year] = useState(initial.year);
+  const [issueDateText, setIssueDateText] = useState(() =>
+    initial.month && initial.day
+      ? `${initial.year}-${initial.month.padStart(2, "0")}-${initial.day.padStart(2, "0")}`
+      : `${initial.year}-`,
+  );
+  const [itemName, setItemName] = useState(draft.item_name ?? "");
+  const [supplyAmount, setSupplyAmount] = useState(initialAmount(draft.supply_amount));
+  const [vatAmount, setVatAmount] = useState(initialAmount(draft.vat_amount));
+  const [totalAmount, setTotalAmount] = useState(initialAmount(draft.total_amount));
+  const [supplierSuggestOpen, setSupplierSuggestOpen] = useState(false);
+  const [debouncedSupplierSearch, setDebouncedSupplierSearch] = useState("");
+  const bizRef = useRef<HTMLInputElement>(null);
+  const dateRef = useRef<HTMLInputElement>(null);
+  const itemRef = useRef<HTMLInputElement>(null);
+  const supplyRef = useRef<HTMLInputElement>(null);
+  const vatRef = useRef<HTMLInputElement>(null);
+  const totalRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    const timer = setTimeout(() => setDebouncedSupplierSearch(supplierName), 200);
+    return () => clearTimeout(timer);
+  }, [supplierName]);
+
+  const supplierQuery = debouncedSupplierSearch.trim();
+  const { data: supplierResults = [], isFetching: supplierFetching } = useQuery({
+    queryKey: ["companies", "manual-invoice-supplier", supplierQuery],
+    queryFn: () => searchCompanies({ q: supplierQuery, limit: 8 }),
+    enabled: supplierSuggestOpen && supplierQuery.length > 0,
+  });
+
+  function pickSupplier(company: { name: string; business_no: string | null }) {
+    setSupplierName(company.name);
+    setSupplierBizNo(formatBusinessNo(company.business_no));
+    setSupplierSuggestOpen(false);
+  }
+
+  return (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (!supplierName.trim()) {
+          toast.error("상호명을 입력하세요");
+          return;
+        }
+        if (digitsOnly(supplierBizNo).length !== 10) {
+          toast.error("등록번호를 000-00-00000 형식으로 입력하세요");
+          return;
+        }
+        const issueDate = issueDateFinal(issueDateText, year);
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(issueDate)) {
+          toast.error("작성일자를 입력하세요");
+          return;
+        }
+        if (!itemName.trim()) {
+          toast.error("품목명을 입력하세요");
+          return;
+        }
+        if (supplyAmount.trim() === "") {
+          toast.error("공급가액을 입력하세요");
+          return;
+        }
+        if (vatAmount.trim() === "") {
+          toast.error("세액을 입력하세요");
+          return;
+        }
+        if (totalAmount.trim() === "") {
+          toast.error("합계를 입력하세요");
+          return;
+        }
+        const fd = new FormData(e.currentTarget);
+        onSubmit({
+          id: draft.id,
+          approval_no: String(fd.get("approval_no") || "") || null,
+          supplier_name: supplierName.trim(),
+          supplier_business_no: digitsOnly(supplierBizNo),
+          issue_date: issueDate,
+          item_name: itemName.trim(),
+          supply_amount: Number(digitsOnly(supplyAmount)),
+          vat_amount: Number(digitsOnly(vatAmount)),
+          total_amount: Number(digitsOnly(totalAmount)),
+        });
+      }}
+      className="space-y-4"
+    >
+      <div className="space-y-1.5">
+        <div className="text-xs font-medium">공급자정보</div>
+      <div className="grid grid-cols-2 gap-3">
+        <F label="상호명*">
+          <div
+            className="space-y-1"
+            onBlur={(e) => {
+              if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setSupplierSuggestOpen(false);
+            }}
+          >
+            <Input
+              value={supplierName}
+              onChange={(e) => {
+                setSupplierName(e.target.value);
+                setSupplierSuggestOpen(true);
+              }}
+              onFocus={() => {
+                if (supplierName.trim()) setSupplierSuggestOpen(true);
+              }}
+              required
+              placeholder="거래처명을 입력하세요"
+              autoComplete="off"
+              onKeyDown={(e) => {
+                if (e.key !== "Enter") return;
+                setSupplierSuggestOpen(false);
+                focusNextOnEnter(e, bizRef);
+              }}
+            />
+            {supplierSuggestOpen && supplierName.trim().length > 0 && (
+              <div className="max-h-48 overflow-auto rounded-md border bg-popover shadow-sm">
+                {supplierFetching || supplierName.trim() !== supplierQuery ? (
+                  <div className="px-3 py-2 text-sm text-muted-foreground">검색 중...</div>
+                ) : supplierResults.length === 0 ? (
+                  <div className="px-3 py-2 text-sm text-muted-foreground">포함된 거래처가 없습니다. 입력한 이름으로 등록할 수 있습니다.</div>
+                ) : (
+                  supplierResults.map((c) => (
+                    <button
+                      key={c.id}
+                      type="button"
+                      className="flex w-full flex-col px-3 py-2 text-left hover:bg-muted"
+                      onClick={() => pickSupplier(c)}
+                    >
+                      <span className="text-sm font-medium">{c.name}</span>
+                      <span className="text-xs text-muted-foreground tabular-nums">{formatBusinessNo(c.business_no) || "사업자번호 없음"}</span>
+                    </button>
+                  ))
+                )}
+              </div>
+            )}
+          </div>
+        </F>
+        <F label="등록번호*">
+          <Input
+            ref={bizRef}
+            value={supplierBizNo}
+            onChange={(e) => setSupplierBizNo(formatBusinessNo(e.target.value))}
+            placeholder="000-00-00000"
+            inputMode="numeric"
+            maxLength={12}
+            required
+            className="tabular-nums"
+            onKeyDown={(e) => focusNextOnEnter(e, dateRef)}
+          />
+        </F>
+      </div>
+      </div>
+      <div className="grid grid-cols-2 gap-3">
+        <F label="작성일자*">
+          <Input
+            ref={dateRef}
+            inputMode="numeric"
+            enterKeyHint="next"
+            autoComplete="off"
+            required
+            value={issueDateText}
+            placeholder={`${year}-mm-dd`}
+            className="tabular-nums"
+            onChange={(e) => setIssueDateText(issueDateFromTyping(e.target.value, year))}
+            onBlur={() => setIssueDateText((prev) => issueDateFinal(prev, year))}
+            onKeyDown={(e) => {
+              if (e.key !== "Enter") return;
+              const next = issueDateFinal(issueDateText, year);
+              setIssueDateText(next);
+              focusNextOnEnter(e, itemRef);
+            }}
+          />
+        </F>
+        <F label="품목명*">
+          <Input
+            ref={itemRef}
+            value={itemName}
+            required
+            onChange={(e) => setItemName(e.target.value)}
+            onKeyDown={(e) => focusNextOnEnter(e, supplyRef)}
+          />
+        </F>
+      </div>
+      <div className="grid grid-cols-3 gap-3">
+        <F label="공급가액*">
+          <Input
+            ref={supplyRef}
+            inputMode="numeric"
+            enterKeyHint="next"
+            autoComplete="off"
+            required
+            value={amountFieldText(supplyAmount)}
+            placeholder="0"
+            className="text-right tabular-nums"
+            onChange={(e) => {
+              const next = digitsOnly(e.target.value);
+              setSupplyAmount(next);
+              if (next !== "" && vatAmount !== "") setTotalAmount(String(Number(next) + Number(vatAmount)));
+            }}
+            onKeyDown={(e) => focusNextOnEnter(e, vatRef)}
+            onFocus={(e) => e.currentTarget.select()}
+          />
+        </F>
+        <F label="세액*">
+          <Input
+            ref={vatRef}
+            inputMode="numeric"
+            enterKeyHint="next"
+            autoComplete="off"
+            required
+            value={amountFieldText(vatAmount)}
+            placeholder="0"
+            className="text-right tabular-nums"
+            onChange={(e) => {
+              const next = digitsOnly(e.target.value);
+              setVatAmount(next);
+              if (supplyAmount !== "" && next !== "") setTotalAmount(String(Number(supplyAmount) + Number(next)));
+            }}
+            onKeyDown={(e) => focusNextOnEnter(e, totalRef)}
+            onFocus={(e) => e.currentTarget.select()}
+          />
+        </F>
+        <F label="합계*">
+          <Input
+            ref={totalRef}
+            inputMode="numeric"
+            enterKeyHint="next"
+            autoComplete="off"
+            required
+            value={amountFieldText(totalAmount)}
+            placeholder="0"
+            className="text-right tabular-nums"
+            onChange={(e) => setTotalAmount(digitsOnly(e.target.value))}
+            onFocus={(e) => e.currentTarget.select()}
+          />
+        </F>
+      </div>
+      <F label="국세청 승인번호">
+        <Input name="approval_no" defaultValue={draft.approval_no ?? ""} placeholder="선택 입력" />
+      </F>
+      <DialogFooter>
+        <Button type="submit" disabled={pending}>
+          {pending
+            ? draft.id
+              ? "저장 중..."
+              : "등록 중..."
+            : draft.id
+              ? "저장"
+              : "등록"}
+        </Button>
+      </DialogFooter>
+    </form>
+  );
+}
+
+function MarginStat({
+  label,
+  value,
+  strong,
+  tone,
+}: {
+  label: string;
+  value: string;
+  strong?: boolean;
+  tone?: "positive" | "negative";
+}) {
+  const toneClass = tone === "negative" ? "text-destructive" : tone === "positive" ? "text-primary" : "";
+  return (
+    <div className="rounded-xl border bg-muted/30 px-4 py-3">
+      <div className="text-xs text-muted-foreground">{label}</div>
+      <div className={`mt-1 tabular-nums ${strong ? "text-xl font-bold" : "text-base font-semibold"} ${toneClass}`}>
+        {value}
+      </div>
+    </div>
+  );
+}
+
+function Row({
+  k,
+  v,
+  highlight,
+  valueClassName,
+}: {
+  k: string;
+  v: string;
+  highlight?: boolean;
+  valueClassName?: string;
+}) {
+  return (
+    <div className="flex items-baseline justify-between">
+      <span className="text-sm text-muted-foreground">{k}</span>
+      <span
+        className={[
+          highlight ? "text-xl font-semibold tabular-nums" : "text-sm tabular-nums",
+          valueClassName,
+        ]
+          .filter(Boolean)
+          .join(" ")}
+      >
+        {v}원
+      </span>
+    </div>
+  );
+}
+
+function fileToBase64(f: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(String(r.result).split(",")[1] ?? "");
+    r.onerror = reject;
+    r.readAsDataURL(f);
+  });
+}
+
+function normalizeInvoiceInput(
+  inv: {
+    supplier_name?: string;
+    supplier_business_no?: string;
+    approval_no?: string;
+    issue_date?: string;
+    item_name?: string;
+    supply_amount?: number;
+    vat_amount?: number;
+    total_amount?: number;
+  },
+  today: string,
+): Partial<InvoiceInput> {
+  const supply = Number(inv.supply_amount || 0);
+  const vat = Number(inv.vat_amount || 0);
+  const total = Number(inv.total_amount || 0) || supply + vat;
+  const biz = (inv.supplier_business_no || "").replace(/\D/g, "");
+  return {
+    approval_no: normalizeApprovalNo(inv.approval_no),
+    supplier_name: inv.supplier_name?.trim() || "미확인",
+    supplier_business_no: biz.length >= 3 ? biz : null,
+    issue_date: inv.issue_date?.trim() || today,
+    item_name: inv.item_name?.trim() || null,
+    supply_amount: supply,
+    vat_amount: vat,
+    total_amount: total,
+  };
+}

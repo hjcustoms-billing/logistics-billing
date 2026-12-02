@@ -1,0 +1,762 @@
+import { supabase } from "@/integrations/supabase/client";
+import {
+  isMissingBillingsTeamNameColumn,
+  isMissingBillingItemsSalesColumn,
+  isMissingErpVendorCodeColumn,
+  isMissingOwnerUserIdColumn,
+  isMissingPlannedBillingFieldsColumn,
+} from "@/lib/errors";
+import { lookupErpVendorCode, fetchErpVendorCodeMap } from "@/lib/company-queries";
+import { downloadBillingExcel, formatPayeeLabel } from "@/lib/billing-excel";
+import { downloadErpAccountingExcel, type ErpAccountingRow } from "@/lib/erp-accounting-excel";
+import { payeeBankNameForTransfer } from "@/lib/bank-queries";
+import { downloadPaymentTransferExcel, type PaymentTransferRow } from "@/lib/payment-transfer-excel";
+import { labelOf, BILLING_STATUSES, localToday, paymentCompletesOn } from "@/lib/domain";
+import { isSalesIssueScheduled } from "@/lib/sales-invoice";
+import { compareTeamName } from "@/lib/team-order";
+
+export type BillingListRow = {
+  id: string;
+  billing_month: string;
+  issue_date: string;
+  status: string;
+  total_amount: number;
+  total_supply: number;
+  total_vat: number;
+  manager_name: string | null;
+  team_name: string | null;
+  memo: string | null;
+  review_comment: string | null;
+  created_at: string;
+  shipper: { name: string } | null;
+  item_count?: number;
+};
+
+export type BillingItemRow = {
+  id: string;
+  sort_order: number;
+  supply_amount: number;
+  vat_amount: number;
+  total_amount: number;
+  description: string | null;
+  payment_type: string;
+  sales_invoice_issue_date: string | null;
+  sales_invoice_recipient: string | null;
+  sales_invoice_amount: number | null;
+  sales_confirmed_at?: string | null;
+  sales_confirm_status?: string | null;
+  supplier: { name: string; business_no?: string | null; erp_vendor_code?: string | null } | null;
+  payee: {
+    payee_name: string;
+    bank_name: string;
+    account_number: string;
+    account_holder: string;
+  } | null;
+  invoice: {
+    issue_date: string;
+    supplier_name: string;
+    supplier_business_no?: string | null;
+    total_amount: number;
+    source_file_url?: string | null;
+  } | null;
+};
+
+export type BillingDetail = BillingListRow & {
+  items: BillingItemRow[];
+};
+
+export type UnbilledPurchaseInvoiceRow = {
+  id: string;
+  issue_date: string;
+  supplier_name: string;
+  supplier_business_no: string | null;
+  item_name: string | null;
+  total_amount: number;
+  planned_billing_month: string | null;
+  planned_sales_amount: number | null;
+  owner_user_id: string | null;
+  owner_name: string | null;
+  source_file_url: string | null;
+};
+
+export type UnbilledEmployeeGroup = {
+  ownerKey: string;
+  ownerName: string;
+  invoices: UnbilledPurchaseInvoiceRow[];
+  carryoverCount: number;
+};
+
+const LIST_SELECT_BASE = `
+  id,billing_month,issue_date,status,total_amount,total_supply,total_vat,
+  manager_name,memo,review_comment,created_at,
+  shipper:companies!billings_shipper_id_fkey(name)
+`;
+
+const LIST_SELECT_FULL = `
+  id,billing_month,issue_date,status,total_amount,total_supply,total_vat,
+  manager_name,team_name,memo,review_comment,created_at,
+  shipper:companies!billings_shipper_id_fkey(name)
+`;
+
+const ITEMS_SELECT_FULL = `
+  id,sort_order,supply_amount,vat_amount,total_amount,description,payment_type,
+  sales_invoice_issue_date,sales_invoice_recipient,sales_invoice_amount,sales_confirmed_at,sales_confirm_status,
+  supplier:companies!billing_items_supplier_id_fkey(name,business_no,erp_vendor_code),
+  payee:bank_accounts!billing_items_payee_account_id_fkey(payee_name,bank_name,account_number,account_holder),
+  invoice:purchase_invoices!billing_items_purchase_invoice_id_fkey(issue_date,supplier_name,supplier_business_no,total_amount,source_file_url)
+`;
+
+const ITEMS_SELECT_BASE = `
+  id,sort_order,supply_amount,vat_amount,total_amount,description,payment_type,
+  sales_confirmed_at,sales_confirm_status,
+  supplier:companies!billing_items_supplier_id_fkey(name,business_no),
+  payee:bank_accounts!billing_items_payee_account_id_fkey(payee_name,bank_name,account_number,account_holder),
+  invoice:purchase_invoices!billing_items_purchase_invoice_id_fkey(issue_date,supplier_name,supplier_business_no,total_amount,source_file_url)
+`;
+
+const ITEMS_SELECT_MINIMAL = `
+  id,sort_order,supply_amount,vat_amount,total_amount,description,payment_type
+`;
+
+const DETAIL_HEADER_FULL = `
+  id,billing_month,issue_date,status,total_amount,total_supply,total_vat,
+  manager_name,team_name,memo,review_comment,created_at,
+  shipper:companies!billings_shipper_id_fkey(name)
+`;
+
+const DETAIL_HEADER_BASE = LIST_SELECT_BASE;
+
+export function teamNameFromBilling(row: { team_name?: string | null; memo?: string | null }): string {
+  if (row.team_name?.trim()) return row.team_name.trim();
+  const m = row.memo?.match(/(?:^|\n)팀:\s*(.+)$/m);
+  return m?.[1]?.trim() ?? "";
+}
+
+function itemCountFromRow(row: { billing_items?: { count: number }[] | null }): number {
+  const nested = row.billing_items;
+  if (Array.isArray(nested) && nested[0] && typeof nested[0].count === "number") {
+    return nested[0].count;
+  }
+  return 0;
+}
+
+function normalizeBillingListRow(
+  row: BillingListRow & { billing_items?: { count: number }[] | null; owner_user_id?: string | null },
+): BillingListRow {
+  const { billing_items: _nested, owner_user_id: _owner, ...rest } = row;
+  return {
+    ...rest,
+    team_name: rest.team_name ?? null,
+    item_count: itemCountFromRow(row),
+  };
+}
+
+function oneRelation<T>(value: T | T[] | null | undefined): T | null {
+  if (value == null) return null;
+  return Array.isArray(value) ? (value[0] ?? null) : value;
+}
+
+async function fetchBillingItemsForBilling(billingId: string): Promise<BillingItemRow[]> {
+  const selects = [ITEMS_SELECT_FULL, ITEMS_SELECT_BASE, ITEMS_SELECT_MINIMAL];
+
+  for (const itemSelect of selects) {
+    const { data, error } = await supabase
+      .from("billing_items")
+      .select(itemSelect)
+      .eq("billing_id", billingId)
+      .order("sort_order", { ascending: true });
+
+    if (!error) {
+      return ((data ?? []) as BillingItemRow[]).map((item) => {
+        const invoice = oneRelation(item.invoice as BillingItemRow["invoice"] | BillingItemRow["invoice"][] | null);
+        return {
+          ...item,
+          sales_invoice_issue_date: item.sales_invoice_issue_date ?? null,
+          sales_invoice_recipient: item.sales_invoice_recipient ?? null,
+          sales_invoice_amount: item.sales_invoice_amount ?? null,
+          sales_confirmed_at: item.sales_confirmed_at ?? null,
+          sales_confirm_status: item.sales_confirm_status ?? null,
+          supplier: oneRelation(item.supplier as BillingItemRow["supplier"] | BillingItemRow["supplier"][] | null),
+          payee: oneRelation(item.payee as BillingItemRow["payee"] | BillingItemRow["payee"][] | null),
+          invoice: invoice
+            ? {
+                ...invoice,
+                source_file_url: invoice.source_file_url ?? null,
+              }
+            : null,
+        };
+      });
+    }
+
+    if (
+      !isMissingBillingItemsSalesColumn(error) &&
+      !isMissingErpVendorCodeColumn(error)
+    ) {
+      throw error;
+    }
+  }
+
+  return [];
+}
+
+export async function fetchUsedPurchaseInvoiceIds(): Promise<Set<string>> {
+  const { data, error } = await supabase
+    .from("billing_items")
+    .select("purchase_invoice_id")
+    .not("purchase_invoice_id", "is", null);
+  if (error) throw error;
+  return new Set((data ?? []).map((r) => r.purchase_invoice_id as string));
+}
+
+export async function fetchProfileNameMap(userIds: string[]): Promise<Map<string, string>> {
+  const ids = [...new Set(userIds.filter(Boolean))];
+  const map = new Map<string, string>();
+  if (ids.length === 0) return map;
+
+  const { data, error } = await supabase.from("profiles").select("id,display_name,email").in("id", ids);
+  if (error) return map;
+
+  for (const row of data ?? []) {
+    const r = row as { id: string; display_name: string | null; email: string | null };
+    map.set(r.id, r.display_name?.trim() || r.email?.split("@")[0] || "사용자");
+  }
+  return map;
+}
+
+export async function fetchUnbilledPurchaseInvoices(): Promise<UnbilledPurchaseInvoiceRow[]> {
+  const usedIds = await fetchUsedPurchaseInvoiceIds();
+  const fullSelect =
+    "id,issue_date,supplier_name,supplier_business_no,item_name,total_amount,planned_billing_month,planned_sales_amount,owner_user_id,source_file_url";
+  const baseSelect = "id,issue_date,supplier_name,supplier_business_no,item_name,total_amount";
+
+  let { data, error } = await supabase
+    .from("purchase_invoices")
+    .select(fullSelect)
+    .order("issue_date", { ascending: false });
+
+  if (error && (isMissingPlannedBillingFieldsColumn(error) || isMissingOwnerUserIdColumn(error))) {
+    ({ data, error } = await supabase
+      .from("purchase_invoices")
+      .select(baseSelect)
+      .order("issue_date", { ascending: false }));
+  }
+  if (error) throw error;
+
+  const rows = ((data ?? []) as UnbilledPurchaseInvoiceRow[])
+    .filter((inv) => !usedIds.has(inv.id))
+    .map((inv) => ({
+      ...inv,
+      planned_billing_month: inv.planned_billing_month ?? null,
+      planned_sales_amount: inv.planned_sales_amount ?? null,
+      owner_user_id: inv.owner_user_id ?? null,
+      owner_name: null as string | null,
+      source_file_url: inv.source_file_url ?? null,
+    }));
+
+  const profileMap = await fetchProfileNameMap(rows.map((r) => r.owner_user_id ?? ""));
+  return rows.map((row) => ({
+    ...row,
+    owner_name: row.owner_user_id ? profileMap.get(row.owner_user_id) ?? "사용자" : null,
+  }));
+}
+
+export function groupUnbilledByEmployee(invoices: UnbilledPurchaseInvoiceRow[]): UnbilledEmployeeGroup[] {
+  const groups = new Map<string, UnbilledEmployeeGroup>();
+  for (const inv of invoices) {
+    const ownerKey = inv.owner_user_id ?? "unknown";
+    const ownerName = inv.owner_name ?? "담당자 미지정";
+    const existing = groups.get(ownerKey);
+    if (existing) {
+      existing.invoices.push(inv);
+      if (inv.planned_billing_month) existing.carryoverCount += 1;
+    } else {
+      groups.set(ownerKey, {
+        ownerKey,
+        ownerName,
+        invoices: [inv],
+        carryoverCount: inv.planned_billing_month ? 1 : 0,
+      });
+    }
+  }
+  return [...groups.values()].sort((a, b) => a.ownerName.localeCompare(b.ownerName, "ko"));
+}
+
+async function fetchBillingDetailsByStatus(status: string): Promise<BillingDetail[]> {
+  const list = (await fetchBillingsList()).filter((row) => row.status === status);
+  return Promise.all(list.map((row) => fetchBillingDetail(row.id)));
+}
+
+/** 지급대기 + 청구확인(청구 완료) 항목만, 청구서×지급처(계좌)로 합산 */
+export async function fetchPaymentTransferRows(): Promise<PaymentTransferRow[]> {
+  const details = await fetchBillingDetailsByStatus("pending_payment");
+  const map = new Map<string, PaymentTransferRow>();
+
+  for (const billing of details) {
+    const team = teamNameFromBilling(billing);
+    for (const item of billing.items) {
+      if (!isBillingItemPaymentReady(item) || !item.payee) continue;
+      const bankName = payeeBankNameForTransfer(item.payment_type, item.payee.bank_name);
+      const account = (item.payee.account_number ?? "").replace(/[\s-]/g, "");
+      if (!account) continue;
+      const key = `${billing.id}|${account}|${bankName}`;
+      const amount = Number(item.total_amount || 0);
+      const existing = map.get(key);
+      if (existing) {
+        existing.amount += amount;
+        continue;
+      }
+      map.set(key, {
+        billing_month: billing.billing_month,
+        manager_name: billing.manager_name,
+        team_name: team || null,
+        supplier_name: item.supplier?.name ?? item.invoice?.supplier_name ?? "-",
+        shipper_name: billing.shipper?.name ?? null,
+        payment_type: item.payment_type,
+        payee_name: item.payee.payee_name,
+        bank_name: bankName,
+        bank_code: null,
+        account_number: item.payee.account_number,
+        account_holder: item.payee.account_holder,
+        amount,
+        memo: item.description,
+      });
+    }
+  }
+
+  return [...map.values()].sort(
+    (a, b) =>
+      a.billing_month.localeCompare(b.billing_month) ||
+      compareTeamName(a.team_name, b.team_name) ||
+      (a.shipper_name || "").localeCompare(b.shipper_name || "", "ko") ||
+      a.payee_name.localeCompare(b.payee_name, "ko"),
+  );
+}
+
+export async function fetchErpAccountingRows(status: "pending_payment" | "paid"): Promise<ErpAccountingRow[]> {
+  const details = await fetchBillingDetailsByStatus(status);
+  const statusLabel = labelOf(BILLING_STATUSES, status);
+  const vendorCodeMap = await fetchErpVendorCodeMap();
+  const rows: ErpAccountingRow[] = [];
+
+  for (const billing of details) {
+    const team = teamNameFromBilling(billing);
+    for (const item of billing.items) {
+      const supplierBusinessNo =
+        item.supplier?.business_no ?? item.invoice?.supplier_business_no ?? null;
+      const erpVendorCode =
+        item.supplier?.erp_vendor_code?.trim().slice(0, 10) ||
+        lookupErpVendorCode(supplierBusinessNo, vendorCodeMap) ||
+        lookupErpVendorCode(item.invoice?.supplier_business_no, vendorCodeMap) ||
+        null;
+
+      rows.push({
+        voucher_date: billing.issue_date,
+        billing_month: billing.billing_month,
+        manager_name: billing.manager_name,
+        team_name: team || null,
+        supplier_name: item.supplier?.name ?? item.invoice?.supplier_name ?? "-",
+        supplier_business_no: supplierBusinessNo,
+        erp_vendor_code: erpVendorCode,
+        supply_amount: Number(item.supply_amount || 0),
+        vat_amount: Number(item.vat_amount || 0),
+        total_amount: Number(item.total_amount || 0),
+        payee_label: formatPayeeLabel(item.payee),
+        description: item.description,
+        shipper_name: billing.shipper?.name ?? null,
+        status_label: statusLabel,
+      });
+    }
+  }
+
+  return rows.sort((a, b) => compareTeamName(a.team_name, b.team_name));
+}
+
+export async function exportPaymentTransferExcel() {
+  const rows = await fetchPaymentTransferRows();
+  if (rows.length === 0) throw new Error("청구 완료된 지급대기 항목이 없습니다");
+  await downloadPaymentTransferExcel(rows);
+  return rows.length;
+}
+
+export async function exportErpAccountingExcel(status: "paid" | "pending_payment" = "paid") {
+  const rows = await fetchErpAccountingRows(status);
+  if (rows.length === 0) throw new Error("내보낼 항목이 없습니다");
+  await downloadErpAccountingExcel(
+    rows,
+    status === "paid"
+      ? `자동전표처리_지급완료_${new Date().toISOString().slice(0, 10)}.xlsx`
+      : undefined,
+  );
+  return rows.length;
+}
+
+/** 청구서에 포함된 매입계산서 작성월. 기준월 필터에 사용한다. */
+export async function fetchBillingPurchaseIssueMonths(): Promise<Record<string, string[]>> {
+  const { data, error } = await supabase
+    .from("billing_items")
+    .select("billing_id, invoice:purchase_invoices!billing_items_purchase_invoice_id_fkey(issue_date)");
+  if (error) throw error;
+  const months = new Map<string, Set<string>>();
+  for (const row of (data ?? []) as unknown as {
+    billing_id: string;
+    invoice: { issue_date: string } | { issue_date: string }[] | null;
+  }[]) {
+    const invoice = Array.isArray(row.invoice) ? row.invoice[0] : row.invoice;
+    const ym = invoice?.issue_date?.slice(0, 7) ?? "";
+    if (!/^\d{4}-\d{2}$/.test(ym)) continue;
+    const set = months.get(row.billing_id) ?? new Set<string>();
+    set.add(ym);
+    months.set(row.billing_id, set);
+  }
+  return Object.fromEntries([...months].map(([id, set]) => [id, [...set]]));
+}
+
+export async function fetchBillingsList(): Promise<BillingListRow[]> {
+  let { data, error } = await supabase.from("billings").select(LIST_SELECT_FULL).order("created_at", { ascending: false });
+  if (error && isMissingBillingsTeamNameColumn(error)) {
+    ({ data, error } = await supabase.from("billings").select(LIST_SELECT_BASE).order("created_at", { ascending: false }));
+  }
+  if (error) throw error;
+  return ((data ?? []) as BillingListRow[]).map((row) => normalizeBillingListRow(row));
+}
+
+/** 본인이 제출한 청구서만 조회 */
+export async function fetchBillingsListForUser(userId: string): Promise<BillingListRow[]> {
+  const selectFull = `${LIST_SELECT_FULL},owner_user_id,billing_items(count)`;
+  const selectBase = `${LIST_SELECT_BASE},owner_user_id,billing_items(count)`;
+
+  let { data, error } = await supabase
+    .from("billings")
+    .select(selectFull)
+    .eq("owner_user_id", userId)
+    .order("created_at", { ascending: false });
+
+  if (error && isMissingOwnerUserIdColumn(error)) {
+    return [];
+  }
+  if (error && isMissingBillingsTeamNameColumn(error)) {
+    ({ data, error } = await supabase
+      .from("billings")
+      .select(selectBase)
+      .eq("owner_user_id", userId)
+      .order("created_at", { ascending: false }));
+  }
+  if (error) throw error;
+  return ((data ?? []) as BillingListRow[]).map((row) => normalizeBillingListRow(row));
+}
+
+export async function fetchBillingDetailOwned(id: string, userId: string): Promise<BillingDetail> {
+  const { data: ownerRow, error: ownerError } = await supabase
+    .from("billings")
+    .select("owner_user_id")
+    .eq("id", id)
+    .single();
+
+  if (!ownerError && ownerRow?.owner_user_id && ownerRow.owner_user_id !== userId) {
+    throw new Error("조회 권한이 없습니다");
+  }
+
+  return fetchBillingDetail(id);
+}
+
+export async function fetchBillingDetail(id: string): Promise<BillingDetail> {
+  let { data, error } = await supabase
+    .from("billings")
+    .select(DETAIL_HEADER_FULL)
+    .eq("id", id)
+    .single();
+
+  if (error && isMissingBillingsTeamNameColumn(error)) {
+    ({ data, error } = await supabase
+      .from("billings")
+      .select(DETAIL_HEADER_BASE)
+      .eq("id", id)
+      .single());
+  }
+
+  if (error) throw error;
+  const row = data as unknown as BillingListRow;
+  const items = await fetchBillingItemsForBilling(id);
+  return {
+    ...row,
+    team_name: row.team_name ?? null,
+    items,
+  };
+}
+
+/** 직원이 제출한 청구서(검토중·지급대기)와 항목 */
+export async function fetchSubmittedBillingDetails(): Promise<BillingDetail[]> {
+  const list = (await fetchBillingsList()).filter(
+    (row) => row.status === "review" || row.status === "pending_payment",
+  );
+  return Promise.all(list.map((row) => fetchBillingDetail(row.id)));
+}
+
+/** 청구서 검토 완료(지급대기) 청구서. 지급자료는 이 중에서 청구확인 완료 항목만 사용한다. */
+export async function fetchPayableBillingDetails(): Promise<BillingDetail[]> {
+  return fetchBillingDetailsByStatus("pending_payment");
+}
+
+export function isBillingItemPaymentReady(item: BillingItemRow) {
+  return item.sales_confirm_status === "completed" || (!!item.sales_confirmed_at && !item.sales_confirm_status);
+}
+
+export async function updateBillingStatus(id: string, status: string, reviewComment?: string | null) {
+  const patch: { status: string; review_comment?: string | null } = { status };
+  if (status === "rejected") {
+    const comment = reviewComment?.trim() ?? "";
+    if (!comment) throw new Error("반려 의견을 입력하세요");
+    patch.review_comment = comment;
+  } else if (status === "review" || status === "pending_payment") {
+    patch.review_comment = null;
+  }
+  const { error } = await supabase.from("billings").update(patch as never).eq("id", id);
+  if (error) throw error;
+}
+
+/** 지급대기가 매입계산서 익월 말일 다음 날이 되면 지급완료로 바꾼다. */
+export async function promoteDueBillingsToPaid(rows: BillingListRow[]): Promise<number> {
+  const pending = rows.filter((row) => row.status === "pending_payment");
+  if (pending.length === 0) return 0;
+  const ids = pending.map((row) => row.id);
+  const { data, error } = await supabase
+    .from("billing_items")
+    .select("billing_id, invoice:purchase_invoices!billing_items_purchase_invoice_id_fkey(issue_date)")
+    .in("billing_id", ids);
+  if (error) throw error;
+  const datesByBilling = new Map<string, string[]>();
+  for (const row of (data ?? []) as unknown as {
+    billing_id: string;
+    invoice: { issue_date: string } | { issue_date: string }[] | null;
+  }[]) {
+    const invoice = Array.isArray(row.invoice) ? row.invoice[0] : row.invoice;
+    const list = datesByBilling.get(row.billing_id) ?? [];
+    if (invoice?.issue_date) list.push(invoice.issue_date);
+    datesByBilling.set(row.billing_id, list);
+  }
+  const today = localToday();
+  const due = pending.filter((row) => {
+    const dates = datesByBilling.get(row.id) ?? [];
+    const completesOn = paymentCompletesOn(dates.length > 0 ? dates : [row.issue_date]);
+    return completesOn != null && today >= completesOn;
+  });
+  if (due.length === 0) return 0;
+  await Promise.all(due.map((row) => updateBillingStatus(row.id, "paid")));
+  return due.length;
+}
+
+export async function exportBillingExcelById(id: string) {
+  const row = await fetchBillingDetail(id);
+  downloadBillingExcel({
+    billing_month: row.billing_month,
+    issue_date: row.issue_date,
+    manager_name: row.manager_name,
+    team_name: teamNameFromBilling(row),
+    shipper_name: row.shipper?.name,
+    items: row.items.map((item) => ({
+      sort_order: item.sort_order,
+      issue_date: item.invoice?.issue_date ?? row.issue_date,
+      supplier_name: item.supplier?.name ?? item.invoice?.supplier_name ?? "",
+      supply_amount: item.supply_amount,
+      vat_amount: item.vat_amount,
+      total_amount: item.total_amount,
+      payee_label: formatPayeeLabel(item.payee),
+      description: item.description,
+      invoice_issue_date: item.sales_invoice_issue_date ?? null,
+      invoice_recipient: item.sales_invoice_recipient ?? row.shipper?.name ?? null,
+      invoice_amount: item.sales_invoice_amount ?? item.total_amount,
+    })),
+  });
+}
+
+export const SALES_CONFIRM_STATUSES = {
+  completed: "청구 완료",
+  carried_over: "청구이월",
+  not_applicable: "청구대상아님",
+} as const;
+
+export type SalesConfirmStatus = keyof typeof SALES_CONFIRM_STATUSES;
+
+export type SalesConfirmLine = {
+  id: string;
+  billingId: string;
+  billingMonth: string;
+  teamName: string;
+  managerName: string;
+  shipperName: string;
+  supplierName: string;
+  purchaseIssueDate: string;
+  purchaseTotal: number;
+  salesDate: string;
+  salesAmount: number;
+  confirmedAt: string | null;
+  confirmStatus: SalesConfirmStatus | null;
+};
+
+export type PlannedSalesLine = {
+  id: string;
+  teamName: string;
+  managerName: string;
+  shipperName: string;
+  supplierName: string;
+  issueDate: string;
+  purchaseTotal: number;
+  salesAmount: number;
+  note: string;
+};
+
+const SALES_CONFIRM_SELECT = `
+  id,billing_id,total_amount,sales_invoice_issue_date,sales_invoice_recipient,sales_invoice_amount,sales_confirmed_at,sales_confirm_status,
+  supplier:companies!billing_items_supplier_id_fkey(name),
+  invoice:purchase_invoices!billing_items_purchase_invoice_id_fkey(issue_date,supplier_name,total_amount),
+  billing:billings!billing_items_billing_id_fkey(billing_month,status,manager_name,team_name,shipper:companies!billings_shipper_id_fkey(name))
+`;
+
+function normalizeSalesConfirmStatus(value: string | null | undefined, confirmedAt: string | null): SalesConfirmStatus | null {
+  if (value === "completed" || value === "carried_over" || value === "not_applicable") return value;
+  if (confirmedAt) return "completed";
+  return null;
+}
+
+export async function fetchSalesConfirmLines(): Promise<SalesConfirmLine[]> {
+  const { data, error } = await supabase.from("billing_items").select(SALES_CONFIRM_SELECT);
+  if (error) throw error;
+  const rows = (data ?? []) as unknown as {
+    id: string;
+    billing_id: string;
+    total_amount: number;
+    sales_invoice_issue_date: string | null;
+    sales_invoice_recipient: string | null;
+    sales_invoice_amount: number | null;
+    sales_confirmed_at: string | null;
+    sales_confirm_status: string | null;
+    supplier: { name: string } | null;
+    invoice: { issue_date: string; supplier_name: string; total_amount: number } | null;
+    billing: {
+      billing_month: string;
+      status: string;
+      manager_name: string | null;
+      team_name: string | null;
+      shipper: { name: string } | null;
+    } | null;
+  }[];
+  return rows
+    .filter((row) => {
+      const status = row.billing?.status;
+      return (
+        !!row.sales_invoice_issue_date &&
+        (status === "review" || status === "pending_payment" || status === "paid")
+      );
+    })
+    .map((row) => ({
+      id: row.id,
+      billingId: row.billing_id,
+      billingMonth: row.billing?.billing_month ?? "",
+      teamName: row.billing?.team_name?.trim() || "",
+      managerName: row.billing?.manager_name?.trim() || "",
+      shipperName: row.sales_invoice_recipient?.trim() || row.billing?.shipper?.name || "-",
+      supplierName: row.supplier?.name || row.invoice?.supplier_name || "-",
+      purchaseIssueDate: row.invoice?.issue_date ?? "",
+      purchaseTotal: Number(row.invoice?.total_amount ?? row.total_amount ?? 0),
+      salesDate: row.sales_invoice_issue_date ?? "",
+      salesAmount: Number(row.sales_invoice_amount ?? 0),
+      confirmedAt: row.sales_confirmed_at,
+      confirmStatus: normalizeSalesConfirmStatus(row.sales_confirm_status, row.sales_confirmed_at),
+    }));
+}
+
+export async function fetchPlannedSalesLines(): Promise<PlannedSalesLine[]> {
+  const { data: authData } = await supabase.auth.getUser();
+  const userId = authData.user?.id;
+  if (!userId) return [];
+  const usedIds = await fetchUsedPurchaseInvoiceIds();
+  const { data, error } = await supabase
+    .from("purchase_invoices")
+    .select("id,issue_date,supplier_name,total_amount,planned_billing_month,planned_sales_amount,owner_user_id,shipper_id")
+    .eq("owner_user_id", userId)
+    .not("planned_billing_month", "is", null);
+  if (error) throw error;
+  const invoices = ((data ?? []) as unknown as {
+    id: string;
+    issue_date: string;
+    supplier_name: string;
+    total_amount: number;
+    planned_billing_month: string | null;
+    planned_sales_amount: number | null;
+    owner_user_id: string | null;
+    shipper_id: string | null;
+  }[]).filter((row) => !usedIds.has(row.id) && row.planned_billing_month);
+  const shipperIds = invoices.map((row) => row.shipper_id ?? "").filter(Boolean);
+  const shipperNames = new Map<string, string>();
+  if (shipperIds.length > 0) {
+    const { data: shippers } = await supabase.from("companies").select("id,name").in("id", [...new Set(shipperIds)]);
+    for (const shipper of (shippers ?? []) as { id: string; name: string }[]) shipperNames.set(shipper.id, shipper.name);
+  }
+  const ownerIds = invoices.map((row) => row.owner_user_id ?? "").filter(Boolean);
+  const profileMap = new Map<string, { name: string; team: string }>();
+  if (ownerIds.length > 0) {
+    const { data: profiles } = await supabase
+      .from("profiles")
+      .select("id,display_name,email,team_name")
+      .in("id", [...new Set(ownerIds)]);
+    for (const profile of (profiles ?? []) as {
+      id: string;
+      display_name: string | null;
+      email: string | null;
+      team_name: string | null;
+    }[]) {
+      profileMap.set(profile.id, {
+        name: profile.display_name?.trim() || profile.email?.split("@")[0] || "담당자",
+        team: profile.team_name?.trim() || "",
+      });
+    }
+  }
+  return invoices.map((row) => {
+    const owner = row.owner_user_id ? profileMap.get(row.owner_user_id) : undefined;
+    return {
+      id: row.id,
+      teamName: owner?.team || "",
+      managerName: owner?.name || "담당자 미지정",
+      shipperName: (row.shipper_id && shipperNames.get(row.shipper_id)) || "화주 미지정",
+      supplierName: row.supplier_name,
+      issueDate: row.issue_date,
+      purchaseTotal: Number(row.total_amount || 0),
+      salesAmount: Number(row.planned_sales_amount || 0),
+      note: row.planned_billing_month ? `${row.planned_billing_month} 예정` : "청구예정",
+    };
+  });
+}
+
+export async function applySalesConfirmStatus(ids: string[], status: SalesConfirmStatus) {
+  if (ids.length === 0) return;
+  const { error } = await supabase
+    .from("billing_items")
+    .update({
+      sales_confirm_status: status,
+      sales_confirmed_at: new Date().toISOString(),
+    } as never)
+    .in("id", ids);
+  if (error) throw error;
+}
+
+/** @deprecated use applySalesConfirmStatus(..., "completed") */
+export async function confirmSalesInvoiceItems(ids: string[]) {
+  return applySalesConfirmStatus(ids, "completed");
+}
+
+export async function unconfirmSalesInvoiceItems(ids: string[]) {
+  if (ids.length === 0) return;
+  const { error } = await supabase
+    .from("billing_items")
+    .update({ sales_confirmed_at: null, sales_confirm_status: null } as never)
+    .in("id", ids);
+  if (error) throw error;
+}
+
+export function isSalesConfirmResolved(line: Pick<SalesConfirmLine, "confirmStatus" | "confirmedAt">) {
+  return !!line.confirmStatus || !!line.confirmedAt;
+}
+
+export function isScheduledSalesDate(value: string | null | undefined) {
+  return isSalesIssueScheduled(value);
+}

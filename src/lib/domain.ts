@@ -1,0 +1,191 @@
+export const COMPANY_TYPES = [
+  { value: "shipper", label: "화주" },
+  { value: "logistics", label: "물류업체" },
+  { value: "transport", label: "운송사" },
+  { value: "warehouse", label: "창고" },
+  { value: "forwarder", label: "포워더" },
+] as const;
+
+export const COST_CATEGORIES = [
+  { value: "transport", label: "운송비" },
+  { value: "warehouse", label: "창고료" },
+  { value: "forwarding", label: "포워딩비" },
+  { value: "customs", label: "통관료" },
+  { value: "other", label: "기타" },
+] as const;
+
+export const PAYMENT_TYPES = [
+  { value: "direct", label: "매입처 직접 지급" },
+  { value: "virtual_account", label: "회사 가상계좌" },
+] as const;
+
+/** 옵스 가상계좌 은행 (전건 동일) */
+export const VIRTUAL_ACCOUNT_BANK = "우리은행";
+
+/** 은행별 계좌 표시. 자릿수가 맞는 형식만 하이픈을 넣는다. */
+const BANK_ACCOUNT_GROUPS: { test: RegExp; groups: number[][] }[] = [
+  { test: /우리/, groups: [[3, 3, 3, 5], [4, 3, 6]] },
+  { test: /국민|KB/i, groups: [[6, 2, 6], [6, 2, 4]] },
+  { test: /신한/, groups: [[3, 3, 6], [3, 2, 6]] },
+  { test: /하나/, groups: [[3, 6, 5]] },
+  { test: /기업|IBK/i, groups: [[3, 6, 2, 3]] },
+  { test: /농협|NH/i, groups: [[3, 4, 4, 2], [3, 4, 4, 3]] },
+  { test: /카카오/, groups: [[4, 2, 7]] },
+  { test: /토스/, groups: [[4, 4, 4]] },
+  { test: /케이뱅크|K뱅크/i, groups: [[3, 3, 6]] },
+  { test: /SC|제일/, groups: [[3, 2, 6]] },
+  { test: /씨티|시티/, groups: [[3, 5, 4], [3, 6, 3]] },
+  { test: /산업|KDB/i, groups: [[3, 4, 4, 3]] },
+  { test: /수협/, groups: [[4, 4, 4], [3, 4, 4, 3]] },
+  { test: /우체국/, groups: [[6, 2, 6]] },
+  { test: /새마을/, groups: [[4, 2, 6, 1]] },
+  { test: /신협/, groups: [[3, 3, 6]] },
+  { test: /대구|아이엠|iM/i, groups: [[3, 2, 6, 1], [3, 2, 7]] },
+  { test: /부산/, groups: [[3, 4, 4], [3, 4, 4, 2]] },
+  { test: /경남/, groups: [[3, 4, 4, 2]] },
+  { test: /광주/, groups: [[3, 3, 6]] },
+  { test: /전북/, groups: [[3, 2, 7]] },
+  { test: /제주/, groups: [[2, 2, 6]] },
+];
+
+function groupDigits(digits: string, groups: number[], allowPartial: boolean): string | null {
+  const total = groups.reduce((sum, n) => sum + n, 0);
+  if (digits.length > total) return null;
+  if (!allowPartial && digits.length !== total) return null;
+  const parts: string[] = [];
+  let index = 0;
+  for (const size of groups) {
+    if (index >= digits.length) break;
+    parts.push(digits.slice(index, index + size));
+    index += size;
+  }
+  return parts.join("-");
+}
+
+/** 계좌번호를 은행 표시 형식으로 만든다. 옵스(우리) 14자리는 000-000-000-00000 */
+export function formatAccountNumber(
+  bankName: string | null | undefined,
+  accountNumber: string | null | undefined,
+): string {
+  const raw = String(accountNumber ?? "").trim();
+  const digits = raw.replace(/\D/g, "");
+  if (!digits) return raw;
+  const bank = String(bankName ?? "").replace(/\s+/g, "");
+  const patterns = BANK_ACCOUNT_GROUPS.find((row) => row.test.test(bank))?.groups ?? [];
+  const exact = patterns.find((groups) => groups.reduce((sum, n) => sum + n, 0) === digits.length);
+  if (exact) return groupDigits(digits, exact, false) ?? digits;
+  const partial = patterns.find((groups) => groups.reduce((sum, n) => sum + n, 0) > digits.length);
+  if (partial) return groupDigits(digits, partial, true) ?? digits;
+  return digits;
+}
+
+export const BILLING_STATUSES = [
+  { value: "draft", label: "작성중", tone: "muted" },
+  { value: "rejected", label: "반려", tone: "danger" },
+  { value: "review", label: "검토중", tone: "warning" },
+  { value: "pending_payment", label: "지급대기", tone: "warning" },
+  { value: "paid", label: "지급완료", tone: "success" },
+] as const;
+
+/** 매입계산서 작성월의 다음 달 말일이 지난 다음 날. 예: 2025-12-17 → 2026-02-01 */
+export function paymentCompletesOn(issueDates: Array<string | null | undefined>): string | null {
+  const dates = issueDates
+    .map((value) => String(value ?? "").slice(0, 10))
+    .filter((value) => /^\d{4}-\d{2}-\d{2}$/.test(value));
+  if (dates.length === 0) return null;
+  const latest = dates.sort().at(-1)!;
+  const [year, month] = latest.split("-").map(Number);
+  const on = new Date(year, month + 1, 1);
+  return `${on.getFullYear()}-${String(on.getMonth() + 1).padStart(2, "0")}-${String(on.getDate()).padStart(2, "0")}`;
+}
+
+export function localToday(): string {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+}
+
+export const APP_ROLES = [
+  { value: "admin", label: "관리자" },
+  { value: "user", label: "일반" },
+] as const;
+
+export function labelOf<T extends { value: string; label: string }>(list: readonly T[], v: string | null | undefined) {
+  return list.find((x) => x.value === v)?.label ?? v ?? "";
+}
+
+export function formatKRW(n: number | string | null | undefined): string {
+  const v = Number(n ?? 0);
+  if (!Number.isFinite(v)) return "0";
+  return v.toLocaleString("ko-KR");
+}
+
+/** 사업자번호 000-00-00000 */
+export function formatBusinessNo(value: string | null | undefined): string {
+  const digits = String(value ?? "").replace(/\D/g, "").slice(0, 10);
+  if (!digits) return "";
+  if (digits.length <= 3) return digits;
+  if (digits.length <= 5) return `${digits.slice(0, 3)}-${digits.slice(3)}`;
+  return `${digits.slice(0, 3)}-${digits.slice(3, 5)}-${digits.slice(5)}`;
+}
+
+/** 작성일 yyyy-mm-dd. 시간대가 포함된 값은 한국 날짜로 맞춘다 */
+export function formatIssueDate(value: string | null | undefined): string {
+  if (!value) return "";
+  const text = String(value).trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(text)) return text;
+  const head = text.match(/^(\d{4}-\d{2}-\d{2})/);
+  if (head && !text.includes("T")) return head[1];
+  const date = new Date(text);
+  if (Number.isNaN(date.getTime())) return head?.[1] ?? text;
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Seoul",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(date);
+}
+
+/** 금액 입력칸. 0과 빈 값은 빈 문자열이라 placeholder가 보인다 */
+export function formatAmountInput(value: string | number | null | undefined): string {
+  if (value == null || value === "") return "";
+  const n = typeof value === "number" ? value : Number(String(value).replace(/,/g, ""));
+  if (!Number.isFinite(n) || n === 0) return "";
+  return Math.round(n).toLocaleString("ko-KR");
+}
+
+/** yyyy-mm 기준 전월 */
+export function previousMonthYm(fromYm?: string): string {
+  const base = fromYm ?? new Date().toISOString().slice(0, 7);
+  const [y, m] = base.split("-").map(Number);
+  const prev = new Date(y, m - 2, 1);
+  return `${prev.getFullYear()}-${String(prev.getMonth() + 1).padStart(2, "0")}`;
+}
+
+export function formatYearMonth(ym: string): string {
+  const [y, m] = ym.split("-");
+  return `${y}년 ${Number(m)}월`;
+}
+
+export function isIssueDateInMonth(issueDate: string, ym: string): boolean {
+  return issueDate.startsWith(ym);
+}
+
+const VAT_RATE_TOLERANCE_WON = 5;
+
+/** 부가세가 공급가액의 10% ±5원 이내인지 */
+export function isStandardVatRate(supply: number | string | null | undefined, vat: number | string | null | undefined): boolean {
+  const s = Number(supply ?? 0);
+  const v = Number(vat ?? 0);
+  if (s === 0) return v === 0;
+  return Math.abs(v - s * 0.1) <= VAT_RATE_TOLERANCE_WON;
+}
+
+export function vatMismatchClass(
+  supply: number | string | null | undefined,
+  vat: number | string | null | undefined,
+  options?: { exempt?: boolean; base?: string },
+): string {
+  const base = options?.base ?? "text-right tabular-nums";
+  if (options?.exempt || isStandardVatRate(supply, vat)) return base;
+  return `${base} text-destructive font-semibold`;
+}

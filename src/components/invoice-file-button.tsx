@@ -1,0 +1,42 @@
+import { Button } from "@/components/ui/button";
+import { openInvoiceFile } from "@/lib/invoice-files";
+import { Paperclip } from "lucide-react";
+import { useState } from "react";
+import { toast } from "sonner";
+
+export function InvoiceFileButton({
+  path,
+  label = "OCR 원본",
+}: {
+  path: string | null | undefined;
+  label?: string;
+}) {
+  const [opening, setOpening] = useState(false);
+  if (!path) return <span className="text-xs text-muted-foreground">없음</span>;
+
+  return (
+    <Button
+      type="button"
+      variant="outline"
+      size="sm"
+      className="h-8 px-2"
+      disabled={opening}
+      title="OCR로 올린 매입계산서 원본 보기"
+      onClick={async () => {
+        setOpening(true);
+        try {
+          await openInvoiceFile(path);
+        } catch (e) {
+          toast.error("원본 파일을 열 수 없습니다", {
+            description: e instanceof Error ? e.message : String(e),
+          });
+        } finally {
+          setOpening(false);
+        }
+      }}
+    >
+      <Paperclip className="size-3.5" />
+      {opening ? "여는 중..." : label}
+    </Button>
+  );
+}

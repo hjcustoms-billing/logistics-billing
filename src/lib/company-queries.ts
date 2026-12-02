@@ -1,0 +1,233 @@
+import { supabase } from "@/integrations/supabase/client";
+import { isMissingErpVendorCodeColumn } from "@/lib/errors";
+import { sortCompaniesByBusinessNo, normalizeBusinessNo } from "@/lib/invoice-sort";
+
+export type CompanyRow = {
+  id: string;
+  name: string;
+  business_no: string | null;
+  erp_vendor_code?: string | null;
+  type: string;
+  contact_person?: string | null;
+  contact_phone?: string | null;
+  contact_email?: string | null;
+  is_active?: boolean;
+};
+
+function escapeIlike(value: string) {
+  return value.replace(/[%_\\]/g, "\\$&");
+}
+
+/** 거래처명 비교용 정규화 (주식회사·(주)·공백 제거) */
+export function normalizeCompanyName(name: string): string {
+  return name
+    .trim()
+    .replace(/\(주\)|\(유\)|\(사\)/gi, "")
+    .replace(/주식회사|유한회사/gi, "")
+    .replace(/\s+/g, "")
+    .replace(/[()]/g, "")
+    .toLowerCase();
+}
+
+function pickBestCompanyMatch(
+  candidates: CompanyRow[],
+  inv: { supplier_name: string; supplier_business_no: string | null },
+): CompanyRow | null {
+  if (candidates.length === 0) return null;
+
+  const biz = normalizeBusinessNo(inv.supplier_business_no);
+  if (biz.length >= 10) {
+    const exactBiz = candidates.find((c) => normalizeBusinessNo(c.business_no) === biz);
+    if (exactBiz) return exactBiz;
+  }
+  if (biz.length >= 3) {
+    const partialBiz = candidates.find((c) => {
+      const cb = normalizeBusinessNo(c.business_no);
+      return cb.length >= 3 && (cb === biz || cb.endsWith(biz.slice(-10)) || biz.endsWith(cb));
+    });
+    if (partialBiz) return partialBiz;
+  }
+
+  const ocrName = normalizeCompanyName(inv.supplier_name);
+  if (!ocrName || ocrName === normalizeCompanyName("미확인")) return null;
+
+  const exactName = candidates.find((c) => normalizeCompanyName(c.name) === ocrName);
+  if (exactName) return exactName;
+
+  return (
+    candidates.find((c) => {
+      const n = normalizeCompanyName(c.name);
+      return n.includes(ocrName) || ocrName.includes(n);
+    }) ?? null
+  );
+}
+
+async function fetchCompanyCandidates(inv: {
+  supplier_name: string;
+  supplier_business_no: string | null;
+}): Promise<CompanyRow[]> {
+  const candidates: CompanyRow[] = [];
+  const seen = new Set<string>();
+  const push = (rows: CompanyRow[]) => {
+    for (const row of rows) {
+      if (!seen.has(row.id)) {
+        seen.add(row.id);
+        candidates.push(row);
+      }
+    }
+  };
+
+  const biz = normalizeBusinessNo(inv.supplier_business_no);
+  if (biz.length >= 3) {
+    const needle = biz.length >= 10 ? biz.slice(-10) : biz;
+    const { data, error } = await supabase
+      .from("companies")
+      .select("id,name,business_no,type,is_active")
+      .eq("is_active", true)
+      .ilike("business_no", `%${escapeIlike(needle)}%`)
+      .limit(20);
+    if (error) throw error;
+    push((data ?? []) as CompanyRow[]);
+  }
+
+  const rawName = inv.supplier_name.trim();
+  const coreName = rawName
+    .replace(/^\(주\)\s*/i, "")
+    .replace(/^주식회사\s*/i, "")
+    .trim();
+  if (coreName && coreName !== "미확인") {
+    const { data, error } = await supabase
+      .from("companies")
+      .select("id,name,business_no,type,is_active")
+      .eq("is_active", true)
+      .ilike("name", `%${escapeIlike(coreName)}%`)
+      .limit(20);
+    if (error) throw error;
+    push((data ?? []) as CompanyRow[]);
+  }
+
+  return candidates;
+}
+
+export async function findCompanyForInvoice(inv: {
+  supplier_name: string;
+  supplier_business_no: string | null;
+}): Promise<CompanyRow | null> {
+  const candidates = await fetchCompanyCandidates(inv);
+  return pickBestCompanyMatch(candidates, inv);
+}
+
+/** OCR·수기 입력 공급자를 거래처 DB와 대조해 정식 명칭·사업자번호·매칭 id 반환 */
+export async function resolveSupplierForInvoice(inv: {
+  supplier_name: string;
+  supplier_business_no: string | null;
+}): Promise<{
+  supplier_name: string;
+  supplier_business_no: string | null;
+  matched_company_id: string | null;
+}> {
+  const matched = await findCompanyForInvoice(inv);
+  const ocrName = inv.supplier_name.trim() || "미확인";
+  const ocrBiz = normalizeBusinessNo(inv.supplier_business_no) || null;
+
+  if (!matched) {
+    return {
+      supplier_name: ocrName,
+      supplier_business_no: ocrBiz,
+      matched_company_id: null,
+    };
+  }
+
+  return {
+    supplier_name: matched.name,
+    supplier_business_no: normalizeBusinessNo(matched.business_no) || ocrBiz,
+    matched_company_id: matched.id,
+  };
+}
+
+export async function fetchCompanyTotalCount(): Promise<number> {
+  const { count, error } = await supabase
+    .from("companies")
+    .select("*", { count: "exact", head: true });
+  if (error) throw error;
+  return count ?? 0;
+}
+
+/** DB에서 거래처 검색 (대량 목록은 서버에서 필터) */
+export async function searchCompanies(opts: {
+  q?: string;
+  limit?: number;
+  activeOnly?: boolean;
+}): Promise<CompanyRow[]> {
+  const limit = opts.limit ?? 200;
+  const q = opts.q?.trim() ?? "";
+  const digits = q.replace(/\D/g, "");
+
+  let query = supabase
+    .from("companies")
+    .select("id,name,business_no,erp_vendor_code,type,contact_person,contact_phone,contact_email,is_active");
+
+  if (opts.activeOnly !== false) {
+    query = query.eq("is_active", true);
+  }
+
+  if (q) {
+    const safe = escapeIlike(q);
+    if (digits.length >= 2) {
+      query = query.or(`name.ilike.%${safe}%,business_no.ilike.%${escapeIlike(digits)}%`);
+    } else {
+      query = query.ilike("name", `%${safe}%`);
+    }
+  }
+
+  const { data, error } = await query.order("business_no", { ascending: true }).limit(limit);
+  if (error && isMissingErpVendorCodeColumn(error)) {
+    let fallback = supabase
+      .from("companies")
+      .select("id,name,business_no,type,contact_person,contact_phone,contact_email,is_active");
+    if (opts.activeOnly !== false) fallback = fallback.eq("is_active", true);
+    if (q) {
+      const safe = escapeIlike(q);
+      if (digits.length >= 2) {
+        fallback = fallback.or(`name.ilike.%${safe}%,business_no.ilike.%${escapeIlike(digits)}%`);
+      } else {
+        fallback = fallback.ilike("name", `%${safe}%`);
+      }
+    }
+    const res = await fallback.order("business_no", { ascending: true }).limit(limit);
+    if (res.error) throw res.error;
+    return sortCompaniesByBusinessNo((res.data ?? []) as CompanyRow[]);
+  }
+  if (error) throw error;
+  return sortCompaniesByBusinessNo((data ?? []) as CompanyRow[]);
+}
+
+/** 사업자번호 → ERP 거래처코드(TR_CD) */
+export async function fetchErpVendorCodeMap(): Promise<Map<string, string>> {
+  let { data, error } = await supabase
+    .from("companies")
+    .select("business_no,erp_vendor_code")
+    .not("erp_vendor_code", "is", null);
+
+  if (error && isMissingErpVendorCodeColumn(error)) return new Map();
+  if (error) throw error;
+
+  const map = new Map<string, string>();
+  for (const row of data ?? []) {
+    const r = row as { business_no: string | null; erp_vendor_code: string | null };
+    const biz = normalizeBusinessNo(r.business_no);
+    const code = String(r.erp_vendor_code || "").trim();
+    if (biz && code) map.set(biz, code.slice(0, 10));
+  }
+  return map;
+}
+
+export function lookupErpVendorCode(
+  businessNo: string | null | undefined,
+  vendorCodeMap: Map<string, string>,
+): string | null {
+  const biz = normalizeBusinessNo(businessNo ?? "");
+  if (!biz) return null;
+  return vendorCodeMap.get(biz) ?? null;
+}
+
