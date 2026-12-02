@@ -1218,7 +1218,14 @@ function BillingComposePage() {
       const next = new Set(prev);
       let changed = false;
       for (const id of prev) {
-        if (isFireInsuranceEntryId(id) || isManualCostEntryId(id)) continue;
+        if (isFireInsuranceEntryId(id)) {
+          const fire = fireInsuranceItems[id];
+          if (!fire || isOpenMonthCostInvoice(fire.issue_date, billingMonth, closedMonths)) continue;
+          next.delete(id);
+          changed = true;
+          continue;
+        }
+        if (isManualCostEntryId(id)) continue;
         const inv = invoices.find((item) => item.id === id);
         if (!inv || isOpenMonthCostInvoice(inv.issue_date, billingMonth, closedMonths)) continue;
         next.delete(id);
@@ -1226,7 +1233,7 @@ function BillingComposePage() {
       }
       return changed ? next : prev;
     });
-  }, [billingMonth, closedMonths, invoices]);
+  }, [billingMonth, closedMonths, invoices, fireInsuranceItems]);
 
   const sortedSelectedEntries = useMemo(() => {
     const entries: SelectedEntry[] = [];
@@ -1246,7 +1253,8 @@ function BillingComposePage() {
       .filter(isFireInsuranceEntryId)
       .map((id) => {
         const item = fireInsuranceItems[id];
-        return item ? ({ kind: "fire_insurance", id, item } as const) : null;
+        if (!item || !isOpenMonthCostInvoice(item.issue_date, billingMonth, closedMonths)) return null;
+        return { kind: "fire_insurance", id, item } as const;
       })
       .filter((entry): entry is SelectedEntry & { kind: "fire_insurance" } => entry != null)
       .sort((a, b) => {
@@ -1419,16 +1427,26 @@ function BillingComposePage() {
       total: invoiceTotal + wfTotal,
     };
   }, [currentMonthInvoices, invoiceWfAmounts]);
+  const sortedFireInsuranceItems = useMemo(
+    () =>
+      Object.values(fireInsuranceItems)
+        .filter((item) => isOpenMonthCostInvoice(item.issue_date, billingMonth, closedMonths))
+        .sort((a, b) => a.issue_date.localeCompare(b.issue_date)),
+    [fireInsuranceItems, billingMonth, closedMonths],
+  );
+  const outOfMonthFireInsuranceItems = useMemo(
+    () =>
+      Object.values(fireInsuranceItems).filter(
+        (item) => !isOpenMonthCostInvoice(item.issue_date, billingMonth, closedMonths),
+      ),
+    [fireInsuranceItems, billingMonth, closedMonths],
+  );
   const fireInsuranceStats = useMemo(() => {
-    const items = Object.values(fireInsuranceItems);
+    const items = sortedFireInsuranceItems;
     const supply = items.reduce((sum, item) => sum + Number(item.supply_amount || 0), 0);
     const vat = items.reduce((sum, item) => sum + Number(item.vat_amount || 0), 0);
     return { count: items.length, supply, vat, total: supply + vat };
-  }, [fireInsuranceItems]);
-  const sortedFireInsuranceItems = useMemo(
-    () => Object.values(fireInsuranceItems).sort((a, b) => a.issue_date.localeCompare(b.issue_date)),
-    [fireInsuranceItems],
-  );
+  }, [sortedFireInsuranceItems]);
   const monthCostCount = currentMonthInvoices.length + sortedFireInsuranceItems.length;
   const allDeletableSelected =
     monthCostCount > 0 &&
@@ -1634,7 +1652,7 @@ function BillingComposePage() {
     setSelectedIds(
       new Set([
         ...deletableInvoices.map((inv) => inv.id),
-        ...Object.keys(fireInsuranceItems),
+        ...sortedFireInsuranceItems.map((item) => item.id),
       ]),
     );
   }
@@ -2088,7 +2106,16 @@ function BillingComposePage() {
   }
 
   function registerFireInsuranceFromOcr(items: OcrInvoiceItem[]) {
-    const created: FireInsuranceItem[] = items.map((inv) => {
+    const inMonth = items.filter((inv) =>
+      isOpenMonthCostInvoice(inv.issue_date.trim() || today, billingMonth, closedMonths),
+    );
+    if (inMonth.length < items.length) {
+      const label = formatYearMonth(billingMonth);
+      setNoticeMessage(
+        `청구월이 ${label}입니다. 작성일이 ${label}이 아닌 화재보험료 ${items.length - inMonth.length}건은 추가할 수 없습니다.`,
+      );
+    }
+    const created: FireInsuranceItem[] = inMonth.map((inv) => {
       const vat = Number(inv.vat_amount ?? 0);
       const total = Number(inv.total_amount ?? 0);
       const supplyRaw = Number(inv.supply_amount ?? 0);
@@ -3596,6 +3623,26 @@ function BillingComposePage() {
               )}
             </Table>
           </div>
+          {outOfMonthFireInsuranceItems.length > 0 && (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-dashed px-4 py-3 text-sm text-muted-foreground">
+              <span>
+                작성일이 청구월({formatYearMonth(billingMonth)})과 다른 화재보험료{" "}
+                {outOfMonthFireInsuranceItems
+                  .map((item) => `${formatIssueDate(item.issue_date)} ${item.insurer_name}`)
+                  .join(", ")}
+                {" "}은(는) 비용 항목에 넣지 않습니다.
+              </span>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => outOfMonthFireInsuranceItems.forEach((item) => deleteFireInsuranceItem(item.id))}
+              >
+                <Trash2 className="size-4" />
+                삭제
+              </Button>
+            </div>
+          )}
           {shipperId && unbilledSection}
           <StepMoveBar
             next={
