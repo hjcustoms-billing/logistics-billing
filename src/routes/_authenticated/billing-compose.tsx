@@ -2416,6 +2416,10 @@ function BillingComposePage() {
     }[] = [];
     let matchedCount = 0;
 
+    if (closedMonths.has(billingMonth)) {
+      setNoticeMessage(`${formatYearMonth(billingMonth)}은 마감된 청구월이라 매입계산서를 추가할 수 없습니다.`);
+      return 0;
+    }
     const outsideMonth = rows.filter((row) => !isIssueDateInMonth(row.issue_date || today, billingMonth));
     if (outsideMonth.length > 0) {
       const label = formatYearMonth(billingMonth);
@@ -2532,6 +2536,10 @@ function BillingComposePage() {
         if (!shipperId) throw new Error("화주를 먼저 선택하세요");
         const created = await registerInvoices([input], "매입계산서를 수기로 등록했습니다");
         return created > 0 ? { mode: "create" as const } : { mode: "blocked" as const };
+      }
+      const originalMonth = invoices.find((inv) => inv.id === input.id)?.issue_date.slice(0, 7) ?? "";
+      if (closedMonths.has(originalMonth) || closedMonths.has(item.issue_date.slice(0, 7))) {
+        throw new Error("마감된 청구월의 매입계산서는 수정할 수 없습니다");
       }
       if (approvedInvoiceIds.has(input.id)) throw new Error("관리자가 승인한 매입계산서는 수정할 수 없습니다");
       if (usedInvoiceIds.has(input.id)) throw new Error("청구에 사용된 계산서는 수정할 수 없습니다");
