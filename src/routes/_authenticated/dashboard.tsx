@@ -1,4 +1,4 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
@@ -9,7 +9,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { markAdminPasswordOk, clearAdminPasswordOk, useAdminPasswordOk } from "@/lib/admin-session";
 import { fetchUsedPurchaseInvoiceIds } from "@/lib/billing-queries";
-import { formatIssueDate, formatKRW, formatYearMonth, previousMonthYm } from "@/lib/domain";
+import { formatIssueDate, formatKRW, previousMonthYm } from "@/lib/domain";
 import { defaultComposeBillingMonth } from "@/lib/billing-month-cutoffs";
 import { getBillingMonthCutoffs } from "@/lib/billing-month-cutoffs.functions";
 import { isAdminProfile, useMyProfile } from "@/lib/user-admin-queries";
@@ -42,6 +42,7 @@ type UnbilledShipperGroup = {
 };
 
 function Dashboard() {
+  const navigate = useNavigate();
   const month = currentYearMonth();
   const { data: profile, isSuccess: profileReady } = useMyProfile();
   const unlocked = useAdminPasswordOk(profile?.id);
@@ -108,16 +109,16 @@ function Dashboard() {
           <div>
             <h2 className="text-sm font-semibold text-amber-950 dark:text-amber-100">화주별 미청구</h2>
             <p className="mt-1 text-sm text-muted-foreground">
-              내가 등록하고 아직 청구하지 않은 매입만 화주별로 모았습니다.
+              내가 등록하고 아직 청구하지 않은 매입입니다.
               {unbilledCount > 0
-                ? ` ${formatYearMonth(billingMonth)} 청구서 하단의 미청구 매입(노란색)에 표시되고, 청구 확인에서 청구일자를 고릅니다.`
+                ? " 행을 누르거나 당월에 청구하기를 누르면 청구서 작성으로 갑니다."
                 : " 청구할 미청구 매입이 없습니다."}
             </p>
           </div>
           <Button asChild>
             <Link to="/billing-compose" search={{ unbilled: "1" }}>
               <PenLine className="size-4" />
-              {formatYearMonth(billingMonth)} 청구하기
+              당월에 청구하기
             </Link>
           </Button>
         </div>
@@ -127,58 +128,47 @@ function Dashboard() {
           <p className="mt-4 text-sm text-muted-foreground">등록한 미청구 매입이 없습니다.</p>
         ) : (
           <div className="mt-4 overflow-hidden rounded-xl border border-amber-200/80 bg-background">
-            <div className="flex items-center justify-between border-b px-4 py-2 text-xs text-muted-foreground">
-              <span>{unbilledByShipper.length}개 화주 · {unbilledCount}건</span>
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead className="bg-muted/50 text-xs text-muted-foreground">
+                  <tr>
+                    <th className="px-3 py-2 text-left font-medium whitespace-nowrap">화주명</th>
+                    <th className="px-3 py-2 text-center font-medium whitespace-nowrap">일자</th>
+                    <th className="px-3 py-2 text-left font-medium whitespace-nowrap">공급자</th>
+                    <th className="px-3 py-2 text-right font-medium whitespace-nowrap">공급가</th>
+                    <th className="px-3 py-2 text-right font-medium whitespace-nowrap">세액</th>
+                    <th className="px-3 py-2 text-right font-medium whitespace-nowrap">금액</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y">
+                  {unbilledByShipper.flatMap((group) =>
+                    group.items.map((item) => (
+                      <tr
+                        key={item.id}
+                        className="cursor-pointer hover:bg-amber-50/80 dark:hover:bg-amber-950/20"
+                        onClick={() =>
+                          void navigate({
+                            to: "/billing-compose",
+                            search: { unbilled: "1", shipper: group.shipperId },
+                          })
+                        }
+                      >
+                        <td className="px-3 py-2 whitespace-nowrap">{group.shipperName}</td>
+                        <td className="px-3 py-2 text-center tabular-nums whitespace-nowrap">{formatIssueDate(item.issueDate)}</td>
+                        <td className="px-3 py-2">{item.supplierName}</td>
+                        <td className="px-3 py-2 text-right tabular-nums whitespace-nowrap">{formatKRW(item.supply)}</td>
+                        <td className="px-3 py-2 text-right tabular-nums whitespace-nowrap">{formatKRW(item.vat)}</td>
+                        <td className="px-3 py-2 text-right tabular-nums font-medium whitespace-nowrap">{formatKRW(item.total)}</td>
+                      </tr>
+                    )),
+                  )}
+                </tbody>
+              </table>
+            </div>
+            <div className="flex items-center justify-between border-t px-4 py-2 text-xs text-muted-foreground">
+              <span>{unbilledCount}건</span>
               <span className="tabular-nums">매입 합계 {formatKRW(unbilledTotal)}원</span>
             </div>
-            <ul className="divide-y">
-              {unbilledByShipper.map((group) => (
-                <li key={group.shipperId} className="px-4 py-3">
-                  <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-                    <div>
-                      <div className="text-sm font-medium">{group.shipperName}</div>
-                      <p className="mt-0.5 text-xs text-muted-foreground">
-                        {group.count}건 · 가장 이른 작성월 {formatYearMonth(group.oldestMonth)}
-                      </p>
-                    </div>
-                    <div className="flex items-center gap-3">
-                      <span className="text-sm font-semibold tabular-nums">{formatKRW(group.total)}원</span>
-                      <Button variant="outline" size="sm" asChild>
-                        <Link to="/billing-compose" search={{ unbilled: "1", shipper: group.shipperId }}>
-                          {formatYearMonth(billingMonth)}에 청구
-                        </Link>
-                      </Button>
-                    </div>
-                  </div>
-                  <div className="mt-3 overflow-x-auto rounded-lg border">
-                    <table className="w-full text-sm">
-                      <thead className="bg-muted/50 text-xs text-muted-foreground">
-                        <tr>
-                          <th className="px-3 py-2 text-left font-medium whitespace-nowrap">화주명</th>
-                          <th className="px-3 py-2 text-center font-medium whitespace-nowrap">일자</th>
-                          <th className="px-3 py-2 text-left font-medium whitespace-nowrap">공급자</th>
-                          <th className="px-3 py-2 text-right font-medium whitespace-nowrap">공급가</th>
-                          <th className="px-3 py-2 text-right font-medium whitespace-nowrap">세액</th>
-                          <th className="px-3 py-2 text-right font-medium whitespace-nowrap">금액</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y">
-                        {group.items.map((item) => (
-                          <tr key={item.id}>
-                            <td className="px-3 py-2 whitespace-nowrap">{group.shipperName}</td>
-                            <td className="px-3 py-2 text-center tabular-nums whitespace-nowrap">{formatIssueDate(item.issueDate)}</td>
-                            <td className="px-3 py-2">{item.supplierName}</td>
-                            <td className="px-3 py-2 text-right tabular-nums whitespace-nowrap">{formatKRW(item.supply)}</td>
-                            <td className="px-3 py-2 text-right tabular-nums whitespace-nowrap">{formatKRW(item.vat)}</td>
-                            <td className="px-3 py-2 text-right tabular-nums font-medium whitespace-nowrap">{formatKRW(item.total)}</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                </li>
-              ))}
-            </ul>
           </div>
         )}
       </section>
