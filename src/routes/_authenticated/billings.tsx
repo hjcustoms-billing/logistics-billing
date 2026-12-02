@@ -6,12 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { BillingDetailDialog } from "@/components/billing-detail-dialog";
-import {
-  exportBillingExcelById,
-  fetchBillingDetailOwned,
-  fetchBillingsListForUser,
-  type BillingListRow,
-} from "@/lib/billing-queries";
+import { fetchBillingDetailOwned, fetchBillingsListForUser, type BillingListRow } from "@/lib/billing-queries";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -26,7 +21,7 @@ import { BILLING_STATUSES, formatIssueDate, formatKRW, formatYearMonth, labelOf 
 import { errorToMessage, isMissingOwnerUserIdColumn } from "@/lib/errors";
 import { isBillingEditable, reopenBillingAsDraft } from "@/lib/billing-reopen";
 import { loadBillingComposeDraft } from "@/lib/billing-compose-draft";
-import { Plus, Trash2, Download, Pencil, Lock } from "lucide-react";
+import { Plus, Trash2, Pencil } from "lucide-react";
 import { toast } from "sonner";
 import { useState } from "react";
 
@@ -36,7 +31,6 @@ export const Route = createFileRoute("/_authenticated/billings")({
 
 function BillingsPage() {
   const qc = useQueryClient();
-  const [exportingId, setExportingId] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<BillingListRow | null>(null);
   const [editTarget, setEditTarget] = useState<BillingListRow | null>(null);
@@ -99,18 +93,6 @@ function BillingsPage() {
     onError: (e) => toast.error("수정 실패", { description: errorToMessage(e) }),
   });
 
-  async function exportExcel(id: string) {
-    setExportingId(id);
-    try {
-      await exportBillingExcelById(id);
-      toast.success("엑셀 파일을 다운로드했습니다");
-    } catch (e) {
-      toast.error("엑셀보내기 실패", { description: errorToMessage(e) });
-    } finally {
-      setExportingId(null);
-    }
-  }
-
   function openDetail(id: string) {
     setSelectedId(id);
   }
@@ -123,7 +105,7 @@ function BillingsPage() {
     <div>
       <PageHeader
         title="청구 내역"
-        description="내가 제출한 물류비용 청구서 목록입니다. 행을 더블클릭하면 상세 내역을 볼 수 있습니다. 관리자가 승인한 청구서는 수정·삭제할 수 없습니다."
+        description="내가 제출한 물류비용 청구서 목록입니다. 행을 누르면 작성 내역을 볼 수 있습니다. 관리자가 검토 완료한 청구서는 수정·삭제할 수 없습니다."
         action={
           <Button asChild>
             <Link to="/billing-compose">
@@ -166,9 +148,7 @@ function BillingsPage() {
               <BillingRow
                 key={b.id}
                 billing={b}
-                exporting={exportingId === b.id}
                 onOpen={() => openDetail(b.id)}
-                onExport={() => exportExcel(b.id)}
                 onEdit={() => setEditTarget(b)}
                 onDelete={() => setDeleteTarget(b)}
               />
@@ -182,8 +162,6 @@ function BillingsPage() {
         loading={detailLoading}
         detail={detail}
         onClose={closeDetail}
-        onExport={selectedId ? () => exportExcel(selectedId) : undefined}
-        exporting={!!selectedId && exportingId === selectedId}
       />
 
       <AlertDialog open={!!deleteTarget} onOpenChange={(open) => !open && setDeleteTarget(null)}>
@@ -282,16 +260,12 @@ function salesClaimBadgeVariant(label: BillingListRow["sales_claim_label"]) {
 
 function BillingRow({
   billing: b,
-  exporting,
   onOpen,
-  onExport,
   onEdit,
   onDelete,
 }: {
   billing: BillingListRow;
-  exporting: boolean;
   onOpen: () => void;
-  onExport: () => void;
   onEdit: () => void;
   onDelete: () => void;
 }) {
@@ -301,8 +275,8 @@ function BillingRow({
   return (
     <TableRow
       className="cursor-pointer"
-      onDoubleClick={onOpen}
-      title="더블클릭하여 상세 보기"
+      onClick={onOpen}
+      title="클릭하여 작성 내역 보기"
     >
       <TableCell className="font-medium">{b.billing_month}</TableCell>
       <TableCell>{b.shipper?.name ?? "-"}</TableCell>
@@ -336,53 +310,32 @@ function BillingRow({
       </TableCell>
       <TableCell className="tabular-nums">{formatPaidAt(b)}</TableCell>
       <TableCell>
-        <div className="flex justify-end gap-1">
-          <Button
-            variant="ghost"
-            size="icon"
-            title="엑셀 다운로드"
-            disabled={exporting}
-            onClick={(e) => {
-              e.stopPropagation();
-              onExport();
-            }}
-          >
-            <Download className="size-4" />
-          </Button>
-          {editable ? (
-            <>
-              <Button
-                variant="ghost"
-                size="icon"
-                title="수정 (청구서 작성으로 돌아가기)"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onEdit();
-                }}
-              >
-                <Pencil className="size-4" />
-              </Button>
-              <Button
-                variant="ghost"
-                size="icon"
-                title="삭제"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onDelete();
-                }}
-              >
-                <Trash2 className="size-4" />
-              </Button>
-            </>
-          ) : (
-            <span
-              className="inline-flex size-9 items-center justify-center text-muted-foreground"
-              title="관리자가 승인한 청구서는 수정·삭제할 수 없습니다"
+        {editable ? (
+          <div className="flex justify-end gap-1">
+            <Button
+              variant="ghost"
+              size="icon"
+              title="수정 (청구서 작성으로 돌아가기)"
+              onClick={(e) => {
+                e.stopPropagation();
+                onEdit();
+              }}
             >
-              <Lock className="size-4" />
-            </span>
-          )}
-        </div>
+              <Pencil className="size-4" />
+            </Button>
+            <Button
+              variant="ghost"
+              size="icon"
+              title="삭제"
+              onClick={(e) => {
+                e.stopPropagation();
+                onDelete();
+              }}
+            >
+              <Trash2 className="size-4" />
+            </Button>
+          </div>
+        ) : null}
       </TableCell>
     </TableRow>
   );

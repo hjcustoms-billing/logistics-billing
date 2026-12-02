@@ -1,5 +1,4 @@
 import { BillingDetailItemsTable } from "@/components/billing-detail-items-table";
-import { BillingInvoiceFilesDownloadButton } from "@/components/billing-invoice-files-download-button";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -10,7 +9,7 @@ import {
 } from "@/components/ui/dialog";
 import { formatIssueDate, formatKRW, labelOf, BILLING_STATUSES } from "@/lib/domain";
 import { teamNameFromBilling, type BillingDetail } from "@/lib/billing-queries";
-import { ClipboardCheck, Download } from "lucide-react";
+import { ClipboardCheck } from "lucide-react";
 
 function Info({ label, value }: { label: string; value: string }) {
   return (
@@ -26,15 +25,11 @@ export function BillingDetailDialog({
   loading,
   detail,
   onClose,
-  onExport,
-  exporting,
 }: {
   open: boolean;
   loading: boolean;
   detail: BillingDetail | undefined;
   onClose: () => void;
-  onExport?: () => void;
-  exporting?: boolean;
 }) {
   return (
     <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
@@ -42,7 +37,7 @@ export function BillingDetailDialog({
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <ClipboardCheck className="size-5" />
-            청구서 상세
+            작성 내역
           </DialogTitle>
         </DialogHeader>
 
@@ -85,13 +80,9 @@ export function BillingDetailDialog({
         )}
 
         <DialogFooter>
-          <BillingInvoiceFilesDownloadButton detail={detail} />
-          {onExport && (
-            <Button onClick={onExport} disabled={exporting || !detail}>
-              <Download className="size-4" />
-              {exporting ? "다운로드 중..." : "청구서 엑셀"}
-            </Button>
-          )}
+          <Button type="button" variant="outline" onClick={onClose}>
+            닫기
+          </Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
