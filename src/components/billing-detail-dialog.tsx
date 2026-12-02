@@ -10,6 +10,7 @@ import {
 import { formatIssueDate, formatKRW, labelOf, BILLING_STATUSES } from "@/lib/domain";
 import { teamNameFromBilling, type BillingDetail } from "@/lib/billing-queries";
 import { ClipboardCheck } from "lucide-react";
+import type { ReactNode } from "react";
 
 function Info({ label, value }: { label: string; value: string }) {
   return (
@@ -25,11 +26,15 @@ export function BillingDetailDialog({
   loading,
   detail,
   onClose,
+  extra,
+  footer,
 }: {
   open: boolean;
   loading: boolean;
   detail: BillingDetail | undefined;
   onClose: () => void;
+  extra?: ReactNode;
+  footer?: ReactNode;
 }) {
   return (
     <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
@@ -76,10 +81,12 @@ export function BillingDetailDialog({
             )}
 
             <BillingDetailItemsTable items={detail.items} />
+            {extra}
           </div>
         )}
 
         <DialogFooter>
+          {footer}
           <Button type="button" variant="outline" onClick={onClose}>
             닫기
           </Button>
