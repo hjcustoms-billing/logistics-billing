@@ -75,7 +75,7 @@ export function BillingDetailItemsTable({ items }: { items: BillingItemRow[] }) 
                   <TableCell className="text-right tabular-nums font-medium">
                     {formatKRW(item.total_amount)}
                   </TableCell>
-                  <TableCell className="text-sm text-muted-foreground max-w-[180px] truncate">
+                  <TableCell className="min-w-[240px] text-sm text-muted-foreground whitespace-normal break-keep">
                     {payeeLabelOf(item)}
                   </TableCell>
                   <TableCell>
