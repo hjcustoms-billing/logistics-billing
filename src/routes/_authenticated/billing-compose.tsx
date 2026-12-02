@@ -9,7 +9,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Textarea } from "@/components/ui/textarea";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -35,7 +35,7 @@ import {
 import { BankSelect } from "@/components/bank-select";
 import { accountMatchesBank, fetchBanks, type Bank } from "@/lib/bank-queries";
 import { InvoiceFileNamePopover } from "@/components/invoice-file-name-popover";
-import { Upload, FolderUp, Sparkles, ChevronRight, ChevronLeft, CheckCircle2, Check, Trash2, Building2, Landmark, Copy, ChevronsUpDown } from "lucide-react";
+import { Upload, FolderUp, Sparkles, ChevronRight, ChevronLeft, CheckCircle2, Check, Trash2, Building2, Landmark, Copy, ChevronsUpDown, PenLine } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { storeInvoiceFile } from "@/lib/invoice-files";
@@ -2529,7 +2529,9 @@ function BillingComposePage() {
       };
 
       if (!input.id) {
-        throw new Error("매입계산서는 OCR 업로드로만 등록할 수 있습니다. W/F(대납비용)만 수기 입력하세요.");
+        if (!shipperId) throw new Error("화주를 먼저 선택하세요");
+        const created = await registerInvoices([input], "매입계산서를 수기로 등록했습니다");
+        return created > 0 ? { mode: "create" as const } : { mode: "blocked" as const };
       }
       if (approvedInvoiceIds.has(input.id)) throw new Error("관리자가 승인한 매입계산서는 수정할 수 없습니다");
       if (usedInvoiceIds.has(input.id)) throw new Error("청구에 사용된 계산서는 수정할 수 없습니다");
@@ -2553,6 +2555,10 @@ function BillingComposePage() {
     },
     onSuccess: (result) => {
       if (result.mode === "blocked") return;
+      if (result.mode === "create") {
+        setDraft(null);
+        return;
+      }
       const { id, item } = result;
       setLines((prev) => {
         if (!prev[id]) return prev;
@@ -2570,7 +2576,7 @@ function BillingComposePage() {
       toast.success("매입계산서를 수정했습니다");
       setDraft(null);
     },
-    onError: (e: unknown) => toast.error("수정 실패", { description: errorToMessage(e) }),
+    onError: (e: unknown) => toast.error("저장 실패", { description: errorToMessage(e) }),
   });
 
   const deleteInvoices = useMutation({
@@ -3371,6 +3377,28 @@ function BillingComposePage() {
                 </span>
               </Button>
             </label>
+            <Button variant="outline" disabled={ocrLoading || !shipperId} onClick={() => setDraft({})}>
+              <PenLine className="size-4" />
+              수기 입력
+            </Button>
+            <Dialog open={!!draft} onOpenChange={(open) => !open && setDraft(null)}>
+              <DialogContent>
+                <DialogHeader>
+                  <DialogTitle>{draft?.id ? "매입계산서 수정" : "매입계산서 수기 입력"}</DialogTitle>
+                  <DialogDescription>
+                    작성일이 청구월({formatYearMonth(billingMonth)})인 매입계산서만 등록할 수 있습니다.
+                  </DialogDescription>
+                </DialogHeader>
+                {draft && (
+                  <ManualInvoiceForm
+                    key={draft.id ?? "new"}
+                    draft={draft}
+                    pending={saveInvoice.isPending}
+                    onSubmit={(input) => saveInvoice.mutate(input)}
+                  />
+                )}
+              </DialogContent>
+            </Dialog>
             {ocrRequiredFieldHistory.length > 0 && (
               <Button
                 variant="outline"
