@@ -9,7 +9,9 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { markAdminPasswordOk, clearAdminPasswordOk, useAdminPasswordOk } from "@/lib/admin-session";
 import { fetchUsedPurchaseInvoiceIds } from "@/lib/billing-queries";
-import { formatKRW, formatYearMonth, isIssueDateInMonth } from "@/lib/domain";
+import { formatKRW, formatYearMonth, previousMonthYm } from "@/lib/domain";
+import { defaultComposeBillingMonth } from "@/lib/billing-month-cutoffs";
+import { getBillingMonthCutoffs } from "@/lib/billing-month-cutoffs.functions";
 import { isAdminProfile, useMyProfile } from "@/lib/user-admin-queries";
 import { Receipt, FileText, Wallet, CircleDollarSign, PenLine } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
@@ -53,10 +55,16 @@ function Dashboard() {
     },
   });
 
+  const { data: billingMonthCutoffs, isFetched: cutoffsFetched } = useQuery({
+    queryKey: ["billing_month_cutoffs", "all"],
+    queryFn: () => getBillingMonthCutoffs(),
+  });
+  const billingMonth = defaultComposeBillingMonth(billingMonthCutoffs ?? [], previousMonthYm(month), month);
+
   const { data: unbilledByShipper = [], isFetching: unbilledFetching } = useQuery({
-    queryKey: ["dashboard", "my-unbilled", authUser?.id, month],
-    enabled: !!authUser?.id,
-    queryFn: () => fetchMyUnbilledByShipper(authUser!.id, month),
+    queryKey: ["dashboard", "my-unbilled", authUser?.id, billingMonth],
+    enabled: !!authUser?.id && cutoffsFetched,
+    queryFn: () => fetchMyUnbilledByShipper(authUser!.id, billingMonth),
   });
   const unbilledCount = unbilledByShipper.reduce((sum, group) => sum + group.count, 0);
   const unbilledTotal = unbilledByShipper.reduce((sum, group) => sum + group.total, 0);
@@ -101,14 +109,14 @@ function Dashboard() {
             <p className="mt-1 text-sm text-muted-foreground">
               내가 등록하고 아직 청구하지 않은 매입만 화주별로 모았습니다.
               {unbilledCount > 0
-                ? ` 마감된 달의 미청구 매입은 ${formatYearMonth(month)} 청구서의 미청구 매입(노란색)으로 들어가고, 청구 확인에서 청구일자를 고릅니다.`
-                : " 이번 달에 청구할 미청구 매입이 없습니다."}
+                ? ` ${formatYearMonth(billingMonth)} 청구서 하단의 미청구 매입(노란색)에 표시되고, 청구 확인에서 청구일자를 고릅니다.`
+                : " 청구할 미청구 매입이 없습니다."}
             </p>
           </div>
           <Button asChild>
-            <Link to="/billing-compose" search={{ month }}>
+            <Link to="/billing-compose" search={{ unbilled: "1" }}>
               <PenLine className="size-4" />
-              이번 달 청구하기
+              {formatYearMonth(billingMonth)} 청구하기
             </Link>
           </Button>
         </div>
@@ -134,8 +142,8 @@ function Dashboard() {
                   <div className="flex items-center gap-3">
                     <span className="text-sm font-semibold tabular-nums">{formatKRW(group.total)}원</span>
                     <Button variant="outline" size="sm" asChild>
-                      <Link to="/billing-compose" search={{ month, shipper: group.shipperId }}>
-                        {formatYearMonth(month)}에 청구
+                      <Link to="/billing-compose" search={{ unbilled: "1", shipper: group.shipperId }}>
+                        {formatYearMonth(billingMonth)}에 청구
                       </Link>
                     </Button>
                   </div>
@@ -198,7 +206,7 @@ async function fetchMyUnbilledByShipper(userId: string, month: string): Promise<
     (inv) =>
       !!inv.shipper_id &&
       !usedIds.has(inv.id) &&
-      !isIssueDateInMonth(inv.issue_date, month),
+      inv.issue_date.slice(0, 7) < month,
   );
   const shipperIds = [...new Set(rows.map((inv) => inv.shipper_id as string))];
   const names = new Map<string, string>();

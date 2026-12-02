@@ -94,6 +94,28 @@ export function listOpenBillingMonths(
   return [...months].sort((a, b) => a.localeCompare(b));
 }
 
+/** 청구서 작성 기본 청구월: 열린 달 중 마감일이 아직 지나지 않은 가장 이른 달 */
+export function defaultComposeBillingMonth(
+  rows: BillingMonthCutoffRow[],
+  previousYm: string,
+  currentYm: string,
+  nowMs = Date.now(),
+) {
+  const open = listOpenBillingMonths(rows, previousYm, currentYm, nowMs);
+  const byMonth = new Map<string, BillingMonthCutoffRow>();
+  for (const row of rows) {
+    const ym = normalizeBillingYm(row.billing_month);
+    if (ym) byMonth.set(ym, row);
+  }
+  const beforeCutoff = open.find((ym) => {
+    const row = byMonth.get(ym);
+    return !row || !isBillingMonthClosed(effectiveBillingMonthCutoffAt(row), nowMs);
+  });
+  if (beforeCutoff) return beforeCutoff;
+  if (open.includes(previousYm)) return previousYm;
+  return open[open.length - 1] ?? previousYm;
+}
+
 /** 환경설정에서 마감 여부를 YES로 저장한 청구월. 마감일이 지났어도 YES가 아니면 열린 달이다. */
 export function closedBillingMonths(rows: BillingMonthCutoffRow[]) {
   return new Set(

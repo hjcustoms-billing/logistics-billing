@@ -25,7 +25,7 @@ import { Command, CommandGroup, CommandInput, CommandItem, CommandList } from "@
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { formatAccountNumber, formatAmountInput, formatBusinessNo, formatIssueDate, formatKRW, formatYearMonth, isIssueDateInMonth, labelOf, PAYMENT_TYPES, previousMonthYm, vatMismatchClass, VIRTUAL_ACCOUNT_BANK } from "@/lib/domain";
-import { closedBillingMonths, listOpenBillingMonths } from "@/lib/billing-month-cutoffs";
+import { closedBillingMonths, defaultComposeBillingMonth, listOpenBillingMonths } from "@/lib/billing-month-cutoffs";
 import { getBillingMonthCutoffs } from "@/lib/billing-month-cutoffs.functions";
 import {
   SALES_INVOICE_ISSUE_SCHEDULED,
@@ -100,8 +100,8 @@ import {
 } from "@/lib/purchase-invoice-insert";
 
 export const Route = createFileRoute("/_authenticated/billing-compose")({
-  validateSearch: (search: Record<string, unknown>): { month?: string; shipper?: string } => ({
-    month: typeof search.month === "string" && /^\d{4}-\d{2}$/.test(search.month) ? search.month : undefined,
+  validateSearch: (search: Record<string, unknown>): { unbilled?: string; shipper?: string } => ({
+    unbilled: search.unbilled === "1" || search.unbilled === 1 ? "1" : undefined,
     shipper: typeof search.shipper === "string" && search.shipper.trim() ? search.shipper : undefined,
   }),
   component: BillingComposePage,
@@ -602,7 +602,8 @@ function isOpenMonthCostInvoice(issueDate: string, billingMonth: string, closedM
 function BillingComposePage() {
   const navigate = useNavigate();
   const qc = useQueryClient();
-  const { month: monthFromLink, shipper: shipperFromLink } = Route.useSearch();
+  const { unbilled: unbilledFromLink, shipper: shipperFromLink } = Route.useSearch();
+  const fromUnbilledLink = !!unbilledFromLink || !!shipperFromLink;
   const today = new Date().toISOString().slice(0, 10);
   const currentYearMonth = today.slice(0, 7);
   const previousYearMonth = previousMonthYm(currentYearMonth);
@@ -625,7 +626,7 @@ function BillingComposePage() {
   const callOcr = parseTaxInvoice;
   const callGetBillingMonthCutoffs = getBillingMonthCutoffs;
 
-  const [billingMonth, setBillingMonth] = useState(currentYearMonth);
+  const [billingMonth, setBillingMonth] = useState(previousYearMonth);
   const [billingMonthRestoredFromDraft, setBillingMonthRestoredFromDraft] = useState(false);
   const [managerName, setManagerName] = useState("");
   const [teamName, setTeamName] = useState("");
@@ -868,11 +869,10 @@ function BillingComposePage() {
     [billingMonthCutoffsAll],
   );
 
-  const defaultBillingMonth = useMemo(() => {
-    if (availableBillingMonths.includes(currentYearMonth)) return currentYearMonth;
-    if (availableBillingMonths.includes(previousYearMonth)) return previousYearMonth;
-    return availableBillingMonths[availableBillingMonths.length - 1] ?? currentYearMonth;
-  }, [availableBillingMonths, currentYearMonth, previousYearMonth]);
+  const defaultBillingMonth = useMemo(
+    () => defaultComposeBillingMonth(billingMonthCutoffsAll, previousYearMonth, currentYearMonth),
+    [billingMonthCutoffsAll, currentYearMonth, previousYearMonth],
+  );
 
   const appliedDefaultBillingMonthRef = useRef(false);
 
@@ -956,7 +956,7 @@ function BillingComposePage() {
         if (saved) {
           hadComposeDraftRef.current = true;
           applySavedDraft(saved);
-          if (!monthFromLink && !shipperFromLink) {
+          if (!fromUnbilledLink) {
             toast.message("작성 중이던 내용을 불러왔습니다");
           }
         }
@@ -969,24 +969,38 @@ function BillingComposePage() {
     return () => {
       cancelled = true;
     };
-  }, [authFetched, authUser?.id, draftHydrated, monthFromLink, shipperFromLink]);
+  }, [authFetched, authUser?.id, draftHydrated, fromUnbilledLink]);
 
+  const appliedUnbilledLinkRef = useRef(false);
+  const unbilledSectionRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (!draftHydrated) return;
-    if (!monthFromLink && !shipperFromLink) return;
+    if (!draftHydrated || !fromUnbilledLink || appliedUnbilledLinkRef.current) return;
+    if (billingMonthCutoffsLoading || availableBillingMonths.length === 0) return;
+    appliedUnbilledLinkRef.current = true;
     setStep("1");
-    if (shipperFromLink) {
+    setBillingMonth(defaultBillingMonth);
+    setBillingMonthRestoredFromDraft(true);
+    if (shipperFromLink && shipperFromLink !== shipperId) {
       setShipperId(shipperFromLink);
       setSelectedIds((prev) => new Set([...prev].filter((entryId) => isFireInsuranceEntryId(entryId))));
       setSelectedUnbilledIds(new Set());
       setSalesBillingIds(new Set());
       setPayeeBulkIds(new Set());
     }
-    if (monthFromLink) {
-      setBillingMonth(monthFromLink);
-      setBillingMonthRestoredFromDraft(true);
+    if (shipperFromLink) {
+      window.setTimeout(() => {
+        unbilledSectionRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+      }, 400);
     }
-  }, [draftHydrated, monthFromLink, shipperFromLink]);
+  }, [
+    draftHydrated,
+    fromUnbilledLink,
+    shipperFromLink,
+    shipperId,
+    billingMonthCutoffsLoading,
+    availableBillingMonths,
+    defaultBillingMonth,
+  ]);
 
   const draftInput: BillingComposeDraftInput = {
     step,
@@ -2967,7 +2981,7 @@ function BillingComposePage() {
   });
 
   const unbilledSection = (
-      <div className="space-y-3 rounded-2xl border border-amber-200 bg-amber-50/80 dark:border-amber-900 dark:bg-amber-950/30 p-4">
+      <div ref={unbilledSectionRef} className="scroll-mt-4 space-y-3 rounded-2xl border border-amber-200 bg-amber-50/80 dark:border-amber-900 dark:bg-amber-950/30 p-4">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
           <div>
             <h3 className="text-sm font-semibold text-amber-950 dark:text-amber-100">
