@@ -3795,7 +3795,7 @@ function BillingComposePage() {
                       />
                     ) : (
                       <Input
-                        className="h-10 font-mono text-sm"
+                        className="h-10 text-sm tabular-nums"
                         placeholder="계좌번호 입력"
                         value={formatAccountNumber(bulkPayeeBank, bulkPayeeAccount)}
                         disabled={!bulkPayeeBank}
@@ -3975,7 +3975,7 @@ function BillingComposePage() {
                               />
                             ) : (
                               <Input
-                                className="h-9 font-mono text-sm"
+                                className="h-9 text-sm tabular-nums"
                                 placeholder="계좌번호"
                                 value={formatAccountNumber(payeeBankName, line.payee_account_number)}
                                 disabled={!payeeBankName}
@@ -4023,7 +4023,7 @@ function BillingComposePage() {
                         <TableCell className="text-right tabular-nums whitespace-nowrap">{formatKRW(payeeListTotals.supply)}</TableCell>
                         <TableCell className="text-right tabular-nums whitespace-nowrap">{formatKRW(payeeListTotals.vat)}</TableCell>
                         <TableCell className="text-right tabular-nums whitespace-nowrap">{formatKRW(payeeListTotals.total)}</TableCell>
-                        <TableCell colSpan={4} className="border-l border-amber-200 bg-amber-50/80 dark:border-amber-900 dark:bg-amber-950/25" />
+                        <TableCell colSpan={4} />
                       </TableRow>
                     </TableFooter>
                   )}
