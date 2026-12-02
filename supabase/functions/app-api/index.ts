@@ -423,8 +423,8 @@ const OCR_SYSTEM =
   "안 보이거나 훼손된 필수 항목은 추측하지 말고 null/빈 값으로 두세요. 합계금액이 잘려도 문제 없습니다. " +
   "지정된 JSON 스키마로만 응답하세요.";
 
-/** 유료 등급: 세금계산서 OCR은 Flash를 쓰고, 모델이 없거나 한도면 다음으로 넘어간다. */
-const DEFAULT_GEMINI_MODELS = ["gemini-3.8-flash", "gemini-3.6-flash"];
+/** 유료여도 OCR은 Lite. Flash는 thinking 때문에 한 건당 훨씬 느리다. */
+const DEFAULT_GEMINI_MODELS = ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite"];
 
 function resolveOcrModels(): { id: string; model: LanguageModel }[] {
   const googleKey = env("GOOGLE_GENERATIVE_AI_API_KEY");
@@ -524,10 +524,15 @@ async function parseTaxInvoice(input: unknown) {
         try {
           const res = await generateText({
             model,
-            maxRetries: 1,
+            maxRetries: 0,
             system: OCR_SYSTEM,
             messages: [{ role: "user", content: userContent as never }],
             experimental_output: Output.object({ schema: InvoicesResultSchema }),
+            providerOptions: {
+              google: {
+                thinkingConfig: { thinkingLevel: "MINIMAL" },
+              },
+            },
           });
           output = res.experimental_output;
           lastError = null;
