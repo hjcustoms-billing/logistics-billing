@@ -805,6 +805,10 @@ function BillingComposePage() {
     () => accounts.filter((a) => a.payment_type === "virtual_account"),
     [accounts],
   );
+  const directAccounts = useMemo(
+    () => accounts.filter((a) => a.payment_type !== "virtual_account"),
+    [accounts],
+  );
 
   // 직접 입력·이전 계좌 불러오기로 들어온 계좌번호가 등록된 가상계좌와 같으면 구분을 "옵스"로 맞춘다
   useEffect(() => {
@@ -3843,6 +3847,19 @@ function BillingComposePage() {
                       </div>
                     ) : (
                       <div className="space-y-2">
+                        <DirectAccountPicker
+                          accounts={directAccounts}
+                          banks={banks}
+                          preferredName={payeeBulkSupplierNames.length === 1 ? payeeBulkSupplierNames[0] : ""}
+                          onPick={(account) => {
+                            const bankName =
+                              banks.find((b) => accountMatchesBank(account.bank_name, b.name))?.name ??
+                              account.bank_name;
+                            setBulkPayeeBank(bankName);
+                            setBulkPayeeAccount((account.account_number ?? "").replace(/\D/g, ""));
+                            setBulkPayeeHolder(account.account_holder?.trim() || account.payee_name);
+                          }}
+                        />
                         <RecentSupplierPayeePicker
                           items={recentPayees}
                           preferredName={payeeBulkSupplierNames.length === 1 ? payeeBulkSupplierNames[0] : ""}
@@ -4753,6 +4770,111 @@ function RecentSupplierPayeePicker({
                         </span>
                         <span className="text-xs text-muted-foreground tabular-nums">
                           {formatPayeeLine(item)}
+                        </span>
+                      </div>
+                    </CommandItem>
+                  );
+                })}
+              </CommandGroup>
+            )}
+          </CommandList>
+        </Command>
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+function DirectAccountPicker({
+  accounts,
+  banks,
+  preferredName,
+  onPick,
+}: {
+  accounts: Account[];
+  banks: Bank[];
+  preferredName?: string;
+  onPick: (account: Account) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [search, setSearch] = useState("");
+  const preferred = preferredName?.trim().toLowerCase() ?? "";
+
+  const filteredAccounts = useMemo(() => {
+    const q = search.trim();
+    const matched = q
+      ? accounts.filter((a) => matchesInclusiveSearch(virtualAccountSearchHaystack(a), q))
+      : accounts;
+    if (!preferred) return matched;
+    const same: Account[] = [];
+    const others: Account[] = [];
+    for (const account of matched) {
+      const name = (account.payee_name || account.account_holder || "").trim().toLowerCase();
+      if (name && name === preferred) same.push(account);
+      else others.push(account);
+    }
+    return [...same, ...others];
+  }, [accounts, search, preferred]);
+
+  return (
+    <Popover
+      open={open}
+      onOpenChange={(next) => {
+        setOpen(next);
+        if (!next) setSearch("");
+      }}
+    >
+      <PopoverTrigger asChild>
+        <Button type="button" variant="outline" size="sm" className="h-8 w-full justify-start text-xs">
+          등록된 계좌 검색{accounts.length > 0 ? ` (${accounts.length.toLocaleString("ko-KR")})` : ""}
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent className="w-[360px] p-0" align="start" side="bottom" avoidCollisions={false}>
+        <Command shouldFilter={false}>
+          <CommandInput
+            placeholder="상호·은행·계좌·예금주 검색"
+            value={search}
+            onValueChange={setSearch}
+          />
+          <CommandList>
+            {filteredAccounts.length === 0 ? (
+              <div className="py-6 text-center text-sm text-muted-foreground px-4">
+                {accounts.length === 0
+                  ? "등록된 매입처 계좌가 없습니다. 계좌 관리에서 추가하세요."
+                  : search.trim()
+                    ? `"${search.trim()}"에 맞는 계좌가 없습니다.`
+                    : "검색 결과가 없습니다"}
+              </div>
+            ) : (
+              <CommandGroup heading={`등록된 계좌 (${filteredAccounts.length}건)`}>
+                {filteredAccounts.map((account) => {
+                  const bankName =
+                    banks.find((b) => accountMatchesBank(account.bank_name, b.name))?.name ?? account.bank_name;
+                  const sameSupplier =
+                    preferred &&
+                    (account.payee_name || account.account_holder || "").trim().toLowerCase() === preferred;
+                  return (
+                    <CommandItem
+                      key={account.id}
+                      value={account.id}
+                      onSelect={() => {
+                        onPick(account);
+                        setOpen(false);
+                        setSearch("");
+                      }}
+                    >
+                      <div className="flex flex-col gap-0.5">
+                        <span className="font-medium">
+                          {account.payee_name || account.account_holder}
+                          {sameSupplier && (
+                            <span className="ml-2 text-[10px] font-normal text-primary">동일 공급자</span>
+                          )}
+                        </span>
+                        <span className="text-xs text-muted-foreground tabular-nums">
+                          {formatPayeeLine({
+                            bank_name: bankName,
+                            account_number: account.account_number,
+                            account_holder: account.account_holder,
+                          })}
                         </span>
                       </div>
                     </CommandItem>
