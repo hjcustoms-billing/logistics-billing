@@ -41,8 +41,8 @@ type StatusFilter = "rejected" | "review" | "pending_payment" | "paid";
 const TAB_DESCRIPTIONS: Record<StatusFilter, string> = {
   rejected: "반려된 청구서와 담당자에게 전달한 수정 의견입니다",
   review: "담당자가 제출한 청구서를 검토하고, 완료하거나 반려합니다",
-  pending_payment: "관리자 검토가 끝난 청구서입니다. 매입계산서 익월 말일 다음 날 지급완료가 됩니다",
-  paid: "매입계산서 익월 말일이 지난 청구서입니다",
+  pending_payment: "관리자 검토가 끝난 청구서입니다. 매입 익월 말일에 지급되고, 말일이 휴일이면 전날에 지급완료가 됩니다",
+  paid: "매입 익월 말일(휴일이면 전날)이 지난 청구서입니다",
 };
 
 function currentYearMonth() {

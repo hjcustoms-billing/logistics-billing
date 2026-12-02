@@ -87,7 +87,116 @@ export const BILLING_STATUSES = [
   { value: "paid", label: "지급완료", tone: "success" },
 ] as const;
 
-/** 매입계산서 작성월의 다음 달 말일이 지난 다음 날. 예: 2025-12-17 → 2026-02-01, 2026-09-26 → 2026-11-01 */
+function pad2(n: number) {
+  return String(n).padStart(2, "0");
+}
+
+function formatLocalYmd(date: Date) {
+  return `${date.getFullYear()}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())}`;
+}
+
+/** 관공서 공휴일(설·추석·대체·선거 포함). 주말은 별도로 본다. */
+const KR_PUBLIC_HOLIDAYS = new Set([
+  "2024-01-01",
+  "2024-02-09",
+  "2024-02-10",
+  "2024-02-11",
+  "2024-02-12",
+  "2024-03-01",
+  "2024-04-10",
+  "2024-05-05",
+  "2024-05-06",
+  "2024-05-15",
+  "2024-06-06",
+  "2024-08-15",
+  "2024-09-16",
+  "2024-09-17",
+  "2024-09-18",
+  "2024-10-01",
+  "2024-10-03",
+  "2024-10-09",
+  "2024-12-25",
+  "2025-01-01",
+  "2025-01-28",
+  "2025-01-29",
+  "2025-01-30",
+  "2025-03-01",
+  "2025-03-03",
+  "2025-05-05",
+  "2025-05-06",
+  "2025-06-06",
+  "2025-08-15",
+  "2025-10-03",
+  "2025-10-05",
+  "2025-10-06",
+  "2025-10-07",
+  "2025-10-08",
+  "2025-10-09",
+  "2025-12-25",
+  "2026-01-01",
+  "2026-02-16",
+  "2026-02-17",
+  "2026-02-18",
+  "2026-03-01",
+  "2026-03-02",
+  "2026-05-01",
+  "2026-05-05",
+  "2026-05-24",
+  "2026-05-25",
+  "2026-06-03",
+  "2026-06-06",
+  "2026-07-17",
+  "2026-08-15",
+  "2026-08-17",
+  "2026-09-24",
+  "2026-09-25",
+  "2026-09-26",
+  "2026-10-03",
+  "2026-10-05",
+  "2026-10-09",
+  "2026-12-25",
+  "2027-01-01",
+  "2027-02-06",
+  "2027-02-07",
+  "2027-02-08",
+  "2027-02-09",
+  "2027-03-01",
+  "2027-05-01",
+  "2027-05-03",
+  "2027-05-05",
+  "2027-05-13",
+  "2027-06-06",
+  "2027-07-17",
+  "2027-07-19",
+  "2027-08-15",
+  "2027-08-16",
+  "2027-09-14",
+  "2027-09-15",
+  "2027-09-16",
+  "2027-10-03",
+  "2027-10-04",
+  "2027-10-09",
+  "2027-10-11",
+  "2027-12-25",
+  "2027-12-27",
+]);
+
+function isKoreanHoliday(date: Date) {
+  const day = date.getDay();
+  if (day === 0 || day === 6) return true;
+  return KR_PUBLIC_HOLIDAYS.has(formatLocalYmd(date));
+}
+
+/** 말일이 토·일·공휴일이면 직전 평일 */
+function previousOpenBankingDay(date: Date) {
+  const cur = new Date(date.getFullYear(), date.getMonth(), date.getDate());
+  while (isKoreanHoliday(cur)) {
+    cur.setDate(cur.getDate() - 1);
+  }
+  return formatLocalYmd(cur);
+}
+
+/** 매입 익월 말일. 말일이 휴일이면 전날. 예: 2026-09-26 → 2026-10-30 */
 export function paymentCompletesOn(issueDates: Array<string | null | undefined>): string | null {
   const dates = issueDates
     .map((value) => String(value ?? "").slice(0, 10))
@@ -97,12 +206,12 @@ export function paymentCompletesOn(issueDates: Array<string | null | undefined>)
   return paymentCompletesOnFromMonth(latest.slice(0, 7));
 }
 
-/** 청구월·작성월(YYYY-MM) 기준 지급일자. 9월 → 11월 1일 */
+/** 매입월(YYYY-MM) 기준 지급일자. 9월 → 10월 말일, 휴일이면 전날 */
 export function paymentCompletesOnFromMonth(ym: string | null | undefined): string | null {
   if (!ym || !/^\d{4}-\d{2}$/.test(ym)) return null;
   const [year, month] = ym.split("-").map(Number);
-  const on = new Date(year, month + 1, 1);
-  return `${on.getFullYear()}-${String(on.getMonth() + 1).padStart(2, "0")}-${String(on.getDate()).padStart(2, "0")}`;
+  const monthEnd = new Date(year, month + 1, 0);
+  return previousOpenBankingDay(monthEnd);
 }
 
 export function localToday(): string {

@@ -738,7 +738,7 @@ export async function updateBillingStatus(
   if (error) throw error;
 }
 
-/** 지급대기가 매입계산서 익월 말일 다음 날이 되면 지급완료로 바꾼다. */
+/** 지급대기가 매입 익월 말일(휴일이면 전날)이 되면 지급완료로 바꾼다. */
 export async function promoteDueBillingsToPaid(rows: BillingListRow[]): Promise<number> {
   const pending = rows.filter((row) => row.status === "pending_payment" && !row.paid_at);
   if (pending.length === 0) return 0;
