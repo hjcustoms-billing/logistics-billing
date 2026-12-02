@@ -528,11 +528,6 @@ async function parseTaxInvoice(input: unknown) {
             system: OCR_SYSTEM,
             messages: [{ role: "user", content: userContent as never }],
             experimental_output: Output.object({ schema: InvoicesResultSchema }),
-            providerOptions: {
-              google: {
-                thinkingConfig: { thinkingLevel: "MINIMAL" },
-              },
-            },
           });
           output = res.experimental_output;
           lastError = null;
