@@ -87,14 +87,20 @@ export const BILLING_STATUSES = [
   { value: "paid", label: "지급완료", tone: "success" },
 ] as const;
 
-/** 매입계산서 작성월의 다음 달 말일이 지난 다음 날. 예: 2025-12-17 → 2026-02-01 */
+/** 매입계산서 작성월의 다음 달 말일이 지난 다음 날. 예: 2025-12-17 → 2026-02-01, 2026-09-26 → 2026-11-01 */
 export function paymentCompletesOn(issueDates: Array<string | null | undefined>): string | null {
   const dates = issueDates
     .map((value) => String(value ?? "").slice(0, 10))
     .filter((value) => /^\d{4}-\d{2}-\d{2}$/.test(value));
   if (dates.length === 0) return null;
   const latest = dates.sort().at(-1)!;
-  const [year, month] = latest.split("-").map(Number);
+  return paymentCompletesOnFromMonth(latest.slice(0, 7));
+}
+
+/** 청구월·작성월(YYYY-MM) 기준 지급일자. 9월 → 11월 1일 */
+export function paymentCompletesOnFromMonth(ym: string | null | undefined): string | null {
+  if (!ym || !/^\d{4}-\d{2}$/.test(ym)) return null;
+  const [year, month] = ym.split("-").map(Number);
   const on = new Date(year, month + 1, 1);
   return `${on.getFullYear()}-${String(on.getMonth() + 1).padStart(2, "0")}-${String(on.getDate()).padStart(2, "0")}`;
 }

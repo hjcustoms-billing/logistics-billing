@@ -712,7 +712,12 @@ export function isBillingItemPaymentReady(item: BillingItemRow) {
   return item.sales_confirm_status === "completed" || (!!item.sales_confirmed_at && !item.sales_confirm_status);
 }
 
-export async function updateBillingStatus(id: string, status: string, reviewComment?: string | null) {
+export async function updateBillingStatus(
+  id: string,
+  status: string,
+  reviewComment?: string | null,
+  paidAt?: string | null,
+) {
   const patch: { status: string; review_comment?: string | null; paid_at?: string | null } = { status };
   if (status === "rejected") {
     const comment = reviewComment?.trim() ?? "";
@@ -721,7 +726,7 @@ export async function updateBillingStatus(id: string, status: string, reviewComm
   } else if (status === "review" || status === "pending_payment") {
     patch.review_comment = null;
   }
-  if (status === "paid") patch.paid_at = new Date().toISOString();
+  if (status === "paid") patch.paid_at = paidAt || localToday();
   else if (status !== "pending_payment") patch.paid_at = null;
   const { error } = await supabase.from("billings").update(patch as never).eq("id", id);
   if (error && isMissingPaidAtColumn(error)) {
@@ -760,7 +765,13 @@ export async function promoteDueBillingsToPaid(rows: BillingListRow[]): Promise<
     return completesOn != null && today >= completesOn;
   });
   if (due.length === 0) return 0;
-  await Promise.all(due.map((row) => updateBillingStatus(row.id, "paid")));
+  await Promise.all(
+    due.map((row) => {
+      const dates = datesByBilling.get(row.id) ?? [];
+      const paidAt = paymentCompletesOn(dates.length > 0 ? dates : [row.issue_date]) ?? localToday();
+      return updateBillingStatus(row.id, "paid", null, paidAt);
+    }),
+  );
   return due.length;
 }
 

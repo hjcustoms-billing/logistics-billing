@@ -17,7 +17,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { BILLING_STATUSES, formatIssueDate, formatKRW, formatYearMonth, labelOf } from "@/lib/domain";
+import { BILLING_STATUSES, formatIssueDate, formatKRW, formatYearMonth, labelOf, paymentCompletesOnFromMonth } from "@/lib/domain";
 import { errorToMessage, isMissingOwnerUserIdColumn } from "@/lib/errors";
 import { isBillingEditable, reopenBillingAsDraft } from "@/lib/billing-reopen";
 import { loadBillingComposeDraft } from "@/lib/billing-compose-draft";
@@ -258,7 +258,7 @@ function BillingsPage() {
 
 function formatPaidAt(b: BillingListRow) {
   if (b.status !== "paid") return "-";
-  return formatIssueDate(b.paid_at || b.updated_at) || "-";
+  return formatIssueDate(paymentCompletesOnFromMonth(b.billing_month) || b.paid_at || b.updated_at) || "-";
 }
 
 function salesClaimBadgeVariant(label: BillingListRow["sales_claim_label"]) {

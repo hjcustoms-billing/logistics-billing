@@ -7,7 +7,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { formatIssueDate, formatKRW, labelOf, BILLING_STATUSES } from "@/lib/domain";
+import { formatIssueDate, formatKRW, labelOf, BILLING_STATUSES, paymentCompletesOn, paymentCompletesOnFromMonth } from "@/lib/domain";
 import { teamNameFromBilling, type BillingDetail } from "@/lib/billing-queries";
 import { ClipboardCheck } from "lucide-react";
 import type { ReactNode } from "react";
@@ -62,7 +62,16 @@ export function BillingDetailDialog({
               <Info label="제출일" value={detail.created_at.slice(0, 10)} />
               <Info
                 label="지급일자"
-                value={detail.status === "paid" ? formatIssueDate(detail.paid_at || detail.updated_at) || "-" : "-"}
+                value={
+                  detail.status === "paid"
+                    ? formatIssueDate(
+                        paymentCompletesOn(detail.items.map((item) => item.invoice?.issue_date)) ||
+                          paymentCompletesOnFromMonth(detail.billing_month) ||
+                          detail.paid_at ||
+                          detail.updated_at,
+                      ) || "-"
+                    : "-"
+                }
               />
             </div>
 
