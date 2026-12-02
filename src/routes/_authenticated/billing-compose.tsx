@@ -1837,7 +1837,7 @@ function BillingComposePage() {
     }
 
     if (!options?.quiet) {
-      const unbilledNote = unbilledTargets.length > 0 ? ` · 미청구 ${unbilledTargets.length}건 포함` : "";
+      const unbilledNote = unbilledTargets.length > 0 ? ` · 당월 외 ${unbilledTargets.length}건 포함` : "";
       toast.success(
         `${combinedCount}건에 청구일·청구금액을 적용했습니다${unbilledNote}${scheduled ? " (발행예정: 매입 총합계 자동 입력)" : ""}`,
       );
@@ -1967,7 +1967,7 @@ function BillingComposePage() {
   function rejectOutOfBillingMonthSelection() {
     if (selectedOutOfMonthInvoices.length === 0) return false;
     toast.error(
-      `청구월(${formatYearMonth(billingMonth)})과 작성일이 다른 매입계산서는 이 청구서에 포함할 수 없습니다. 미청구 매입에서만 확인하세요.`,
+      `청구월(${formatYearMonth(billingMonth)})과 작성일이 다른 매입계산서는 이 청구서에 포함할 수 없습니다. 당월 외 매입에서만 확인하세요.`,
     );
     return true;
   }
@@ -2490,7 +2490,7 @@ function BillingComposePage() {
     }
     if (outsideMonth.length > 0) {
       setNoticeMessage(
-        `${outsideMonth.length}건은 청구월(${formatYearMonth(billingMonth)})이 아니라 미청구 매입으로 등록했습니다.`,
+        `${outsideMonth.length}건은 청구월(${formatYearMonth(billingMonth)})이 아니라 당월 외 매입으로 등록했습니다.`,
       );
     }
     const matchNote = matchedCount > 0 ? ` · 거래처 매칭 ${matchedCount}건` : "";
@@ -3022,7 +3022,7 @@ function BillingComposePage() {
         <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
           <div>
             <h3 className="text-sm font-semibold text-red-950 dark:text-red-100">
-              미청구 매입 {unbilledInvoices.length}건
+              당월 외 매입 {unbilledInvoices.length}건
             </h3>
             <p className="text-sm text-muted-foreground mt-1 tabular-nums">
               매입 총합계 {formatKRW(unbilledInvoiceStats.total)}
@@ -3055,7 +3055,7 @@ function BillingComposePage() {
                       unbilledInvoices.every((inv) => selectedUnbilledIds.has(inv.id))
                     }
                     onCheckedChange={(v) => toggleSelectAllUnbilled(v === true)}
-                    aria-label="미청구 매입 전체 선택"
+                    aria-label="당월 외 매입 전체 선택"
                   />
                 </TableHead>
                 <TableHead className="w-10 text-center whitespace-nowrap">연번</TableHead>
@@ -3092,7 +3092,7 @@ function BillingComposePage() {
                     <Checkbox
                       checked={checked}
                       onCheckedChange={(v) => toggleUnbilledInvoice(inv.id, v === true)}
-                      aria-label={`${inv.supplier_name} 미청구 매입 선택`}
+                      aria-label={`${inv.supplier_name} 당월 외 매입 선택`}
                     />
                   </TableCell>
                   <TableCell className="text-center text-muted-foreground tabular-nums whitespace-nowrap">{idx + 1}</TableCell>
@@ -3299,7 +3299,7 @@ function BillingComposePage() {
         >
           {!shipperId && (
             <p className="rounded-lg border border-dashed bg-muted/30 px-4 py-3 text-sm text-muted-foreground">
-              상단에서 화주를 선택하면 당월 매입·미청구 매입이 표시됩니다.
+              상단에서 화주를 선택하면 당월 매입·당월 외 매입이 표시됩니다.
             </p>
           )}
           {ocrLoading && (
@@ -4336,7 +4336,7 @@ function BillingComposePage() {
       <AlertDialog open={unbilledSubmitWarningOpen} onOpenChange={setUnbilledSubmitWarningOpen}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>미청구 매입이 아직 {remainingUnbilledInvoices.length}건 남아 있습니다</AlertDialogTitle>
+            <AlertDialogTitle>당월 외 매입이 아직 {remainingUnbilledInvoices.length}건 남아 있습니다</AlertDialogTitle>
             <AlertDialogDescription asChild>
               <div className="space-y-3 text-sm text-muted-foreground">
                 <p>

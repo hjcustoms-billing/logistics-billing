@@ -157,11 +157,129 @@ function isRealSalesClaimDate(value: string | null | undefined) {
   return /^\d{4}-\d{2}-\d{2}$/.test(value ?? "");
 }
 
-function isSalesClaimBilled(item: {
+export function isSalesClaimBilled(item: {
   sales_confirm_status?: string | null;
   sales_confirmed_at?: string | null;
 }) {
   return item.sales_confirm_status === "completed" || (!!item.sales_confirmed_at && !item.sales_confirm_status);
+}
+
+function relatedName(value: { name: string } | { name: string }[] | null | undefined) {
+  if (!value) return "";
+  return Array.isArray(value) ? value[0]?.name ?? "" : value.name;
+}
+
+function relatedInvoice(
+  value:
+    | { issue_date: string; supplier_name: string }
+    | { issue_date: string; supplier_name: string }[]
+    | null
+    | undefined,
+) {
+  if (!value) return null;
+  return Array.isArray(value) ? value[0] ?? null : value;
+}
+
+export type PendingScheduledSalesGroup = {
+  shipperId: string;
+  shipperName: string;
+  count: number;
+  total: number;
+  items: {
+    id: string;
+    billingId: string;
+    issueDate: string;
+    supplierName: string;
+    supply: number;
+    vat: number;
+    total: number;
+  }[];
+};
+
+/** 제출한 청구서 중 매출 청구일자를 발행예정(또는 미기재)으로 둔 미청구 건 */
+export async function fetchMyPendingScheduledSales(userId: string): Promise<PendingScheduledSalesGroup[]> {
+  const { data: billings, error: billingError } = await supabase
+    .from("billings")
+    .select("id,status,issue_date,shipper_id,shipper:companies!billings_shipper_id_fkey(name)")
+    .eq("owner_user_id", userId);
+  if (billingError) {
+    if (isMissingOwnerUserIdColumn(billingError)) return [];
+    throw billingError;
+  }
+  const billingRows = ((billings ?? []) as {
+    id: string;
+    status: string | null;
+    issue_date: string | null;
+    shipper_id: string | null;
+    shipper: { name: string } | { name: string }[] | null;
+  }[]).filter((row) => row.status && row.status !== "draft");
+  if (billingRows.length === 0) return [];
+
+  const billingById = new Map(billingRows.map((row) => [row.id, row]));
+  const ids = billingRows.map((row) => row.id);
+  const fullSelect =
+    "id,billing_id,supply_amount,vat_amount,total_amount,sales_invoice_issue_date,sales_confirm_status,sales_confirmed_at,supplier:companies!billing_items_supplier_id_fkey(name),invoice:purchase_invoices!billing_items_purchase_invoice_id_fkey(issue_date,supplier_name)";
+  const baseSelect =
+    "id,billing_id,supply_amount,vat_amount,total_amount,sales_invoice_issue_date,sales_confirmed_at,supplier:companies!billing_items_supplier_id_fkey(name),invoice:purchase_invoices!billing_items_purchase_invoice_id_fkey(issue_date,supplier_name)";
+  let { data, error } = await supabase.from("billing_items").select(fullSelect).in("billing_id", ids);
+  if (error && (isMissingBillingItemsSalesColumn(error) || error.message?.includes("sales_confirm_status"))) {
+    ({ data, error } = await supabase.from("billing_items").select(baseSelect).in("billing_id", ids));
+  }
+  if (error) throw error;
+
+  const groups = new Map<string, PendingScheduledSalesGroup>();
+  for (const raw of data ?? []) {
+    const item = raw as {
+      id: string;
+      billing_id: string;
+      supply_amount: number;
+      vat_amount: number;
+      total_amount: number;
+      sales_invoice_issue_date: string | null;
+      sales_confirm_status?: string | null;
+      sales_confirmed_at?: string | null;
+      supplier: { name: string } | { name: string }[] | null;
+      invoice: { issue_date: string; supplier_name: string } | { issue_date: string; supplier_name: string }[] | null;
+    };
+    const pendingScheduled =
+      (isSalesIssueScheduled(item.sales_invoice_issue_date) || !item.sales_invoice_issue_date) &&
+      !isSalesClaimBilled(item);
+    if (!pendingScheduled) continue;
+    const billing = billingById.get(item.billing_id);
+    if (!billing) continue;
+    const shipperId = billing.shipper_id || "__none__";
+    const invoice = relatedInvoice(item.invoice);
+    const issueDate = invoice?.issue_date || billing.issue_date || "";
+    const row = {
+      id: item.id,
+      billingId: item.billing_id,
+      issueDate,
+      supplierName: relatedName(item.supplier) || invoice?.supplier_name || "-",
+      supply: Number(item.supply_amount || 0),
+      vat: Number(item.vat_amount || 0),
+      total: Number(item.total_amount || 0),
+    };
+    const existing = groups.get(shipperId);
+    if (existing) {
+      existing.count += 1;
+      existing.total += row.total;
+      existing.items.push(row);
+    } else {
+      groups.set(shipperId, {
+        shipperId,
+        shipperName: relatedName(billing.shipper) || "화주 미지정",
+        count: 1,
+        total: row.total,
+        items: [row],
+      });
+    }
+  }
+  for (const group of groups.values()) {
+    group.items.sort(
+      (a, b) => a.issueDate.localeCompare(b.issueDate) || a.supplierName.localeCompare(b.supplierName, "ko"),
+    );
+  }
+  return [...groups.values()].sort((a, b) => b.total - a.total || a.shipperName.localeCompare(b.shipperName, "ko"));
 }
 
 export function salesClaimLabelForItems(

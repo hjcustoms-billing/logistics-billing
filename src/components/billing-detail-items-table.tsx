@@ -1,6 +1,6 @@
 import { InvoiceFileButton } from "@/components/invoice-file-button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import type { BillingItemRow } from "@/lib/billing-queries";
+import { isSalesClaimBilled, type BillingItemRow } from "@/lib/billing-queries";
 import { BILLING_SALES_COLUMNS_SETUP_HINT } from "@/lib/errors";
 import { formatIssueDate, formatKRW } from "@/lib/domain";
 import { formatSalesIssueDateDisplay, isSalesIssueScheduled } from "@/lib/sales-invoice";
@@ -17,6 +17,13 @@ function payeeLabelOf(item: BillingItemRow) {
 
 function purchaseIssueDateOf(item: BillingItemRow) {
   return item.invoice?.issue_date ?? "";
+}
+
+function isPendingScheduledSales(item: BillingItemRow) {
+  return (
+    (isSalesIssueScheduled(item.sales_invoice_issue_date) || !item.sales_invoice_issue_date) &&
+    !isSalesClaimBilled(item)
+  );
 }
 
 function salesClaimDateOf(item: BillingItemRow) {
@@ -73,8 +80,12 @@ export function BillingDetailItemsTable({ items }: { items: BillingItemRow[] }) 
           ) : (
             rows.map((item, idx) => {
               const purchaseDate = purchaseIssueDateOf(item);
+              const pendingScheduled = isPendingScheduledSales(item);
               return (
-                <TableRow key={item.id}>
+                <TableRow
+                  key={item.id}
+                  className={pendingScheduled ? "bg-red-50/80 dark:bg-red-950/20" : undefined}
+                >
                   <TableCell>{idx + 1}</TableCell>
                   <TableCell className="tabular-nums whitespace-nowrap">
                     {purchaseDate ? formatIssueDate(purchaseDate) : "-"}
@@ -88,8 +99,8 @@ export function BillingDetailItemsTable({ items }: { items: BillingItemRow[] }) 
                   <TableCell className="min-w-[240px] text-sm text-muted-foreground whitespace-normal break-keep">
                     {payeeLabelOf(item)}
                   </TableCell>
-                  <TableCell className="tabular-nums whitespace-nowrap">
-                    {salesClaimDateOf(item)}
+                  <TableCell className={`tabular-nums whitespace-nowrap ${pendingScheduled ? "font-medium text-red-800 dark:text-red-200" : ""}`}>
+                    {pendingScheduled ? "발행예정" : salesClaimDateOf(item)}
                   </TableCell>
                   <TableCell className="text-right tabular-nums">
                     {item.sales_invoice_amount != null ? formatKRW(item.sales_invoice_amount) : "-"}

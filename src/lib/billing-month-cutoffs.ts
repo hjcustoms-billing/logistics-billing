@@ -148,7 +148,7 @@ export function listBillingMonthsFromPast(
   return [...visible].sort((a, b) => a.localeCompare(b));
 }
 
-/** 비용 항목: 마감되지 않은 청구월과 작성일이 같은 매입. 아니면 미청구 매입. */
+/** 비용 항목: 마감되지 않은 청구월과 작성일이 같은 매입. 아니면 당월 외 매입. */
 export function isOpenMonthCostInvoice(issueDate: string, billingMonth: string, closedMonths: Set<string>) {
   const issueMonth = issueDate.slice(0, 7);
   if (!/^\d{4}-\d{2}$/.test(issueMonth) || closedMonths.has(issueMonth)) return false;

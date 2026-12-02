@@ -624,7 +624,7 @@ function MonthTableSection({
                       )}
                     </div>
                   ) : (
-                    <span className="text-xs text-muted-foreground">미청구</span>
+                    <span className="text-xs text-muted-foreground">청구서 없음</span>
                   )}
                 </TableCell>
               </TableRow>

@@ -8,12 +8,10 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { markAdminPasswordOk, clearAdminPasswordOk, useAdminPasswordOk } from "@/lib/admin-session";
-import { fetchUsedPurchaseInvoiceIds } from "@/lib/billing-queries";
-import { formatIssueDate, formatKRW, previousMonthYm } from "@/lib/domain";
-import { closedBillingMonths, defaultComposeBillingMonth, isOpenMonthCostInvoice } from "@/lib/billing-month-cutoffs";
-import { getBillingMonthCutoffs } from "@/lib/billing-month-cutoffs.functions";
+import { formatIssueDate, formatKRW } from "@/lib/domain";
+import { fetchMyPendingScheduledSales } from "@/lib/billing-queries";
 import { isAdminProfile, useMyProfile } from "@/lib/user-admin-queries";
-import { Receipt, FileText, Wallet, CircleDollarSign, PenLine } from "lucide-react";
+import { Receipt, FileText, Wallet, CircleDollarSign } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { appPath } from "@/lib/app-path";
 
@@ -32,15 +30,6 @@ function nextMonthStart(ym: string) {
   return `${next.getFullYear()}-${String(next.getMonth() + 1).padStart(2, "0")}-01`;
 }
 
-type UnbilledShipperGroup = {
-  shipperId: string;
-  shipperName: string;
-  count: number;
-  total: number;
-  oldestMonth: string;
-  items: { id: string; issueDate: string; supplierName: string; supply: number; vat: number; total: number }[];
-};
-
 function Dashboard() {
   const navigate = useNavigate();
   const month = currentYearMonth();
@@ -57,17 +46,10 @@ function Dashboard() {
     },
   });
 
-  const { data: billingMonthCutoffs, isFetched: cutoffsFetched } = useQuery({
-    queryKey: ["billing_month_cutoffs", "all"],
-    queryFn: () => getBillingMonthCutoffs(),
-  });
-  const billingMonth = defaultComposeBillingMonth(billingMonthCutoffs ?? [], previousMonthYm(month), month);
-
-  const closedMonths = closedBillingMonths(billingMonthCutoffs ?? []);
   const { data: unbilledByShipper = [], isFetching: unbilledFetching } = useQuery({
-    queryKey: ["dashboard", "my-unbilled", authUser?.id, billingMonth, [...closedMonths].join(",")],
-    enabled: !!authUser?.id && cutoffsFetched,
-    queryFn: () => fetchMyUnbilledByShipper(authUser!.id, billingMonth, closedMonths),
+    queryKey: ["dashboard", "my-unbilled", authUser?.id],
+    enabled: !!authUser?.id,
+    queryFn: () => fetchMyPendingScheduledSales(authUser!.id),
   });
   const unbilledCount = unbilledByShipper.reduce((sum, group) => sum + group.count, 0);
   const unbilledTotal = unbilledByShipper.reduce((sum, group) => sum + group.total, 0);
@@ -110,23 +92,23 @@ function Dashboard() {
           <div>
             <h2 className="text-sm font-semibold text-red-950 dark:text-red-100">화주별 미청구</h2>
             <p className="mt-1 text-sm text-muted-foreground">
-              내가 등록하고 아직 청구하지 않은 매입입니다.
+              청구서는 제출했지만 매출 청구일자를 아직 몰라 발행예정으로 둔 건입니다.
               {unbilledCount > 0
-                ? " 행을 누르거나 이번달에 청구하기를 누르면 청구서 작성으로 갑니다."
-                : " 청구할 미청구 매입이 없습니다."}
+                ? " 행을 누르면 청구 내역에서 작성 내용을 볼 수 있습니다."
+                : " 발행예정인 미청구 건이 없습니다."}
             </p>
           </div>
           <Button asChild>
-            <Link to="/billing-compose" search={{ unbilled: "1" }}>
-              <PenLine className="size-4" />
-              이번달에 청구하기
+            <Link to="/billings" search={{}}>
+              <Receipt className="size-4" />
+              청구 내역 보기
             </Link>
           </Button>
         </div>
         {unbilledFetching && unbilledByShipper.length === 0 ? (
           <p className="mt-4 text-sm text-muted-foreground">불러오는 중...</p>
         ) : unbilledByShipper.length === 0 ? (
-          <p className="mt-4 text-sm text-muted-foreground">등록한 미청구 매입이 없습니다.</p>
+          <p className="mt-4 text-sm text-muted-foreground">발행예정인 미청구 건이 없습니다.</p>
         ) : (
           <div className="mt-4 overflow-hidden rounded-xl border border-red-200/80 bg-background">
             <div className="overflow-x-auto">
@@ -136,6 +118,7 @@ function Dashboard() {
                     <th className="px-3 py-2 text-left font-medium whitespace-nowrap">화주명</th>
                     <th className="px-3 py-2 text-center font-medium whitespace-nowrap">일자</th>
                     <th className="px-3 py-2 text-left font-medium whitespace-nowrap">공급자</th>
+                    <th className="px-3 py-2 text-center font-medium whitespace-nowrap">청구일</th>
                     <th className="px-3 py-2 text-right font-medium whitespace-nowrap">공급가</th>
                     <th className="px-3 py-2 text-right font-medium whitespace-nowrap">세액</th>
                     <th className="px-3 py-2 text-right font-medium whitespace-nowrap">금액</th>
@@ -147,16 +130,12 @@ function Dashboard() {
                       <tr
                         key={item.id}
                         className="cursor-pointer hover:bg-red-50/80 dark:hover:bg-red-950/20"
-                        onClick={() =>
-                          void navigate({
-                            to: "/billing-compose",
-                            search: { unbilled: "1", shipper: group.shipperId },
-                          })
-                        }
+                        onClick={() => void navigate({ to: "/billings", search: { open: item.billingId } })}
                       >
                         <td className="px-3 py-2 whitespace-nowrap">{group.shipperName}</td>
                         <td className="px-3 py-2 text-center tabular-nums whitespace-nowrap">{formatIssueDate(item.issueDate)}</td>
                         <td className="px-3 py-2">{item.supplierName}</td>
+                        <td className="px-3 py-2 text-center whitespace-nowrap">발행예정</td>
                         <td className="px-3 py-2 text-right tabular-nums whitespace-nowrap">{formatKRW(item.supply)}</td>
                         <td className="px-3 py-2 text-right tabular-nums whitespace-nowrap">{formatKRW(item.vat)}</td>
                         <td className="px-3 py-2 text-right tabular-nums font-medium whitespace-nowrap">{formatKRW(item.total)}</td>
@@ -186,7 +165,7 @@ function Dashboard() {
         <ol className="mt-4 space-y-3 text-sm text-muted-foreground">
           <li>
             <span className="font-medium text-foreground">1. 청구월·화주</span>
-            {" — "}상단에서 청구월과 화주를 고릅니다. 화주를 골라야 당월 매입과 미청구 매입이 나옵니다.
+            {" — "}상단에서 청구월과 화주를 고릅니다. 화주를 골라야 당월 매입이 나옵니다.
           </li>
           <li>
             <span className="font-medium text-foreground">2. 비용 항목</span>
@@ -212,65 +191,6 @@ function Dashboard() {
       )}
     </div>
   );
-}
-
-async function fetchMyUnbilledByShipper(
-  userId: string,
-  billingMonth: string,
-  closedMonths: Set<string>,
-): Promise<UnbilledShipperGroup[]> {
-  const usedIds = await fetchUsedPurchaseInvoiceIds();
-  const { data, error } = await supabase
-    .from("purchase_invoices")
-    .select("id,issue_date,supplier_name,supply_amount,vat_amount,total_amount,shipper_id")
-    .eq("owner_user_id", userId);
-  if (error) throw error;
-
-  const rows = (data ?? []).filter(
-    (inv) =>
-      !usedIds.has(inv.id) &&
-      !isOpenMonthCostInvoice(inv.issue_date, billingMonth, closedMonths),
-  );
-  const shipperIds = [...new Set(rows.map((inv) => inv.shipper_id).filter((id): id is string => !!id))];
-  const names = new Map<string, string>();
-  if (shipperIds.length > 0) {
-    const { data: shippers } = await supabase.from("companies").select("id,name").in("id", shipperIds);
-    for (const shipper of shippers ?? []) names.set(shipper.id, shipper.name);
-  }
-
-  const groups = new Map<string, UnbilledShipperGroup>();
-  for (const inv of rows) {
-    const shipperId = (inv.shipper_id as string | null) || "__none__";
-    const issueMonth = inv.issue_date.slice(0, 7);
-    const item = {
-      id: inv.id,
-      issueDate: inv.issue_date,
-      supplierName: inv.supplier_name,
-      supply: Number(inv.supply_amount || 0),
-      vat: Number(inv.vat_amount || 0),
-      total: Number(inv.total_amount || 0),
-    };
-    const existing = groups.get(shipperId);
-    if (existing) {
-      existing.count += 1;
-      existing.total += item.total;
-      existing.items.push(item);
-      if (issueMonth < existing.oldestMonth) existing.oldestMonth = issueMonth;
-    } else {
-      groups.set(shipperId, {
-        shipperId,
-        shipperName: shipperId === "__none__" ? "화주 미지정" : names.get(shipperId) || "화주",
-        count: 1,
-        total: item.total,
-        oldestMonth: issueMonth,
-        items: [item],
-      });
-    }
-  }
-  for (const group of groups.values()) {
-    group.items.sort((a, b) => a.issueDate.localeCompare(b.issueDate) || a.supplierName.localeCompare(b.supplierName, "ko"));
-  }
-  return [...groups.values()].sort((a, b) => b.total - a.total || a.shipperName.localeCompare(b.shipperName, "ko"));
 }
 
 function AdminPasswordDialog({

@@ -23,15 +23,19 @@ import { isBillingEditable, reopenBillingAsDraft } from "@/lib/billing-reopen";
 import { loadBillingComposeDraft } from "@/lib/billing-compose-draft";
 import { Plus, Trash2, Pencil } from "lucide-react";
 import { toast } from "sonner";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 export const Route = createFileRoute("/_authenticated/billings")({
+  validateSearch: (search: Record<string, unknown>): { open?: string } => ({
+    open: typeof search.open === "string" && search.open.length > 0 ? search.open : undefined,
+  }),
   component: BillingsPage,
 });
 
 function BillingsPage() {
   const qc = useQueryClient();
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const { open: openFromSearch } = Route.useSearch();
+  const [selectedId, setSelectedId] = useState<string | null>(openFromSearch ?? null);
   const [deleteTarget, setDeleteTarget] = useState<BillingListRow | null>(null);
   const [editTarget, setEditTarget] = useState<BillingListRow | null>(null);
   const navigate = useNavigate();
@@ -93,12 +97,17 @@ function BillingsPage() {
     onError: (e) => toast.error("수정 실패", { description: errorToMessage(e) }),
   });
 
+  useEffect(() => {
+    if (openFromSearch) setSelectedId(openFromSearch);
+  }, [openFromSearch]);
+
   function openDetail(id: string) {
     setSelectedId(id);
   }
 
   function closeDetail() {
     setSelectedId(null);
+    if (openFromSearch) void navigate({ to: "/billings", search: {} });
   }
 
   return (
@@ -182,7 +191,7 @@ function BillingsPage() {
                 )}
                 <p>
                   <span className="font-medium text-destructive">삭제한 청구서는 다시 복구할 수 없습니다.</span> 청구서와
-                  청구 항목이 모두 지워지며, 포함된 매입계산서는 미청구 상태로 돌아가 청구서 작성에서 다시 선택할 수 있습니다.
+                  청구 항목이 모두 지워지며, 포함된 매입계산서는 청구서에 포함되지 않은 상태로 돌아가 청구서 작성에서 다시 선택할 수 있습니다.
                 </p>
                 <p>내용만 고치려면 삭제 대신 수정을 사용하세요.</p>
               </div>
