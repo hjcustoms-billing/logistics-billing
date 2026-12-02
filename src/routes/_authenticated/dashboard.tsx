@@ -9,7 +9,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { markAdminPasswordOk, clearAdminPasswordOk, useAdminPasswordOk } from "@/lib/admin-session";
 import { fetchUsedPurchaseInvoiceIds } from "@/lib/billing-queries";
-import { formatKRW, formatYearMonth, previousMonthYm } from "@/lib/domain";
+import { formatIssueDate, formatKRW, formatYearMonth, previousMonthYm } from "@/lib/domain";
 import { defaultComposeBillingMonth } from "@/lib/billing-month-cutoffs";
 import { getBillingMonthCutoffs } from "@/lib/billing-month-cutoffs.functions";
 import { isAdminProfile, useMyProfile } from "@/lib/user-admin-queries";
@@ -38,6 +38,7 @@ type UnbilledShipperGroup = {
   count: number;
   total: number;
   oldestMonth: string;
+  items: { id: string; issueDate: string; supplierName: string; supply: number; vat: number; total: number }[];
 };
 
 function Dashboard() {
@@ -132,20 +133,48 @@ function Dashboard() {
             </div>
             <ul className="divide-y">
               {unbilledByShipper.map((group) => (
-                <li key={group.shipperId} className="flex flex-col gap-2 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
-                  <div>
-                    <div className="text-sm font-medium">{group.shipperName}</div>
-                    <p className="mt-0.5 text-xs text-muted-foreground">
-                      {group.count}건 · 가장 이른 작성월 {formatYearMonth(group.oldestMonth)}
-                    </p>
+                <li key={group.shipperId} className="px-4 py-3">
+                  <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                    <div>
+                      <div className="text-sm font-medium">{group.shipperName}</div>
+                      <p className="mt-0.5 text-xs text-muted-foreground">
+                        {group.count}건 · 가장 이른 작성월 {formatYearMonth(group.oldestMonth)}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-3">
+                      <span className="text-sm font-semibold tabular-nums">{formatKRW(group.total)}원</span>
+                      <Button variant="outline" size="sm" asChild>
+                        <Link to="/billing-compose" search={{ unbilled: "1", shipper: group.shipperId }}>
+                          {formatYearMonth(billingMonth)}에 청구
+                        </Link>
+                      </Button>
+                    </div>
                   </div>
-                  <div className="flex items-center gap-3">
-                    <span className="text-sm font-semibold tabular-nums">{formatKRW(group.total)}원</span>
-                    <Button variant="outline" size="sm" asChild>
-                      <Link to="/billing-compose" search={{ unbilled: "1", shipper: group.shipperId }}>
-                        {formatYearMonth(billingMonth)}에 청구
-                      </Link>
-                    </Button>
+                  <div className="mt-3 overflow-x-auto rounded-lg border">
+                    <table className="w-full text-sm">
+                      <thead className="bg-muted/50 text-xs text-muted-foreground">
+                        <tr>
+                          <th className="px-3 py-2 text-left font-medium whitespace-nowrap">화주명</th>
+                          <th className="px-3 py-2 text-center font-medium whitespace-nowrap">일자</th>
+                          <th className="px-3 py-2 text-left font-medium whitespace-nowrap">공급자</th>
+                          <th className="px-3 py-2 text-right font-medium whitespace-nowrap">공급가</th>
+                          <th className="px-3 py-2 text-right font-medium whitespace-nowrap">세액</th>
+                          <th className="px-3 py-2 text-right font-medium whitespace-nowrap">금액</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y">
+                        {group.items.map((item) => (
+                          <tr key={item.id}>
+                            <td className="px-3 py-2 whitespace-nowrap">{group.shipperName}</td>
+                            <td className="px-3 py-2 text-center tabular-nums whitespace-nowrap">{formatIssueDate(item.issueDate)}</td>
+                            <td className="px-3 py-2">{item.supplierName}</td>
+                            <td className="px-3 py-2 text-right tabular-nums whitespace-nowrap">{formatKRW(item.supply)}</td>
+                            <td className="px-3 py-2 text-right tabular-nums whitespace-nowrap">{formatKRW(item.vat)}</td>
+                            <td className="px-3 py-2 text-right tabular-nums font-medium whitespace-nowrap">{formatKRW(item.total)}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
                   </div>
                 </li>
               ))}
@@ -198,7 +227,7 @@ async function fetchMyUnbilledByShipper(userId: string, month: string): Promise<
   const usedIds = await fetchUsedPurchaseInvoiceIds();
   const { data, error } = await supabase
     .from("purchase_invoices")
-    .select("id,issue_date,total_amount,shipper_id")
+    .select("id,issue_date,supplier_name,supply_amount,vat_amount,total_amount,shipper_id")
     .eq("owner_user_id", userId);
   if (error) throw error;
 
@@ -219,20 +248,33 @@ async function fetchMyUnbilledByShipper(userId: string, month: string): Promise<
   for (const inv of rows) {
     const shipperId = inv.shipper_id as string;
     const issueMonth = inv.issue_date.slice(0, 7);
+    const item = {
+      id: inv.id,
+      issueDate: inv.issue_date,
+      supplierName: inv.supplier_name,
+      supply: Number(inv.supply_amount || 0),
+      vat: Number(inv.vat_amount || 0),
+      total: Number(inv.total_amount || 0),
+    };
     const existing = groups.get(shipperId);
     if (existing) {
       existing.count += 1;
-      existing.total += Number(inv.total_amount || 0);
+      existing.total += item.total;
+      existing.items.push(item);
       if (issueMonth < existing.oldestMonth) existing.oldestMonth = issueMonth;
     } else {
       groups.set(shipperId, {
         shipperId,
         shipperName: names.get(shipperId) || "화주",
         count: 1,
-        total: Number(inv.total_amount || 0),
+        total: item.total,
         oldestMonth: issueMonth,
+        items: [item],
       });
     }
+  }
+  for (const group of groups.values()) {
+    group.items.sort((a, b) => a.issueDate.localeCompare(b.issueDate) || a.supplierName.localeCompare(b.supplierName, "ko"));
   }
   return [...groups.values()].sort((a, b) => b.total - a.total || a.shipperName.localeCompare(b.shipperName, "ko"));
 }
