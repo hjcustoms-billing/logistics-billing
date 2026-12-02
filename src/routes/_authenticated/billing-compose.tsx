@@ -4201,20 +4201,14 @@ function BillingComposePage() {
                 <div className="flex items-center gap-2">
                   <Label className="text-sm font-medium whitespace-nowrap">청구일자</Label>
                   <Input
-                    inputMode="numeric"
-                    autoComplete="off"
-                    enterKeyHint="next"
+                    type="date"
                     className="h-10 w-[160px] bg-background tabular-nums"
-                    placeholder={salesBillingScheduled ? "발행예정" : "yyyy-mm-dd"}
-                    value={salesBillingScheduled ? "" : salesBillingDateText}
+                    value={salesBillingScheduled ? "" : (/^\d{4}-\d{2}-\d{2}$/.test(salesBillingDateText) ? salesBillingDateText : salesBillingDate)}
                     disabled={salesBillingScheduled}
-                    onChange={(e) => setSalesBillingDateText(fullDateFromTyping(e.target.value))}
-                    onBlur={() => setSalesBillingDateText((prev) => fullDateFinal(prev))}
-                    onKeyDown={(e) => {
-                      if (e.key !== "Enter") return;
-                      const text = fullDateFinal(salesBillingDateText);
-                      setSalesBillingDateText(text);
-                      focusNextOnEnter(e, salesBillingAmountRef);
+                    onChange={(e) => {
+                      const next = e.target.value;
+                      setSalesBillingDate(next);
+                      setSalesBillingDateText(next);
                     }}
                   />
                   <Button
