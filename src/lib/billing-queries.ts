@@ -30,7 +30,11 @@ export type BillingListRow = {
   created_at: string;
   shipper: { name: string } | null;
   item_count?: number;
+  /** 직원 청구 내역: 청구일자 선택·발행예정·관리자 청구 확인을 한 칸으로 표시 */
+  sales_claim_label?: SalesClaimLabel;
 };
+
+export type SalesClaimLabel = "청구완료" | "미청구" | "청구 확인";
 
 export type BillingItemRow = {
   id: string;
@@ -130,6 +134,61 @@ export function teamNameFromBilling(row: { team_name?: string | null; memo?: str
   if (row.team_name?.trim()) return row.team_name.trim();
   const m = row.memo?.match(/(?:^|\n)팀:\s*(.+)$/m);
   return m?.[1]?.trim() ?? "";
+}
+
+function isRealSalesClaimDate(value: string | null | undefined) {
+  return /^\d{4}-\d{2}-\d{2}$/.test(value ?? "");
+}
+
+function isSalesClaimBilled(item: {
+  sales_confirm_status?: string | null;
+  sales_confirmed_at?: string | null;
+}) {
+  return item.sales_confirm_status === "completed" || (!!item.sales_confirmed_at && !item.sales_confirm_status);
+}
+
+export function salesClaimLabelForItems(
+  items: {
+    sales_invoice_issue_date?: string | null;
+    sales_confirm_status?: string | null;
+    sales_confirmed_at?: string | null;
+  }[],
+): SalesClaimLabel {
+  if (items.length === 0) return "미청구";
+  const scheduled = items.filter((item) => isSalesIssueScheduled(item.sales_invoice_issue_date));
+  if (scheduled.length > 0) {
+    return scheduled.every(isSalesClaimBilled) ? "청구 확인" : "미청구";
+  }
+  return items.every((item) => isRealSalesClaimDate(item.sales_invoice_issue_date)) ? "청구완료" : "미청구";
+}
+
+async function attachSalesClaimLabels(rows: BillingListRow[]): Promise<BillingListRow[]> {
+  if (rows.length === 0) return rows;
+  const ids = rows.map((row) => row.id);
+  const fullSelect = "billing_id,sales_invoice_issue_date,sales_confirm_status,sales_confirmed_at";
+  const baseSelect = "billing_id,sales_invoice_issue_date,sales_confirmed_at";
+  let { data, error } = await supabase.from("billing_items").select(fullSelect).in("billing_id", ids);
+  if (error && (isMissingBillingItemsSalesColumn(error) || error.message?.includes("sales_confirm_status"))) {
+    ({ data, error } = await supabase.from("billing_items").select(baseSelect).in("billing_id", ids));
+  }
+  if (error) {
+    return rows.map((row) => ({ ...row, sales_claim_label: "미청구" as const }));
+  }
+  const byBilling = new Map<string, { sales_invoice_issue_date?: string | null; sales_confirm_status?: string | null; sales_confirmed_at?: string | null }[]>();
+  for (const item of (data ?? []) as {
+    billing_id: string;
+    sales_invoice_issue_date?: string | null;
+    sales_confirm_status?: string | null;
+    sales_confirmed_at?: string | null;
+  }[]) {
+    const list = byBilling.get(item.billing_id) ?? [];
+    list.push(item);
+    byBilling.set(item.billing_id, list);
+  }
+  return rows.map((row) => ({
+    ...row,
+    sales_claim_label: salesClaimLabelForItems(byBilling.get(row.id) ?? []),
+  }));
 }
 
 function itemCountFromRow(row: { billing_items?: { count: number }[] | null }): number {
@@ -442,7 +501,7 @@ export async function fetchBillingsListForUser(userId: string): Promise<BillingL
       .order("created_at", { ascending: false }));
   }
   if (error) throw error;
-  return ((data ?? []) as BillingListRow[]).map((row) => normalizeBillingListRow(row));
+  return attachSalesClaimLabels(((data ?? []) as BillingListRow[]).map((row) => normalizeBillingListRow(row)));
 }
 
 export async function fetchBillingDetailOwned(id: string, userId: string): Promise<BillingDetail> {
