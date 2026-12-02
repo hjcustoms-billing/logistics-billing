@@ -139,7 +139,6 @@ function BillingsPage() {
             <TableRow>
               <TableHead>청구월</TableHead>
               <TableHead>화주</TableHead>
-              <TableHead>담당자</TableHead>
               <TableHead className="text-right">합계금액</TableHead>
               <TableHead>제출일자</TableHead>
               <TableHead>상태</TableHead>
@@ -149,14 +148,14 @@ function BillingsPage() {
           <TableBody>
             {isLoading && (
               <TableRow>
-                <TableCell colSpan={7} className="text-center text-sm text-muted-foreground py-12">
+                <TableCell colSpan={6} className="text-center text-sm text-muted-foreground py-12">
                   불러오는 중...
                 </TableCell>
               </TableRow>
             )}
             {!isLoading && data?.length === 0 && (
               <TableRow>
-                <TableCell colSpan={7} className="text-center text-sm text-muted-foreground py-12">
+                <TableCell colSpan={6} className="text-center text-sm text-muted-foreground py-12">
                   작성된 청구서가 없습니다
                 </TableCell>
               </TableRow>
@@ -294,7 +293,6 @@ function BillingRow({
     >
       <TableCell className="font-medium">{b.billing_month}</TableCell>
       <TableCell>{b.shipper?.name ?? "-"}</TableCell>
-      <TableCell className="text-muted-foreground">{b.manager_name || "-"}</TableCell>
       <TableCell className="text-right tabular-nums font-semibold">{formatKRW(b.total_amount)}</TableCell>
       <TableCell className="tabular-nums">{formatIssueDate(b.created_at)}</TableCell>
       <TableCell>
