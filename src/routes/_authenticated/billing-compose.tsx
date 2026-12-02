@@ -3854,15 +3854,15 @@ function BillingComposePage() {
                       <TableHead rowSpan={2} className="sticky top-0 z-20 align-middle text-right bg-card min-w-[120px] whitespace-nowrap">
                         총합계(W/F 포함)
                       </TableHead>
-                      <TableHead colSpan={4} className="sticky top-0 z-20 bg-card text-center font-semibold text-foreground shadow-[inset_0_-1px_0_0_hsl(var(--border))] whitespace-nowrap">
+                      <TableHead colSpan={4} className="sticky top-0 z-20 bg-amber-100 text-center font-semibold text-amber-950 shadow-[inset_0_-1px_0_0_hsl(var(--border))] whitespace-nowrap dark:bg-amber-950/50 dark:text-amber-100">
                         지급처
                       </TableHead>
                     </TableRow>
                     <TableRow>
-                      <TableHead className="sticky top-10 z-20 min-w-[120px] bg-card text-center font-semibold whitespace-nowrap">구분</TableHead>
-                      <TableHead className="sticky top-10 z-20 min-w-[150px] bg-card font-semibold text-center whitespace-nowrap">은행</TableHead>
-                      <TableHead className="sticky top-10 z-20 min-w-[200px] bg-card font-semibold text-center whitespace-nowrap">계좌번호</TableHead>
-                      <TableHead className="sticky top-10 z-20 min-w-[180px] bg-card font-semibold text-center whitespace-nowrap">예금주명</TableHead>
+                      <TableHead className="sticky top-10 z-20 min-w-[120px] bg-amber-100 text-center font-semibold text-amber-950 whitespace-nowrap dark:bg-amber-950/50 dark:text-amber-100">구분</TableHead>
+                      <TableHead className="sticky top-10 z-20 min-w-[150px] bg-amber-100 font-semibold text-center text-amber-950 whitespace-nowrap dark:bg-amber-950/50 dark:text-amber-100">은행</TableHead>
+                      <TableHead className="sticky top-10 z-20 min-w-[200px] bg-amber-100 font-semibold text-center text-amber-950 whitespace-nowrap dark:bg-amber-950/50 dark:text-amber-100">계좌번호</TableHead>
+                      <TableHead className="sticky top-10 z-20 min-w-[180px] bg-amber-100 font-semibold text-center text-amber-950 whitespace-nowrap dark:bg-amber-950/50 dark:text-amber-100">예금주명</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
@@ -3909,8 +3909,8 @@ function BillingComposePage() {
                             {formatKRW(grandTotal)}
                           </TableCell>
 
-                          <TableCell className="align-middle text-center">
-                            <Select
+                          <TableCell className="align-middle bg-amber-50/80 text-center dark:bg-amber-950/30">
+                            <Select>
                               value={payeeKind}
                               onValueChange={(v) => {
                                 const kind = v as "supplier" | "ops";
@@ -3933,9 +3933,9 @@ function BillingComposePage() {
                               </SelectContent>
                             </Select>
                           </TableCell>
-                          <TableCell className="align-middle">
+                          <TableCell className="align-middle bg-amber-50/80 dark:bg-amber-950/30">
                             {payeeKind === "ops" ? (
-                              <div className="flex h-9 items-center justify-center rounded-md border bg-muted/40 px-2 text-sm">
+                              <div className="flex h-9 items-center justify-center rounded-md border bg-background px-2 text-sm">
                                 {VIRTUAL_ACCOUNT_BANK}
                               </div>
                             ) : (
@@ -3957,9 +3957,9 @@ function BillingComposePage() {
                               />
                             )}
                           </TableCell>
-                          <TableCell className="align-middle">
+                          <TableCell className="align-middle bg-amber-50/80 dark:bg-amber-950/30">
                             {payeeKind === "ops" ? (
-                              <VirtualAccountPicker
+                              <VirtualAccountPicker>
                                 value={line.payee_account_id}
                                 accounts={virtualAccounts}
                                 onPick={(id) =>
@@ -3989,9 +3989,9 @@ function BillingComposePage() {
                               />
                             )}
                           </TableCell>
-                          <TableCell className="align-middle">
+                          <TableCell className="align-middle bg-amber-50/80 dark:bg-amber-950/30">
                             {payeeKind === "ops" ? (
-                              <div className="flex h-9 items-center justify-center rounded-md border bg-muted/40 px-2 text-sm">
+                              <div className="flex h-9 items-center justify-center rounded-md border bg-background px-2 text-sm">
                                 관세법인한주
                               </div>
                             ) : (
@@ -4023,7 +4023,7 @@ function BillingComposePage() {
                         <TableCell className="text-right tabular-nums whitespace-nowrap">{formatKRW(payeeListTotals.supply)}</TableCell>
                         <TableCell className="text-right tabular-nums whitespace-nowrap">{formatKRW(payeeListTotals.vat)}</TableCell>
                         <TableCell className="text-right tabular-nums whitespace-nowrap">{formatKRW(payeeListTotals.total)}</TableCell>
-                        <TableCell colSpan={4} />
+                        <TableCell colSpan={4} className="bg-amber-50/80 dark:bg-amber-950/30" />
                       </TableRow>
                     </TableFooter>
                   )}
@@ -4083,10 +4083,10 @@ function BillingComposePage() {
                       <TableHead className="sticky top-0 z-20 bg-card text-center align-middle whitespace-nowrap border-l border-muted border-b border-border">
                         입금처
                       </TableHead>
-                      <TableHead className="sticky top-0 z-20 bg-card text-center align-middle whitespace-nowrap border-b border-border">
+                      <TableHead className="sticky top-0 z-20 bg-amber-100 text-center align-middle whitespace-nowrap border-b border-border text-amber-950 dark:bg-amber-950/50 dark:text-amber-100">
                         청구일자
                       </TableHead>
-                      <TableHead className="sticky top-0 z-20 bg-card text-right align-middle whitespace-nowrap border-b border-border">
+                      <TableHead className="sticky top-0 z-20 bg-amber-100 text-right align-middle whitespace-nowrap border-b border-border text-amber-950 dark:bg-amber-950/50 dark:text-amber-100">
                         청구금액
                       </TableHead>
                     </TableRow>
@@ -4153,7 +4153,7 @@ function BillingComposePage() {
                               <>
                                 <TableCell
                                   rowSpan={group?.rowSpan}
-                                  className="align-middle text-center tabular-nums whitespace-nowrap"
+                                  className="align-middle bg-amber-50/80 text-center tabular-nums whitespace-nowrap dark:bg-amber-950/30"
                                 >
                                   {done ? (
                                     date
@@ -4165,7 +4165,7 @@ function BillingComposePage() {
                                 </TableCell>
                                 <TableCell
                                   rowSpan={group?.rowSpan}
-                                  className="align-middle text-right tabular-nums whitespace-nowrap"
+                                  className="align-middle bg-amber-50/80 text-right tabular-nums whitespace-nowrap dark:bg-amber-950/30"
                                 >
                                   {done ? formatKRW(amount) : "-"}
                                 </TableCell>
@@ -4186,8 +4186,8 @@ function BillingComposePage() {
                         <TableCell className="text-right tabular-nums whitespace-nowrap">{formatKRW(billingListTotals.vat)}</TableCell>
                         <TableCell className="text-right tabular-nums whitespace-nowrap">{formatKRW(billingListTotals.total)}</TableCell>
                         <TableCell />
-                        <TableCell />
-                        <TableCell className="text-right tabular-nums whitespace-nowrap">{formatKRW(composedSalesBillingTotal)}</TableCell>
+                        <TableCell className="bg-amber-50/80 dark:bg-amber-950/30" />
+                        <TableCell className="bg-amber-50/80 text-right tabular-nums whitespace-nowrap dark:bg-amber-950/30">{formatKRW(composedSalesBillingTotal)}</TableCell>
                       </TableRow>
                     </TableFooter>
                   )}
@@ -4195,9 +4195,9 @@ function BillingComposePage() {
                 </div>
               </div>
 
-              <div className="rounded-2xl border bg-card p-5">
+              <div className="rounded-2xl border border-amber-200 bg-amber-50/80 p-5 dark:border-amber-900 dark:bg-amber-950/30">
               <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
-                <div className="text-sm font-semibold whitespace-nowrap">매출 청구</div>
+                <div className="text-sm font-semibold whitespace-nowrap text-amber-950 dark:text-amber-100">매출 청구</div>
                 <div className="flex items-center gap-2">
                   <Label className="text-sm font-medium whitespace-nowrap">청구일자</Label>
                   <Input
