@@ -13,7 +13,7 @@ import { downloadErpAccountingExcel, type ErpAccountingRow } from "@/lib/erp-acc
 import { payeeBankNameForTransfer } from "@/lib/bank-queries";
 import { downloadPaymentTransferExcel, type PaymentTransferRow } from "@/lib/payment-transfer-excel";
 import { labelOf, BILLING_STATUSES, localToday, paymentCompletesOn } from "@/lib/domain";
-import { isSalesIssueScheduled } from "@/lib/sales-invoice";
+import { isSalesIssueScheduled, SALES_INVOICE_ISSUE_SCHEDULED } from "@/lib/sales-invoice";
 import { compareTeamName } from "@/lib/team-order";
 
 export type BillingListRow = {
@@ -814,7 +814,11 @@ export async function fetchPlannedSalesLines(): Promise<PlannedSalesLine[]> {
   });
 }
 
-export async function applySalesConfirmStatus(ids: string[], status: SalesConfirmStatus) {
+export async function applySalesConfirmStatus(
+  ids: string[],
+  status: SalesConfirmStatus,
+  salesIssueDate?: string | null,
+) {
   if (ids.length === 0) return;
   const { error } = await supabase
     .from("billing_items")
@@ -824,6 +828,15 @@ export async function applySalesConfirmStatus(ids: string[], status: SalesConfir
     } as never)
     .in("id", ids);
   if (error) throw error;
+  const date = salesIssueDate?.trim() ?? "";
+  if (status === "completed" && /^\d{4}-\d{2}-\d{2}$/.test(date)) {
+    const { error: dateError } = await supabase
+      .from("billing_items")
+      .update({ sales_invoice_issue_date: date } as never)
+      .in("id", ids)
+      .eq("sales_invoice_issue_date", SALES_INVOICE_ISSUE_SCHEDULED);
+    if (dateError) throw dateError;
+  }
 }
 
 /** @deprecated use applySalesConfirmStatus(..., "completed") */

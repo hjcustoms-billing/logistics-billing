@@ -3,7 +3,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import type { BillingItemRow } from "@/lib/billing-queries";
 import { BILLING_SALES_COLUMNS_SETUP_HINT } from "@/lib/errors";
 import { formatIssueDate, formatKRW } from "@/lib/domain";
-import { formatSalesIssueDateDisplay } from "@/lib/sales-invoice";
+import { formatSalesIssueDateDisplay, isSalesIssueScheduled } from "@/lib/sales-invoice";
 import { useMemo } from "react";
 
 function supplierNameOf(item: BillingItemRow) {
@@ -17,6 +17,16 @@ function payeeLabelOf(item: BillingItemRow) {
 
 function purchaseIssueDateOf(item: BillingItemRow) {
   return item.invoice?.issue_date ?? "";
+}
+
+function salesClaimDateOf(item: BillingItemRow) {
+  if (
+    isSalesIssueScheduled(item.sales_invoice_issue_date) &&
+    (item.sales_confirm_status === "completed" || item.sales_confirmed_at)
+  ) {
+    return formatIssueDate(item.sales_confirmed_at) || formatSalesIssueDateDisplay(item.sales_invoice_issue_date);
+  }
+  return formatSalesIssueDateDisplay(item.sales_invoice_issue_date) || "-";
 }
 
 function sortBillingItems(a: BillingItemRow, b: BillingItemRow) {
@@ -78,8 +88,8 @@ export function BillingDetailItemsTable({ items }: { items: BillingItemRow[] }) 
                   <TableCell className="min-w-[240px] text-sm text-muted-foreground whitespace-normal break-keep">
                     {payeeLabelOf(item)}
                   </TableCell>
-                  <TableCell>
-                    {formatSalesIssueDateDisplay(item.sales_invoice_issue_date) || "-"}
+                  <TableCell className="tabular-nums whitespace-nowrap">
+                    {salesClaimDateOf(item)}
                   </TableCell>
                   <TableCell className="text-right tabular-nums">
                     {item.sales_invoice_amount != null ? formatKRW(item.sales_invoice_amount) : "-"}

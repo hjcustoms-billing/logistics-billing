@@ -14,10 +14,11 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
+import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { formatIssueDate, formatKRW, formatYearMonth, previousMonthYm } from "@/lib/domain";
+import { formatIssueDate, formatKRW, formatYearMonth, localToday, previousMonthYm } from "@/lib/domain";
 import { listBillingMonthsFromPast } from "@/lib/billing-month-cutoffs";
 import { getBillingMonthCutoffs } from "@/lib/billing-month-cutoffs.functions";
 import { compareTeamName } from "@/lib/team-order";
@@ -124,6 +125,7 @@ function SalesConfirmPage() {
     ids: string[];
     status: SalesConfirmStatus | "pending";
   } | null>(null);
+  const [confirmSalesDate, setConfirmSalesDate] = useState(localToday);
 
   useEffect(() => {
     if (!profileLoading && myProfile && !isAdmin) {
@@ -272,9 +274,17 @@ function SalesConfirmPage() {
   }, [month, statusFilter, selectionSyncKey, filteredRows]);
 
   const applyMut = useMutation({
-    mutationFn: async ({ ids, status }: { ids: string[]; status: SalesConfirmStatus | "pending" }) => {
+    mutationFn: async ({
+      ids,
+      status,
+      salesIssueDate,
+    }: {
+      ids: string[];
+      status: SalesConfirmStatus | "pending";
+      salesIssueDate?: string;
+    }) => {
       if (status === "pending") await unconfirmSalesInvoiceItems(ids);
-      else await applySalesConfirmStatus(ids, status);
+      else await applySalesConfirmStatus(ids, status, salesIssueDate);
       return { ids, status };
     },
     onMutate: ({ ids, status }) => {
@@ -319,8 +329,16 @@ function SalesConfirmPage() {
       toast.error("처리할 항목을 선택하세요");
       return;
     }
+    setConfirmSalesDate(localToday());
     setConfirmTarget({ ids: merged, status });
   }
+
+  const confirmNeedsSalesDate =
+    confirmTarget?.status === "completed" &&
+    confirmTarget.ids.some((id) => {
+      const row = allRows.find((line) => line.id === id);
+      return row ? isScheduledSalesDate(row.salesDate) || !hasRealSalesDate(row.salesDate) : false;
+    });
 
   if (profileLoading || !isAdmin) {
     return (
@@ -416,12 +434,28 @@ function SalesConfirmPage() {
                 : `${confirmTarget?.ids.length ?? 0}건을 처리합니다. 미처리 중 매출계산서 일자가 없거나 발행예정인 건은 반드시 함께 포함됩니다.`}
             </AlertDialogDescription>
           </AlertDialogHeader>
+          {confirmNeedsSalesDate && (
+            <div className="space-y-1.5">
+              <Label htmlFor="confirm-sales-date">청구일자</Label>
+              <Input
+                id="confirm-sales-date"
+                type="date"
+                value={confirmSalesDate}
+                onChange={(e) => setConfirmSalesDate(e.target.value)}
+              />
+              <p className="text-xs text-muted-foreground">발행예정이던 항목에 이 날짜가 청구일자로 저장됩니다.</p>
+            </div>
+          )}
           <AlertDialogFooter>
             <AlertDialogCancel>돌아가기</AlertDialogCancel>
             <AlertDialogAction
-              disabled={applyMut.isPending}
+              disabled={applyMut.isPending || (confirmNeedsSalesDate && !/^\d{4}-\d{2}-\d{2}$/.test(confirmSalesDate))}
               onClick={() => {
-                if (confirmTarget) applyMut.mutate(confirmTarget);
+                if (!confirmTarget) return;
+                applyMut.mutate({
+                  ...confirmTarget,
+                  salesIssueDate: confirmNeedsSalesDate ? confirmSalesDate : undefined,
+                });
               }}
             >
               {applyMut.isPending ? "처리 중..." : confirmTarget?.status === "pending" ? "미처리로" : "반영"}
