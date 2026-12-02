@@ -4202,7 +4202,7 @@ function BillingComposePage() {
                       <TableHead className="sticky top-0 z-20 bg-card text-center align-middle whitespace-nowrap border-b border-border">
                         매입 총합계
                       </TableHead>
-                      <TableHead className="sticky top-0 z-20 w-[11rem] max-w-[12rem] bg-card text-center align-middle whitespace-nowrap border-l border-muted border-b border-border">
+                      <TableHead className="sticky top-0 z-20 min-w-[14rem] bg-card text-center align-middle whitespace-nowrap border-l border-muted border-b border-border">
                         입금처
                       </TableHead>
                       <TableHead className="sticky top-0 z-20 min-w-[10rem] w-[14%] border-l border-border bg-amber-100/80 text-center font-semibold align-middle whitespace-nowrap border-b border-border dark:bg-amber-950/40">
@@ -4262,7 +4262,7 @@ function BillingComposePage() {
                           {payeeSpan.isFirst ? (
                           <TableCell
                             rowSpan={payeeSpan.rowSpan}
-                            className="align-middle w-[11rem] max-w-[12rem] px-2 text-center text-sm leading-snug border-l border-muted"
+                            className="align-middle min-w-[14rem] px-2 text-center text-sm leading-snug border-l border-muted"
                           >
                             {line ? formatPayeeLineForDisplay(line, account) : "-"}
                           </TableCell>
@@ -4757,7 +4757,7 @@ function formatPayeeLineForDisplay(line: ComposeLine, account?: Account) {
   const first = [bank, number].filter(Boolean).join(", ");
   return (
     <div className="flex flex-col items-center justify-center gap-0.5 leading-snug">
-      <div>{first || "-"}</div>
+      <div className="whitespace-nowrap">{first || "-"}</div>
       <div>{holder || "-"}</div>
     </div>
   );
