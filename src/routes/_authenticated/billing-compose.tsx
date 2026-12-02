@@ -1337,6 +1337,16 @@ function BillingComposePage() {
       ),
     [payeeStepEntries, lines, invoiceWfAmounts],
   );
+  const selectedSalesBillingTotal = useMemo(() => {
+    const targets =
+      salesBillingIds.size > 0
+        ? payeeStepEntries.filter((entry) => salesBillingIds.has(entry.id))
+        : payeeStepEntries;
+    return targets.reduce(
+      (sum, entry) => sum + Number(mergedSalesAmount(entry, lines, invoiceWfAmounts) || 0),
+      0,
+    );
+  }, [payeeStepEntries, salesBillingIds, lines, invoiceWfAmounts]);
   const salesBillingTotal = composedSalesBillingTotal;
   const confirmSelectionRows = useMemo(() => {
     const rows: { id: string; kind: "current" | "unbilled"; issueDate: string; supplier: string; purchaseTotal: number }[] = [];
@@ -1655,38 +1665,42 @@ function BillingComposePage() {
     else clearInvoiceSelection();
   }
 
-  /** 선택이 바뀌면 입력란을 선택 건의 청구일·금액으로 맞춘다 (이미 지정된 건이 같으면 표시, 아니면 비움) */
+  /** 선택이 바뀌면 입력란을 선택한 건의 청구일·청구금액 합계로 맞춘다 */
   function syncSalesInputsToSelection(ids: Set<string>) {
     const selected = payeeStepEntries.filter((entry) => ids.has(entry.id));
-    const dates = new Set(selected.map((entry) => lines[entry.id]?.sales_issue_date ?? ""));
-    const allComplete =
-      selected.length > 0 && selected.every((entry) => isMergedSalesLineComplete(entry, lines, invoiceWfAmounts));
-    // 묶음 중 일부만 선택하면 안분된 금액이 들어가지 않도록, 단독 건이거나 묶음 전체를 선택한 경우에만 값을 채운다
-    const groupIds = new Set(selected.map((entry) => salesBillingGroups[entry.id] ?? ""));
-    const groupId = groupIds.size === 1 ? [...groupIds][0] : null;
-    const wholeUnit =
-      groupId === null
-        ? false
-        : groupId === ""
-          ? selected.length === 1
-          : payeeStepEntries.filter((entry) => salesBillingGroups[entry.id] === groupId).length === selected.length;
-    if (allComplete && wholeUnit && dates.size === 1) {
-      const date = [...dates][0];
-      const amount = selected.reduce(
-        (sum, entry) => sum + Number(mergedSalesAmount(entry, lines, invoiceWfAmounts) || 0),
-        0,
-      );
-      const scheduled = date === SALES_INVOICE_ISSUE_SCHEDULED;
-      setSalesBillingScheduled(scheduled);
-      setSalesBillingDate(scheduled ? "" : date);
-      setSalesBillingDateText(scheduled ? "" : date);
-      setSalesBillingAmount(String(amount));
+    if (selected.length === 0) {
+      setSalesBillingScheduled(false);
+      setSalesBillingDate("");
+      setSalesBillingDateText("");
+      setSalesBillingAmount("");
+      return;
+    }
+    const dates = [
+      ...new Set(selected.map((entry) => lines[entry.id]?.sales_issue_date ?? "").filter((value) => !!value)),
+    ];
+    const amount = selected.reduce(
+      (sum, entry) => sum + Number(mergedSalesAmount(entry, lines, invoiceWfAmounts) || 0),
+      0,
+    );
+    const allScheduled =
+      selected.length > 0 &&
+      selected.every((entry) => lines[entry.id]?.sales_issue_date === SALES_INVOICE_ISSUE_SCHEDULED);
+    if (allScheduled) {
+      setSalesBillingScheduled(true);
+      setSalesBillingDate("");
+      setSalesBillingDateText("");
+      setSalesBillingAmount(amount > 0 ? String(amount) : "");
       return;
     }
     setSalesBillingScheduled(false);
-    setSalesBillingDate("");
-    setSalesBillingDateText("");
-    setSalesBillingAmount("");
+    if (dates.length === 1 && dates[0] !== SALES_INVOICE_ISSUE_SCHEDULED) {
+      setSalesBillingDate(dates[0]);
+      setSalesBillingDateText(dates[0]);
+    } else {
+      setSalesBillingDate("");
+      setSalesBillingDateText("");
+    }
+    setSalesBillingAmount(amount > 0 ? String(amount) : "");
   }
 
   function toggleSalesBilling(id: string, checked: boolean) {
@@ -1768,8 +1782,11 @@ function BillingComposePage() {
         return;
       }
     }
-    // 담당자가 입력한 청구금액을 그대로 반영한다 (매입 비율로 나누지 않음)
     const combinedCount = currentTargets.length + unbilledTargets.length;
+    const allocatedAmounts =
+      scheduled || amount == null
+        ? null
+        : allocateSalesBillingAmounts(currentTargets, amount, sortedSelectedEntries, invoiceWfAmounts);
 
     if (currentTargets.length > 1) {
       const groupId = `sales:${Date.now()}:${currentTargets.join(",")}`;
@@ -1800,7 +1817,9 @@ function BillingComposePage() {
                   ? buildLineFromWfCost(entry.item)
                   : null);
           if (!base || !entry) continue;
-          const salesAmount = scheduled ? entryPayeeGrandTotal(entry, invoiceWfAmounts) : amount!;
+          const salesAmount = scheduled
+            ? entryPayeeGrandTotal(entry, invoiceWfAmounts)
+            : allocatedAmounts?.get(id) ?? amount!;
           next[id] = { ...base, sales_issue_date: issueDate, sales_amount: salesAmount };
           if (entry.kind === "invoice" && Number(invoiceWfAmounts[id] || 0) > 0) {
             // W/F 행도 같은 청구일을 받지만 청구금액은 매입 행에만 둔다 (두 번 합산되지 않게)
@@ -4248,7 +4267,7 @@ function BillingComposePage() {
                         <TableCell className="text-right tabular-nums whitespace-nowrap">{formatKRW(billingListTotals.total)}</TableCell>
                         <TableCell />
                         <TableCell />
-                        <TableCell className="text-right tabular-nums whitespace-nowrap">{formatKRW(composedSalesBillingTotal)}</TableCell>
+                        <TableCell className="text-right tabular-nums whitespace-nowrap">{formatKRW(selectedSalesBillingTotal)}</TableCell>
                       </TableRow>
                     </TableFooter>
                   )}

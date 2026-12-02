@@ -34,8 +34,8 @@ type ReopenItemRow = {
 };
 
 /**
- * 같은 청구일·같은 청구금액으로 저장된 연속 항목은 담당자가 한 번에 반영한 묶음으로 복원한다.
- * (과거 안분으로 금액이 나뉜 건은 금액이 서로 달라 묶이지 않는다)
+ * 같은 청구일로 저장된 연속 항목은 담당자가 한 번에 반영한 묶음으로 복원한다.
+ * 청구금액은 선택한 건의 합계이므로 건별 금액이 달라도 같은 날짜면 묶는다.
  */
 function rebuildSalesBillingGroups(items: ReopenItemRow[]) {
   const groups: Record<string, string> = {};
@@ -63,10 +63,8 @@ function rebuildSalesBillingGroups(items: ReopenItemRow[]) {
 
 function salesGroupKey(item: ReopenItemRow) {
   const date = item.sales_invoice_issue_date ?? "";
-  const amount = item.sales_invoice_amount != null ? Number(item.sales_invoice_amount) : null;
-  if (!date || amount == null || amount <= 0) return "";
-  if (!item.purchase_invoice_id) return "";
-  return `${date}|${amount}`;
+  if (!date || !item.purchase_invoice_id) return "";
+  return date;
 }
 
 const ITEM_SELECT = `
