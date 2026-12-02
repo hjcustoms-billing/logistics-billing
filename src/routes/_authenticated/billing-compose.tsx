@@ -3910,7 +3910,7 @@ function BillingComposePage() {
                           </TableCell>
 
                           <TableCell className="align-middle border-l border-amber-200 bg-amber-50/80 text-center hover:bg-amber-50/80 dark:border-amber-900 dark:bg-amber-950/25">
-                            <Select>
+                            <Select
                               value={payeeKind}
                               onValueChange={(v) => {
                                 const kind = v as "supplier" | "ops";
@@ -3959,7 +3959,7 @@ function BillingComposePage() {
                           </TableCell>
                           <TableCell className="align-middle bg-amber-50/80 hover:bg-amber-50/80 dark:bg-amber-950/25">
                             {payeeKind === "ops" ? (
-                              <VirtualAccountPicker>
+                              <VirtualAccountPicker
                                 value={line.payee_account_id}
                                 accounts={virtualAccounts}
                                 onPick={(id) =>
