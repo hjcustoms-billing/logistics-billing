@@ -3924,7 +3924,7 @@ function BillingComposePage() {
                                 });
                               }}
                             >
-                              <SelectTrigger className={`h-9 w-[96px] ${payeeDone ? "" : "border-amber-400"}`}>
+                              <SelectTrigger className={`h-9 w-[96px] bg-white ${payeeDone ? "" : "border-amber-400"}`}>
                                 <SelectValue />
                               </SelectTrigger>
                               <SelectContent>
@@ -3935,14 +3935,14 @@ function BillingComposePage() {
                           </TableCell>
                           <TableCell className="align-middle bg-amber-50/80 hover:bg-amber-50/80 dark:bg-amber-950/25">
                             {payeeKind === "ops" ? (
-                              <div className="flex h-9 items-center justify-center rounded-md border bg-background px-2 text-sm">
+                              <div className="flex h-9 items-center justify-center rounded-md border bg-white px-2 text-sm">
                                 {VIRTUAL_ACCOUNT_BANK}
                               </div>
                             ) : (
                               <BankSelect
                                 banks={banks}
                                 showAdd={false}
-                                className="h-9 w-full min-w-[120px]"
+                                className="h-9 w-full min-w-[120px] bg-white"
                                 value={payeeBankName}
                                 onChange={(bankName) =>
                                   updateLine(entry.id, {
@@ -3975,7 +3975,7 @@ function BillingComposePage() {
                               />
                             ) : (
                               <Input
-                                className="h-9 text-sm tabular-nums"
+                                className="h-9 bg-white text-sm tabular-nums"
                                 placeholder="계좌번호"
                                 value={formatAccountNumber(payeeBankName, line.payee_account_number)}
                                 disabled={!payeeBankName}
@@ -3991,12 +3991,12 @@ function BillingComposePage() {
                           </TableCell>
                           <TableCell className="align-middle bg-amber-50/80 hover:bg-amber-50/80 dark:bg-amber-950/25">
                             {payeeKind === "ops" ? (
-                              <div className="flex h-9 items-center justify-center rounded-md border bg-background px-2 text-sm">
+                              <div className="flex h-9 items-center justify-center rounded-md border bg-white px-2 text-sm">
                                 관세법인한주
                               </div>
                             ) : (
                               <Input
-                                className="h-9 text-sm"
+                                className="h-9 bg-white text-sm"
                                 placeholder="예금주명"
                                 value={line.payee_account_holder ?? ""}
                                 disabled={!payeeBankName}
@@ -4715,7 +4715,7 @@ function VirtualAccountPicker({
       }}
     >
       <PopoverTrigger asChild>
-        <Button type="button" variant="outline" className="h-9 w-full justify-start text-sm">
+        <Button type="button" variant="outline" className="h-9 w-full justify-start bg-white text-sm">
           {selected ? selected.payee_name : "가상계좌 검색/선택"}
         </Button>
       </PopoverTrigger>
