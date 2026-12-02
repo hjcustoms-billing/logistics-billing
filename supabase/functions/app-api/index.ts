@@ -423,8 +423,8 @@ const OCR_SYSTEM =
   "안 보이거나 훼손된 필수 항목은 추측하지 말고 null/빈 값으로 두세요. 합계금액이 잘려도 문제 없습니다. " +
   "지정된 JSON 스키마로만 응답하세요.";
 
-/** 무료 등급의 일일 한도는 모델별로 따로 계산된다. 앞 모델 한도가 차면 다음 모델로 넘어간다. */
-const DEFAULT_GEMINI_MODELS = ["gemini-2.5-flash", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite"];
+/** 유료 등급: 세금계산서 OCR은 Flash를 쓰고, 모델이 없거나 한도면 다음으로 넘어간다. */
+const DEFAULT_GEMINI_MODELS = ["gemini-3.8-flash", "gemini-3.6-flash"];
 
 function resolveOcrModels(): { id: string; model: LanguageModel }[] {
   const googleKey = env("GOOGLE_GENERATIVE_AI_API_KEY");
