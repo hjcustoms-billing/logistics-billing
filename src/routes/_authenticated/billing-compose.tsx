@@ -4195,9 +4195,9 @@ function BillingComposePage() {
                 </div>
               </div>
 
-              <div className="rounded-2xl border border-amber-200 bg-amber-50/80 p-5 dark:border-amber-900 dark:bg-amber-950/30">
+              <div className="rounded-2xl border bg-card p-5">
               <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
-                <div className="text-sm font-semibold whitespace-nowrap text-amber-950 dark:text-amber-100">매출 청구</div>
+                <div className="text-sm font-semibold whitespace-nowrap">매출 청구</div>
                 <div className="flex items-center gap-2">
                   <Label className="text-sm font-medium whitespace-nowrap">청구일자</Label>
                   <Input
