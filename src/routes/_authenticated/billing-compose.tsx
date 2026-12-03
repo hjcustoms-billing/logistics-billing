@@ -5429,15 +5429,8 @@ function BillingComposePage() {
                                       </div>
                                     ))}
                                   </TableCell>
-                                  <TableCell className="align-middle min-w-[12rem] w-[16%] px-4 py-1.5 bg-amber-50/80 text-center tabular-nums whitespace-nowrap hover:bg-amber-50/80 dark:bg-amber-950/25">
-                                    {splits.map((split, i) => (
-                                      <div key={i} className="leading-6">
-                                        {split.amount != null ? formatKRW(split.amount) : "-"}
-                                      </div>
-                                    ))}
-                                    <div className="mt-0.5 border-t border-amber-300 pt-0.5 text-xs font-semibold dark:border-amber-800">
-                                      합계 {formatKRW(issuedSalesSplitTotal(splits))}
-                                    </div>
+                                  <TableCell className="align-middle min-w-[12rem] w-[16%] px-4 bg-amber-50/80 text-center tabular-nums whitespace-nowrap hover:bg-amber-50/80 dark:bg-amber-950/25">
+                                    {issuedSalesSplitTotal(splits) > 0 ? formatKRW(issuedSalesSplitTotal(splits)) : "-"}
                                   </TableCell>
                                 </>
                               );
