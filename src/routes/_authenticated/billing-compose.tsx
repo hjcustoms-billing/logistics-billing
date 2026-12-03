@@ -5679,7 +5679,10 @@ function normalizeInvoiceInput(
 ): Partial<InvoiceInput> {
   const supply = Number(inv.supply_amount || 0);
   const vat = Number(inv.vat_amount || 0);
-  const total = Number(inv.total_amount || 0) || supply + vat;
+  const ocrTotal = Number(inv.total_amount || 0);
+  // 세액이 공급가액의 10%(또는 영세율 0원)로 맞으면 공급가액·세액을 믿고, 자릿수가 빠진 합계는 다시 계산한다
+  const vatConsistent = supply > 0 && (vat === 0 || Math.abs(vat - Math.round(supply * 0.1)) <= 1);
+  const total = ocrTotal && !(vatConsistent && ocrTotal !== supply + vat) ? ocrTotal : supply + vat;
   const biz = (inv.supplier_business_no || "").replace(/\D/g, "");
   return {
     approval_no: normalizeApprovalNo(inv.approval_no),
