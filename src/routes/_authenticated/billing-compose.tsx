@@ -1768,14 +1768,6 @@ function BillingComposePage() {
     syncSalesInputsToSelection(next);
   }
 
-  const scheduledSuggestedTotal = useMemo(() => {
-    const currentTargets =
-      salesBillingIds.size > 0
-        ? payeeStepEntries.filter((entry) => salesBillingIds.has(entry.id))
-        : payeeStepEntries;
-    return currentTargets.reduce((sum, entry) => sum + entryPayeeGrandTotal(entry, invoiceWfAmounts), 0);
-  }, [payeeStepEntries, salesBillingIds, invoiceWfAmounts]);
-
   function syncInvoiceSalesToWf(
     next: Record<string, ComposeLine>,
     invoiceId: string,
@@ -1819,7 +1811,6 @@ function BillingComposePage() {
       setSalesBillingScheduled(true);
       setSalesBillingDate("");
       setSalesBillingDateText("");
-      setSalesBillingAmount(String(Math.max(0, Math.round(scheduledSuggestedTotal))));
       if (!options?.quiet) {
         toast.info("당월 이후 달은 매출 세금계산서 작성일자로 넣을 수 없어 발행예정으로 넣었습니다");
       }
@@ -1837,17 +1828,12 @@ function BillingComposePage() {
       return;
     }
     const amount = amountText.trim() === "" ? null : Number(amountText.replace(/,/g, ""));
-    if (!scheduled) {
-      if (amount == null || Number.isNaN(amount) || amount <= 0) {
-        if (!options?.quiet) toast.error("계산서 합계금액을 입력하세요");
-        return;
-      }
+    if (amount == null || Number.isNaN(amount) || amount <= 0) {
+      if (!options?.quiet) toast.error("계산서 합계금액을 입력하세요");
+      return;
     }
     const combinedCount = currentTargets.length + unbilledTargets.length + scheduledTargets.length;
-    const allocatedAmounts =
-      scheduled || amount == null
-        ? null
-        : allocateWeightedAmounts(
+    const allocatedAmounts = allocateWeightedAmounts(
             [
               ...currentTargets.map((id) => {
                 const entry = sortedSelectedEntries.find((e) => e.id === id);
@@ -1891,9 +1877,7 @@ function BillingComposePage() {
                   ? buildLineFromWfCost(entry.item)
                   : null);
           if (!base || !entry) continue;
-          const salesAmount = scheduled
-            ? entryPayeeGrandTotal(entry, invoiceWfAmounts)
-            : allocatedAmounts?.get(id) ?? amount!;
+          const salesAmount = allocatedAmounts.get(id) ?? amount;
           next[id] = { ...base, sales_issue_date: issueDate, sales_amount: salesAmount };
           if (entry.kind === "invoice" && Number(invoiceWfAmounts[id] || 0) > 0) {
             // W/F 행도 같은 청구일을 받지만 청구금액은 매입 행에만 둔다 (두 번 합산되지 않게)
@@ -1910,9 +1894,7 @@ function BillingComposePage() {
       const nextAmounts = { ...plannedSalesAmounts };
       const nextMonths = { ...plannedBillingMonths };
       for (const inv of unbilledTargets) {
-        const salesAmount = scheduled
-          ? invoicePurchaseGrandTotal(inv, invoiceWfAmounts)
-          : allocatedAmounts?.get(inv.id) ?? amount!;
+        const salesAmount = allocatedAmounts.get(inv.id) ?? amount;
         nextDates[inv.id] = issueDate;
         nextAmounts[inv.id] = String(salesAmount);
         if (plannedMonth) nextMonths[inv.id] = plannedMonth;
@@ -1947,7 +1929,7 @@ function BillingComposePage() {
       const nextDates = { ...scheduledSalesDates };
       const nextAmounts = { ...scheduledSalesAmounts };
       for (const row of scheduledTargets) {
-        const salesAmount = scheduled ? row.total : allocatedAmounts?.get(row.id) ?? amount!;
+        const salesAmount = allocatedAmounts.get(row.id) ?? amount;
         nextDates[row.id] = issueDate;
         nextAmounts[row.id] = String(salesAmount);
       }
@@ -1980,7 +1962,7 @@ function BillingComposePage() {
       ].filter(Boolean);
       const extraNote = extraNotes.length > 0 ? ` · ${extraNotes.join(" · ")}` : "";
       toast.success(
-        `${combinedCount}건에 매출 세금계산서 작성일자·계산서 합계금액을 적용했습니다${extraNote}${scheduled ? " (발행예정: 매입 총합계 자동 입력)" : ""}`,
+        `${combinedCount}건에 매출 세금계산서 작성일자·계산서 합계금액을 적용했습니다${extraNote}`,
       );
     }
   }
@@ -3095,9 +3077,8 @@ function BillingComposePage() {
     }
     setScheduledSalesDates((prev) => ({ ...prev, [itemId]: value }));
     if (value !== SALES_INVOICE_ISSUE_SCHEDULED && !/^\d{4}-\d{2}-\d{2}$/.test(value)) return;
-    const row = scheduledUnbilledRows.find((item) => item.id === itemId);
     const amountRaw = amountOverride ?? scheduledSalesAmounts[itemId] ?? "";
-    const amount = amountRaw.trim() === "" ? row?.total ?? null : Number(amountRaw.replace(/,/g, ""));
+    const amount = amountRaw.trim() === "" ? null : Number(amountRaw.replace(/,/g, ""));
     const { error } = await supabase
       .from("billing_items")
       .update({
@@ -3834,7 +3815,7 @@ function BillingComposePage() {
             {scheduledUnbilledRows.map((row, idx) => {
               const wfAmount = row.purchaseInvoiceId ? Number(invoiceWfAmounts[row.purchaseInvoiceId] || 0) : 0;
               const dateValue = scheduledSalesDates[row.id] ?? SALES_INVOICE_ISSUE_SCHEDULED;
-              const amountValue = scheduledSalesAmounts[row.id] ?? String(row.total);
+              const amountValue = scheduledSalesAmounts[row.id] ?? "";
               return (
                 <TableRow
                   key={`confirm-scheduled-${row.id}`}
@@ -5070,10 +5051,8 @@ function BillingComposePage() {
                       const next = !salesBillingScheduled;
                       setSalesBillingScheduled(next);
                       if (!next) return;
-                      const amount = String(Math.max(0, Math.round(scheduledSuggestedTotal)));
                       setSalesBillingDate("");
                       setSalesBillingDateText("");
-                      setSalesBillingAmount(amount);
                     }}
                   >
                     발행예정
