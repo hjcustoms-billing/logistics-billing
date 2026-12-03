@@ -161,29 +161,22 @@
     margin: 8mm;
   }
 
-  html.printing-billing {
-    background: white;
-    color-scheme: light;
+  * {
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
   }
 
-  html.printing-billing body {
-    background: white !important;
+  html,
+  body {
+    background: #fff !important;
   }
 
-  html.printing-billing * {
-    -webkit-print-color-adjust: exact;
-    print-color-adjust: exact;
-  }
-
-  html.printing-billing .group\/sidebar-wrapper,
-  html.printing-billing [data-sidebar],
-  html.printing-billing [data-sonner-toaster],
-  html.printing-billing [data-radix-dialog-overlay],
-  html.printing-billing .print\:hidden {
+  body:has(.billing-detail-dialog) .group\/sidebar-wrapper,
+  body:has(.billing-detail-dialog) [data-sonner-toaster] {
     display: none !important;
   }
 
-  html.printing-billing [data-radix-dialog-content].billing-detail-dialog {
+  .billing-detail-dialog {
     position: static !important;
     inset: auto !important;
     left: auto !important;
@@ -196,16 +189,18 @@
     overflow: visible !important;
     box-shadow: none !important;
     border: none !important;
+    border-radius: 0 !important;
     padding: 0 !important;
-    background: white !important;
+    background: #fff !important;
+    animation: none !important;
   }
 
-  html.printing-billing [data-radix-dialog-content].billing-detail-dialog > button {
-    display: none !important;
-  }
-
-  html.printing-billing .billing-print-root,
-  html.printing-billing .billing-print-root * {
+  .billing-print-root,
+  .billing-print-root * {
     overflow: visible !important;
+  }
+
+  .billing-print-root table {
+    width: 100% !important;
   }
 }

@@ -19,8 +19,9 @@ import {
   showsBillingSubmittedAt,
 } from "@/lib/domain";
 import { teamNameFromBilling, type BillingDetail } from "@/lib/billing-queries";
+import { printElement } from "@/lib/print-element";
 import { ClipboardCheck, Printer } from "lucide-react";
-import { type ReactNode, useCallback } from "react";
+import { type ReactNode, useCallback, useRef } from "react";
 
 function Info({ label, value }: { label: string; value: string }) {
   return (
@@ -29,17 +30,6 @@ function Info({ label, value }: { label: string; value: string }) {
       <div className="font-medium mt-0.5">{value}</div>
     </div>
   );
-}
-
-function printBillingDetail() {
-  const root = document.documentElement;
-  root.classList.add("printing-billing");
-  const done = () => {
-    root.classList.remove("printing-billing");
-    window.removeEventListener("afterprint", done);
-  };
-  window.addEventListener("afterprint", done);
-  window.print();
 }
 
 export function BillingDetailDialog({
@@ -57,8 +47,12 @@ export function BillingDetailDialog({
   extra?: ReactNode;
   footer?: ReactNode;
 }) {
+  const printRootRef = useRef<HTMLDivElement>(null);
+
   const handlePrint = useCallback(() => {
-    printBillingDetail();
+    const root = printRootRef.current;
+    if (!root) return;
+    printElement(root, "물류비용 청구서");
   }, []);
 
   return (
@@ -74,27 +68,18 @@ export function BillingDetailDialog({
         {loading || !detail ? (
           <p className="py-8 text-center text-muted-foreground">불러오는 중...</p>
         ) : (
-          <div className="billing-print-root space-y-6">
-            <div className="mb-4 hidden print:block">
+          <div ref={printRootRef} className="billing-print-root space-y-6">
+            <div className="billing-print-heading mb-4 hidden print:block">
               <h1 className="text-xl font-bold tracking-tight">물류비용 청구서</h1>
-              <div className="mt-2 grid grid-cols-4 gap-2 text-sm">
-                <div>
-                  <span className="text-muted-foreground">청구월 </span>
-                  {formatYearMonth(detail.billing_month) || detail.billing_month}
-                </div>
-                <div>
-                  <span className="text-muted-foreground">화주 </span>
-                  {detail.shipper?.name ?? "-"}
-                </div>
-                <div>
-                  <span className="text-muted-foreground">팀 </span>
-                  {teamNameFromBilling(detail) || "-"}
-                </div>
-                <div>
-                  <span className="text-muted-foreground">담당자 </span>
-                  {detail.manager_name || "-"}
-                </div>
-              </div>
+              <p className="mt-2 text-sm">
+                청구월 {formatYearMonth(detail.billing_month) || detail.billing_month}
+                {" · "}
+                화주 {detail.shipper?.name ?? "-"}
+                {" · "}
+                팀 {teamNameFromBilling(detail) || "-"}
+                {" · "}
+                담당자 {detail.manager_name || "-"}
+              </p>
             </div>
 
             <div className="grid grid-cols-2 md:grid-cols-4 gap-4 text-sm print:hidden">
