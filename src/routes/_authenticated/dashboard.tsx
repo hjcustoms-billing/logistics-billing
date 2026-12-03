@@ -181,8 +181,9 @@ function Dashboard() {
             </ul>
           </li>
           <li className="space-y-2">
-            <div className="font-medium text-foreground">7. 작성 내역 확인 및 수정</div>
+            <div className="font-medium text-foreground">7. 청구내역</div>
             <ul className="list-disc space-y-1 pl-5">
+              <li>제출한 청구서를 확인할 수 있습니다.</li>
               <li>검토중: 청구서 내용을 수정하거나 삭제할 수 있습니다.</li>
               <li>검토완료 / 지급대기 / 지급완료: 각 단계별 청구 진행 상태를 확인할 수 있습니다.</li>
               <li>지급완료 건에서는 경영지원팀의 지급일자(익월 말일)를 확인할 수 있습니다.</li>
