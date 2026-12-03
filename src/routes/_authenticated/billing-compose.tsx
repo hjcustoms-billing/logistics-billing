@@ -5335,17 +5335,11 @@ function BillingComposePage() {
                       <TableHead className="min-w-[14rem] bg-card text-center align-middle whitespace-nowrap border-l border-muted border-b border-border">
                         입금처
                       </TableHead>
-                      <TableHead className="min-w-[14rem] w-[16%] border-l border-border bg-amber-100 px-2 py-2 text-center font-semibold align-middle border-b border-border dark:bg-amber-950">
-                        <AmberColumnTitle
-                          title="작성일자"
-                          hint="매입 계산서를 청구한 매출 세금계산서의 작성일자"
-                        />
+                      <TableHead className="min-w-[10rem] w-[14%] border-l border-border bg-amber-100 px-2 py-2 text-center font-semibold align-middle whitespace-nowrap border-b border-border dark:bg-amber-950">
+                        작성일자
                       </TableHead>
-                      <TableHead className="min-w-[12rem] w-[16%] bg-amber-100 px-2 py-2 text-center font-semibold align-middle border-b border-border dark:bg-amber-950">
-                        <AmberColumnTitle
-                          title="합계 금액"
-                          hint="매출 세금계산서의 세액을 포함한 총 합계 금액"
-                        />
+                      <TableHead className="min-w-[10rem] w-[16%] bg-amber-100 px-2 py-2 text-center font-semibold align-middle whitespace-nowrap border-b border-border dark:bg-amber-950">
+                        합계 금액
                       </TableHead>
                     </TableRow>
                   </TableHeader>
@@ -5489,8 +5483,13 @@ function BillingComposePage() {
               <div className="space-y-3">
               <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
                 <div className="text-sm font-semibold whitespace-nowrap">청구</div>
-                <div className="flex items-center gap-2">
-                  <Label className="text-sm font-medium whitespace-nowrap">매출 세금계산서 작성일자</Label>
+                <div className="flex items-start gap-2">
+                  <div className="flex flex-col gap-0.5 pt-1">
+                    <Label className="text-sm font-medium whitespace-nowrap">매출 세금계산서 작성일자</Label>
+                    <span className="max-w-[14rem] text-[11px] leading-snug text-muted-foreground break-keep">
+                      매입 계산서를 청구한 매출 세금계산서의 작성일자
+                    </span>
+                  </div>
                   <SalesDatePicker
                     value={salesBillingScheduled ? "" : (salesBillingDateText || salesBillingDate)}
                     onChange={(next) => {
@@ -5545,8 +5544,13 @@ function BillingComposePage() {
                     </p>
                   ) : null
                 ) : (
-                  <div className="flex items-center gap-2">
-                    <Label className="text-sm font-medium whitespace-nowrap">발행금액</Label>
+                  <div className="flex items-start gap-2">
+                    <div className="flex flex-col gap-0.5 pt-1">
+                      <Label className="text-sm font-medium whitespace-nowrap">발행금액</Label>
+                      <span className="max-w-[12rem] text-[11px] leading-snug text-muted-foreground break-keep">
+                        매출 세금계산서의 세액을 포함한 총 합계 금액
+                      </span>
+                    </div>
                     <Input
                       ref={salesBillingAmountRef}
                       inputMode="numeric"
@@ -6015,16 +6019,6 @@ function isSalesLineComplete(line: ComposeLine): boolean {
   return line.sales_amount != null && Number(line.sales_amount) > 0;
 }
 
-function AmberColumnTitle({ title, hint }: { title: string; hint: string }) {
-  return (
-    <span className="flex flex-col items-center gap-0.5 leading-tight">
-      <span>{title}</span>
-      <span className="max-w-[16rem] text-[11px] font-normal leading-snug text-muted-foreground whitespace-normal break-keep">
-        {hint}
-      </span>
-    </span>
-  );
-}
 
 function payeeFieldsFromLine(
   line: ComposeLine,
