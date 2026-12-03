@@ -659,7 +659,10 @@ function BillingComposePage() {
   const [plannedBillingMonths, setPlannedBillingMonths] = useState<Record<string, string>>({});
   const [plannedSalesAmounts, setPlannedSalesAmounts] = useState<Record<string, string>>({});
   const [selectedUnbilledIds, setSelectedUnbilledIds] = useState<Set<string>>(new Set());
+  const [selectedScheduledIds, setSelectedScheduledIds] = useState<Set<string>>(new Set());
   const [unbilledSalesDates, setUnbilledSalesDates] = useState<Record<string, string>>({});
+  const [scheduledSalesDates, setScheduledSalesDates] = useState<Record<string, string>>({});
+  const [scheduledSalesAmounts, setScheduledSalesAmounts] = useState<Record<string, string>>({});
   const [bulkUnbilledPlannedMonth, setBulkUnbilledPlannedMonth] = useState(today.slice(0, 7));
   const [plannedFieldsColumnMissing, setPlannedFieldsColumnMissing] = useState(false);
   const [approvalNoColumnSupported, setApprovalNoColumnSupported] = useState<boolean | null>(null);
@@ -1012,22 +1015,24 @@ function BillingComposePage() {
 
   const appliedUnbilledLinkRef = useRef(false);
   const unbilledSectionRef = useRef<HTMLDivElement>(null);
+  const unbilledConfirmSectionRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!draftHydrated || !fromUnbilledLink || appliedUnbilledLinkRef.current) return;
     if (billingMonthCutoffsLoading || availableBillingMonths.length === 0) return;
     appliedUnbilledLinkRef.current = true;
-    setStep("1");
+    setStep("3");
     setBillingMonth(defaultBillingMonth);
     setBillingMonthRestoredFromDraft(true);
     if (shipperFromLink && shipperFromLink !== shipperId) {
       setShipperId(shipperFromLink);
       setSelectedIds((prev) => new Set([...prev].filter((entryId) => isFireInsuranceEntryId(entryId))));
       setSelectedUnbilledIds(new Set());
+      setSelectedScheduledIds(new Set());
       setSalesBillingIds(new Set());
       setPayeeBulkIds(new Set());
     }
     window.setTimeout(() => {
-      unbilledSectionRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+      unbilledConfirmSectionRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
     }, 400);
   }, [
     draftHydrated,
@@ -1038,6 +1043,13 @@ function BillingComposePage() {
     availableBillingMonths,
     defaultBillingMonth,
   ]);
+
+  useEffect(() => {
+    if (!fromUnbilledLink || shipperId || shipperFromLink) return;
+    const named = pendingScheduledGroups.filter((group) => group.shipperId && group.shipperId !== "__none__");
+    if (named.length !== 1) return;
+    setShipperId(named[0].shipperId);
+  }, [fromUnbilledLink, shipperId, shipperFromLink, pendingScheduledGroups]);
 
   const draftInput: BillingComposeDraftInput = {
     step,
@@ -1314,10 +1326,15 @@ function BillingComposePage() {
     Object.values(fireInsuranceItems).length > 0;
   const canGoToPayeeStep = !!shipperId && hasBillableItems;
   const canGoToConfirmStep = lineList.length > 0 && lineList.every(isPayeeLineComplete);
+  const hasUnbilledWork = scheduledUnbilledRows.length > 0 || unbilledInvoices.length > 0;
+  const canSkipToConfirm = !hasBillableItems && hasUnbilledWork;
+  const canOpenConfirmStep = canGoToConfirmStep || hasUnbilledWork || fromUnbilledLink;
   const hasComposeLineDraft = Object.keys(lines).length > 0;
   const confirmNeedsPayeeStep =
     !canGoToConfirmStep || (canGoToConfirmStep && payeeStepEntries.length === 0);
   const confirmNeedsCostStep = !canGoToPayeeStep && !hasComposeLineDraft;
+  const showCurrentConfirmTable = !confirmNeedsCostStep && !confirmNeedsPayeeStep;
+  const showConfirmBillingBar = showCurrentConfirmTable || hasUnbilledWork;
 
   function handleBillingMonthChange(nextMonth: string) {
     if (
@@ -1808,7 +1825,8 @@ function BillingComposePage() {
     }
     const currentTargets = [...salesBillingIds];
     const unbilledTargets = unbilledInvoices.filter((inv) => selectedUnbilledIds.has(inv.id));
-    if (currentTargets.length === 0 && unbilledTargets.length === 0) {
+    const scheduledTargets = scheduledUnbilledRows.filter((row) => selectedScheduledIds.has(row.id));
+    if (currentTargets.length === 0 && unbilledTargets.length === 0 && scheduledTargets.length === 0) {
       if (!options?.quiet) toast.error("청구할 항목을 선택하세요");
       return;
     }
@@ -1824,20 +1842,23 @@ function BillingComposePage() {
         return;
       }
     }
-    const combinedCount = currentTargets.length + unbilledTargets.length;
-    const unbilledEntries: SelectedEntry[] = unbilledTargets.map((invoice) => ({
-      kind: "invoice" as const,
-      id: invoice.id,
-      invoice,
-    }));
+    const combinedCount = currentTargets.length + unbilledTargets.length + scheduledTargets.length;
     const allocatedAmounts =
       scheduled || amount == null
         ? null
-        : allocateSalesBillingAmounts(
-            [...currentTargets, ...unbilledTargets.map((inv) => inv.id)],
+        : allocateWeightedAmounts(
+            [
+              ...currentTargets.map((id) => {
+                const entry = sortedSelectedEntries.find((e) => e.id === id);
+                return { id, weight: entry ? entryPayeeGrandTotal(entry, invoiceWfAmounts) : 0 };
+              }),
+              ...unbilledTargets.map((inv) => ({
+                id: inv.id,
+                weight: invoicePurchaseGrandTotal(inv, invoiceWfAmounts),
+              })),
+              ...scheduledTargets.map((row) => ({ id: row.id, weight: row.total })),
+            ],
             amount,
-            [...sortedSelectedEntries, ...unbilledEntries],
-            invoiceWfAmounts,
           );
 
     if (currentTargets.length > 1) {
@@ -1921,10 +1942,44 @@ function BillingComposePage() {
       }
     }
 
+    if (scheduledTargets.length > 0) {
+      const nextDates = { ...scheduledSalesDates };
+      const nextAmounts = { ...scheduledSalesAmounts };
+      for (const row of scheduledTargets) {
+        const salesAmount = scheduled ? row.total : allocatedAmounts?.get(row.id) ?? amount!;
+        nextDates[row.id] = issueDate;
+        nextAmounts[row.id] = String(salesAmount);
+      }
+      setScheduledSalesDates(nextDates);
+      setScheduledSalesAmounts(nextAmounts);
+      const results = await Promise.all(
+        scheduledTargets.map((row) =>
+          supabase
+            .from("billing_items")
+            .update({
+              sales_invoice_issue_date: salesIssueDateForStorage(issueDate),
+              sales_invoice_amount: Number(nextAmounts[row.id] || 0) || null,
+            } as never)
+            .eq("id", row.id),
+        ),
+      );
+      const failed = results.find((row) => row.error);
+      if (failed?.error) {
+        toast.error(errorToMessage(failed.error));
+      } else {
+        qc.invalidateQueries({ queryKey: ["dashboard", "my-unbilled"] });
+        qc.invalidateQueries({ queryKey: ["billings"] });
+      }
+    }
+
     if (!options?.quiet) {
-      const unbilledNote = unbilledTargets.length > 0 ? ` · 당월 외 ${unbilledTargets.length}건 포함` : "";
+      const extraNotes = [
+        unbilledTargets.length > 0 ? `당월 외 ${unbilledTargets.length}건` : "",
+        scheduledTargets.length > 0 ? `발행예정 ${scheduledTargets.length}건` : "",
+      ].filter(Boolean);
+      const extraNote = extraNotes.length > 0 ? ` · ${extraNotes.join(" · ")}` : "";
       toast.success(
-        `${combinedCount}건에 매출 세금계산서 작성일자·계산서 합계금액을 적용했습니다${unbilledNote}${scheduled ? " (발행예정: 매입 총합계 자동 입력)" : ""}`,
+        `${combinedCount}건에 매출 세금계산서 작성일자·계산서 합계금액을 적용했습니다${extraNote}${scheduled ? " (발행예정: 매입 총합계 자동 입력)" : ""}`,
       );
     }
   }
@@ -1942,7 +1997,7 @@ function BillingComposePage() {
 
   /** "반영" 버튼: 체크한 건에 입력한 청구일자·청구금액을 적용 */
   async function handleApplySalesBilling() {
-    if (salesBillingIds.size === 0 && selectedUnbilledIds.size === 0) {
+    if (salesBillingIds.size === 0 && selectedUnbilledIds.size === 0 && selectedScheduledIds.size === 0) {
       toast.error("매출 세금계산서 작성일자를 반영할 건을 먼저 체크하세요");
       return;
     }
@@ -2078,8 +2133,12 @@ function BillingComposePage() {
   }
 
   function changeStep(v: string) {
-    if (v !== "1" && !shipperId) {
+    if (v !== "1" && !shipperId && v !== "3") {
       toast.error("화주를 먼저 선택하세요");
+      return;
+    }
+    if (v === "3" && !canGoToPayeeStep && canOpenConfirmStep) {
+      setStep("3");
       return;
     }
     if ((v === "2" || v === "3") && !canGoToPayeeStep) {
@@ -2089,6 +2148,10 @@ function BillingComposePage() {
     if (v === "2" || v === "3") ensureBillableSelection();
     if ((v === "2" || v === "3") && rejectOutOfBillingMonthSelection()) return;
     if (v === "3" && !canGoToConfirmStep) {
+      if (canOpenConfirmStep) {
+        setStep("3");
+        return;
+      }
       toast.error("모든 항목에 지급처를 선택하세요");
       return;
     }
@@ -2116,6 +2179,10 @@ function BillingComposePage() {
 
   function goNext() {
     if (step === "1") {
+      if (canSkipToConfirm) {
+        setStep("3");
+        return;
+      }
       if (!shipperId) return toast.error("화주를 선택하세요");
       if (!hasBillableItems) return toast.error("청구할 매입 건이 없습니다");
       if (!ensureBillableSelection()) return toast.error("청구할 매입 건이 없습니다");
@@ -2147,7 +2214,7 @@ function BillingComposePage() {
 
   function goPrev() {
     if (step === "2") setStep("1");
-    else if (step === "3") setStep("2");
+    else if (step === "3") setStep(canGoToPayeeStep ? "2" : "1");
   }
 
   useEffect(() => {
@@ -3001,6 +3068,50 @@ function BillingComposePage() {
     else setSelectedUnbilledIds(new Set());
   }
 
+  function toggleScheduledInvoice(id: string, checked: boolean) {
+    setSelectedScheduledIds((prev) => {
+      const next = new Set(prev);
+      if (checked) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+  }
+
+  function toggleSelectAllUnbilledConfirm(checked: boolean) {
+    toggleSelectAllUnbilled(checked);
+    setSelectedScheduledIds(checked ? new Set(scheduledUnbilledRows.map((row) => row.id)) : new Set());
+  }
+
+  async function commitScheduledSalesDate(itemId: string, raw: string, amountOverride?: string) {
+    const trimmed = raw.trim();
+    let value =
+      trimmed === SALES_INVOICE_ISSUE_SCHEDULED || trimmed === "발행예정"
+        ? SALES_INVOICE_ISSUE_SCHEDULED
+        : fullDateFinal(trimmed);
+    if (isFutureMonthSalesDate(value)) {
+      value = SALES_INVOICE_ISSUE_SCHEDULED;
+      toast.info("당월 이후 달은 매출 세금계산서 작성일자로 넣을 수 없어 발행예정으로 넣었습니다");
+    }
+    setScheduledSalesDates((prev) => ({ ...prev, [itemId]: value }));
+    if (value !== SALES_INVOICE_ISSUE_SCHEDULED && !/^\d{4}-\d{2}-\d{2}$/.test(value)) return;
+    const row = scheduledUnbilledRows.find((item) => item.id === itemId);
+    const amountRaw = amountOverride ?? scheduledSalesAmounts[itemId] ?? "";
+    const amount = amountRaw.trim() === "" ? row?.total ?? null : Number(amountRaw.replace(/,/g, ""));
+    const { error } = await supabase
+      .from("billing_items")
+      .update({
+        sales_invoice_issue_date: salesIssueDateForStorage(value),
+        sales_invoice_amount: amount != null && amount > 0 ? amount : null,
+      } as never)
+      .eq("id", itemId);
+    if (error) {
+      toast.error(errorToMessage(error));
+      return;
+    }
+    qc.invalidateQueries({ queryKey: ["dashboard", "my-unbilled"] });
+    qc.invalidateQueries({ queryKey: ["billings"] });
+  }
+
   function entryNoteText(entry: SelectedEntry, line: ComposeLine) {
     if (entry.kind === "invoice") {
       const base = line.description || entry.invoice.item_name || "";
@@ -3670,13 +3781,13 @@ function BillingComposePage() {
   );
 
   const unbilledConfirmSection = (
-    <div className="scroll-mt-28 space-y-3 rounded-2xl border border-red-200 bg-red-50/80 dark:border-red-900 dark:bg-red-950/30 p-4">
+    <div ref={unbilledConfirmSectionRef} className="scroll-mt-28 space-y-3 rounded-2xl border border-red-200 bg-red-50/80 dark:border-red-900 dark:bg-red-950/30 p-4">
       <div>
         <h3 className="text-sm font-semibold text-red-950 dark:text-red-100">
           미청구 내역 {unbilledInvoiceStats.count}건
         </h3>
         <p className="text-sm text-muted-foreground mt-1">
-          아래 작성일자를 넣거나, 선택한 뒤 청구에서 반영할 수 있습니다.
+          아래 작성일자를 넣거나, 선택한 뒤 청구에서 반영할 수 있습니다. 당월 매입이 없어도 여기서 청구할 수 있습니다.
         </p>
       </div>
       <div className="rounded-xl border border-red-200/80 bg-red-50/50 dark:bg-red-950/20">
@@ -3684,10 +3795,14 @@ function BillingComposePage() {
           <TableHeader className={`${COMPOSE_TH_STICKY} [&_th]:bg-red-100 dark:[&_th]:bg-red-950`}>
             <TableRow className="bg-red-100 hover:bg-red-100 dark:bg-red-950 dark:hover:bg-red-950">
               <TableHead className="w-10 text-center whitespace-nowrap">
-                {unbilledInvoices.length > 0 ? (
+                {unbilledInvoiceStats.count > 0 ? (
                   <Checkbox
-                    checked={unbilledInvoices.every((inv) => selectedUnbilledIds.has(inv.id))}
-                    onCheckedChange={(v) => toggleSelectAllUnbilled(v === true)}
+                    checked={
+                      (unbilledInvoices.length === 0 || unbilledInvoices.every((inv) => selectedUnbilledIds.has(inv.id))) &&
+                      (scheduledUnbilledRows.length === 0 ||
+                        scheduledUnbilledRows.every((row) => selectedScheduledIds.has(row.id)))
+                    }
+                    onCheckedChange={(v) => toggleSelectAllUnbilledConfirm(v === true)}
                     aria-label="미청구 내역 전체 선택"
                   />
                 ) : null}
@@ -3717,9 +3832,20 @@ function BillingComposePage() {
             )}
             {scheduledUnbilledRows.map((row, idx) => {
               const wfAmount = row.purchaseInvoiceId ? Number(invoiceWfAmounts[row.purchaseInvoiceId] || 0) : 0;
+              const dateValue = scheduledSalesDates[row.id] ?? SALES_INVOICE_ISSUE_SCHEDULED;
+              const amountValue = scheduledSalesAmounts[row.id] ?? String(row.total);
               return (
-                <TableRow key={`confirm-scheduled-${row.id}`} className="h-[60px] bg-red-50/70 dark:bg-red-950/25">
-                  <TableCell className="text-center whitespace-nowrap" />
+                <TableRow
+                  key={`confirm-scheduled-${row.id}`}
+                  className={`h-[60px] bg-red-50/70 dark:bg-red-950/25 ${selectedScheduledIds.has(row.id) ? "bg-red-100/90 dark:bg-red-900/40" : ""}`}
+                >
+                  <TableCell className="text-center whitespace-nowrap">
+                    <Checkbox
+                      checked={selectedScheduledIds.has(row.id)}
+                      onCheckedChange={(v) => toggleScheduledInvoice(row.id, v === true)}
+                      aria-label={`${row.supplierName} 미청구 내역 선택`}
+                    />
+                  </TableCell>
                   <TableCell className="text-center text-muted-foreground whitespace-nowrap">{idx + 1}</TableCell>
                   <TableCell className="text-center tabular-nums whitespace-nowrap">{formatIssueDate(row.issueDate)}</TableCell>
                   <TableCell className="font-medium text-center whitespace-nowrap">
@@ -3730,10 +3856,47 @@ function BillingComposePage() {
                   <TableCell className="text-center tabular-nums whitespace-nowrap">{formatKRW(row.vat)}</TableCell>
                   <TableCell className="text-center tabular-nums font-semibold whitespace-nowrap">{formatKRW(row.total + wfAmount)}</TableCell>
                   <TableCell className="text-center text-sm text-muted-foreground">-</TableCell>
-                  <TableCell className="border-l border-border bg-amber-50/80 text-center font-medium text-red-800 dark:bg-amber-950/25 dark:text-red-200">
-                    발행예정
+                  <TableCell className="border-l border-border bg-amber-50/80 px-2 dark:bg-amber-950/25">
+                    <Input
+                      type="text"
+                      inputMode="numeric"
+                      placeholder="년-월-일"
+                      className="h-9 mx-auto w-[140px] bg-background text-center tabular-nums"
+                      value={dateValue === SALES_INVOICE_ISSUE_SCHEDULED ? "발행예정" : dateValue}
+                      onChange={(e) => {
+                        const next = fullDateFromTyping(e.target.value);
+                        setScheduledSalesDates((prev) => ({ ...prev, [row.id]: next }));
+                      }}
+                      onBlur={(e) => {
+                        const typed = e.target.value;
+                        void commitScheduledSalesDate(
+                          row.id,
+                          typed === "발행예정" ? SALES_INVOICE_ISSUE_SCHEDULED : typed,
+                        );
+                      }}
+                    />
                   </TableCell>
-                  <TableCell className="bg-amber-50/80 text-center dark:bg-amber-950/25">-</TableCell>
+                  <TableCell className="bg-amber-50/80 px-2 dark:bg-amber-950/25">
+                    <Input
+                      inputMode="numeric"
+                      className="h-9 mx-auto w-[140px] bg-background text-right font-semibold tabular-nums"
+                      placeholder="금액"
+                      value={formatAmountInput(amountValue)}
+                      onChange={(e) => {
+                        const raw = e.target.value.replace(/[^\d.]/g, "");
+                        setScheduledSalesAmounts((prev) => ({ ...prev, [row.id]: raw }));
+                      }}
+                      onBlur={(e) => {
+                        const raw = e.target.value.replace(/[^\d.]/g, "");
+                        setScheduledSalesAmounts((prev) => ({ ...prev, [row.id]: raw }));
+                        void commitScheduledSalesDate(
+                          row.id,
+                          scheduledSalesDates[row.id] ?? SALES_INVOICE_ISSUE_SCHEDULED,
+                          raw,
+                        );
+                      }}
+                    />
+                  </TableCell>
                 </TableRow>
               );
             })}
@@ -3850,7 +4013,7 @@ function BillingComposePage() {
                 disabled={
                   (s.value === "1" && !canGoToCostStep) ||
                   (s.value === "2" && !canGoToPayeeStep) ||
-                  (s.value === "3" && !canGoToConfirmStep)
+                  (s.value === "3" && !canOpenConfirmStep)
                 }
                 className="flex flex-col items-center gap-0.5 py-3 px-2 rounded-lg data-[state=active]:bg-background data-[state=active]:shadow-sm data-[state=active]:font-semibold"
               >
@@ -4317,8 +4480,16 @@ function BillingComposePage() {
           <div className="shrink-0 bg-background pb-8 pt-3">
           <StepMoveBar
             next={
-              <Button onClick={goNext} disabled={!canGoToPayeeStep}>
-                Step 2. 지급처 선택 <ChevronRight className="size-4" />
+              <Button onClick={goNext} disabled={!canGoToPayeeStep && !canSkipToConfirm}>
+                {canSkipToConfirm ? (
+                  <>
+                    Step 3. 청구 확인 <ChevronRight className="size-4" />
+                  </>
+                ) : (
+                  <>
+                    Step 2. 지급처 선택 <ChevronRight className="size-4" />
+                  </>
+                )}
               </Button>
             }
           />
@@ -4718,12 +4889,12 @@ function BillingComposePage() {
 
         <TabsContent value="3" className="mt-0 flex min-h-0 flex-1 flex-col overflow-hidden">
           <div className="min-h-0 flex-1 space-y-4 overflow-auto">
-          {confirmNeedsCostStep || confirmNeedsPayeeStep ? (
+          {!showCurrentConfirmTable && !hasUnbilledWork ? (
             <div className="rounded-2xl border border-dashed bg-muted/30 p-12 text-center">
               <p className="text-muted-foreground">—</p>
             </div>
-          ) : (
-            <>
+          ) : null}
+          {showCurrentConfirmTable ? (
               <div className="rounded-2xl border bg-card">
                 <Table className={COMPOSE_TABLE_FREEZE} containerClassName={`${COMPOSE_TABLE_SCROLL} rounded-2xl`}>
                   <TableHeader className={`${COMPOSE_TH_STICKY} bg-card shadow-[0_1px_0_0_hsl(var(--border))]`}>
@@ -4872,9 +5043,12 @@ function BillingComposePage() {
                   )}
                 </Table>
               </div>
+          ) : null}
 
               {unbilledConfirmSection}
 
+          {showConfirmBillingBar ? (
+            <>
               <div className="rounded-2xl border border-amber-200 bg-amber-100 p-5 dark:border-amber-900 dark:bg-amber-950">
               <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
                 <div className="text-sm font-semibold whitespace-nowrap">청구</div>
@@ -4937,13 +5111,15 @@ function BillingComposePage() {
                 <Button
                   type="button"
                   className="h-10"
-                  disabled={salesBillingIds.size === 0 && selectedUnbilledIds.size === 0}
+                  disabled={
+                    salesBillingIds.size === 0 && selectedUnbilledIds.size === 0 && selectedScheduledIds.size === 0
+                  }
                   onClick={() => void handleApplySalesBilling()}
                 >
                   <Check className="size-4" />
                   반영
-                  {salesBillingIds.size + selectedUnbilledIds.size > 0 &&
-                    ` (${salesBillingIds.size + selectedUnbilledIds.size}건)`}
+                  {salesBillingIds.size + selectedUnbilledIds.size + selectedScheduledIds.size > 0 &&
+                    ` (${salesBillingIds.size + selectedUnbilledIds.size + selectedScheduledIds.size}건)`}
                 </Button>
               </div>
               </div>
@@ -4960,25 +5136,43 @@ function BillingComposePage() {
                 </div>
               </div>
             </>
-          )}
+          ) : null}
           </div>
           <div className="shrink-0 bg-background pb-8 pt-3">
           <StepMoveBar
-            prev={<Button variant="outline" onClick={goPrev}><ChevronLeft className="size-4" />Step 2. 지급처 선택</Button>}
+            prev={
+              <Button variant="outline" onClick={goPrev}>
+                <ChevronLeft className="size-4" />
+                {canGoToPayeeStep ? "Step 2. 지급처 선택" : "Step 1. 비용 항목"}
+              </Button>
+            }
             next={
               <div className="flex flex-col items-end gap-1">
-                <Button
-                  onClick={() => {
-                    if (remainingUnbilledInvoices.length > 0) setUnbilledSubmitWarningOpen(true);
-                    else saveBilling.mutate();
-                  }}
-                  disabled={saveBilling.isPending || !canSubmit}
-                >
-                  <CheckCircle2 className="size-4" />
-                  {saveBilling.isPending ? "제출 중..." : "청구서 제출"}
-                </Button>
-                {!canSubmit && canGoToConfirmStep && (
-                  <p className="text-xs text-destructive">모든 항목에 매출 세금계산서 작성일자·계산서 합계금액을 지정하세요</p>
+                {canSubmit ? (
+                  <Button
+                    onClick={() => {
+                      if (remainingUnbilledInvoices.length > 0) setUnbilledSubmitWarningOpen(true);
+                      else saveBilling.mutate();
+                    }}
+                    disabled={saveBilling.isPending}
+                  >
+                    <CheckCircle2 className="size-4" />
+                    {saveBilling.isPending ? "제출 중..." : "청구서 제출"}
+                  </Button>
+                ) : hasUnbilledWork && payeeStepEntries.length === 0 ? (
+                  <p className="text-xs text-muted-foreground">
+                    미청구 건의 매출 세금계산서 작성일자를 넣으면 바로 저장됩니다.
+                  </p>
+                ) : (
+                  <>
+                    <Button disabled>
+                      <CheckCircle2 className="size-4" />
+                      청구서 제출
+                    </Button>
+                    {canGoToConfirmStep && (
+                      <p className="text-xs text-destructive">모든 항목에 매출 세금계산서 작성일자·계산서 합계금액을 지정하세요</p>
+                    )}
+                  </>
                 )}
               </div>
             }
