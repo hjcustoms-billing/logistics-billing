@@ -74,7 +74,9 @@ export function buildBillingWorkbook(data: ExportBilling) {
     rows[r][5] = Number(item.total_amount || 0);
     rows[r][6] = item.payee_label ?? "";
     rows[r][7] = item.description ?? "";
-    rows[r][8] = formatIssueDate(item.invoice_issue_date);
+    rows[r][8] = item.invoice_issue_date?.includes(",")
+      ? item.invoice_issue_date
+      : formatIssueDate(item.invoice_issue_date);
     rows[r][9] = item.invoice_recipient ?? "";
     rows[r][10] = item.invoice_amount ?? "";
 

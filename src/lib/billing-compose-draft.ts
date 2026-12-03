@@ -16,6 +16,7 @@ export type ComposeLineDraft = {
   payment_type: string;
   sales_issue_date?: string | null;
   sales_amount?: number | null;
+  sales_splits?: { issue_date: string; amount: number | null }[] | null;
 };
 
 export type InvoiceInputDraft = {

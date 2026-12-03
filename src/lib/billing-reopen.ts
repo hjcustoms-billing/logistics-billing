@@ -5,6 +5,7 @@ import {
   type ComposeLineDraft,
   type FireInsuranceItemDraft,
 } from "@/lib/billing-compose-draft";
+import { fetchSalesSplitsByItemIds, type SalesSplit } from "@/lib/sales-splits";
 import { createClientId } from "@/lib/utils";
 
 const FIRE_INSURANCE_ID_PREFIX = "fi:";
@@ -18,6 +19,7 @@ export function isBillingEditable(status: string) {
 }
 
 type ReopenItemRow = {
+  id: string;
   sort_order: number;
   purchase_invoice_id: string | null;
   supplier_id: string | null;
@@ -29,6 +31,7 @@ type ReopenItemRow = {
   payment_type: string;
   sales_invoice_issue_date?: string | null;
   sales_invoice_amount?: number | null;
+  sales_splits?: SalesSplit[] | null;
   supplier: { name: string } | null;
   payee: { payee_name: string; bank_name: string; account_number: string; account_holder: string } | null;
 };
@@ -63,12 +66,12 @@ function rebuildSalesBillingGroups(items: ReopenItemRow[]) {
 
 function salesGroupKey(item: ReopenItemRow) {
   const date = item.sales_invoice_issue_date ?? "";
-  if (!date || !item.purchase_invoice_id) return "";
+  if (!date || !item.purchase_invoice_id || item.sales_splits?.length) return "";
   return date;
 }
 
 const ITEM_SELECT = `
-  sort_order,purchase_invoice_id,supplier_id,category,description,supply_amount,vat_amount,
+  id,sort_order,purchase_invoice_id,supplier_id,category,description,supply_amount,vat_amount,
   payee_account_id,payment_type,sales_invoice_issue_date,sales_invoice_amount,
   supplier:companies!billing_items_supplier_id_fkey(name),
   payee:bank_accounts!billing_items_payee_account_id_fkey(payee_name,bank_name,account_number,account_holder)
@@ -104,7 +107,13 @@ export async function reopenBillingAsDraft(billingId: string, userId: string) {
     .eq("billing_id", billingId)
     .order("sort_order", { ascending: true });
   if (itemsError) throw itemsError;
-  const items = (itemData ?? []) as unknown as ReopenItemRow[];
+  const splitsById = await fetchSalesSplitsByItemIds(
+    ((itemData ?? []) as unknown as ReopenItemRow[]).map((item) => item.id),
+  );
+  const items = ((itemData ?? []) as unknown as ReopenItemRow[]).map((item) => ({
+    ...item,
+    sales_splits: splitsById.get(item.id) ?? null,
+  }));
 
   const selectedIds: string[] = [];
   const lines: Record<string, ComposeLineDraft> = {};
@@ -124,6 +133,7 @@ export async function reopenBillingAsDraft(billingId: string, userId: string) {
       payment_type: isOps ? "virtual_account" : "direct",
       sales_issue_date: item.sales_invoice_issue_date ?? null,
       sales_amount: item.sales_invoice_amount != null ? Number(item.sales_invoice_amount) : null,
+      sales_splits: item.sales_splits ?? null,
     };
     const base = {
       supplier_id: item.supplier_id,

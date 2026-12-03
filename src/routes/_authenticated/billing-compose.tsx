@@ -39,7 +39,7 @@ import { BankSelect } from "@/components/bank-select";
 import { accountMatchesBank, fetchBanks, type Bank } from "@/lib/bank-queries";
 import { InvoiceFileNamePopover } from "@/components/invoice-file-name-popover";
 import { SalesDatePicker } from "@/components/sales-date-picker";
-import { Upload, FolderUp, Sparkles, ChevronRight, ChevronLeft, CheckCircle2, Check, Trash2, Building2, Landmark, Copy, ChevronsUpDown, PenLine, UserRound, Search } from "lucide-react";
+import { Upload, FolderUp, Sparkles, ChevronRight, ChevronLeft, CheckCircle2, Check, Trash2, Building2, Landmark, Copy, ChevronsUpDown, PenLine, UserRound, Search, Plus, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { storeInvoiceFile } from "@/lib/invoice-files";
@@ -107,6 +107,14 @@ import {
   updatePurchaseInvoice,
 } from "@/lib/purchase-invoice-insert";
 import { fetchMyPendingScheduledSales } from "@/lib/billing-queries";
+import {
+  aggregateSalesSplits,
+  isMissingSalesSplitsColumn,
+  issuedSalesSplitTotal,
+  normalizeSalesSplits,
+  resolveScheduledSalesSplits,
+  type SalesSplit,
+} from "@/lib/sales-splits";
 
 export const Route = createFileRoute("/_authenticated/billing-compose")({
   validateSearch: (search: Record<string, unknown>): { unbilled?: string; shipper?: string } => ({
@@ -578,7 +586,11 @@ type ComposeLine = {
   payment_type: string;
   sales_issue_date: string | null;
   sales_amount: number | null;
+  /** 2장 이상 나눠 발행한 매출 세금계산서. 있으면 위 두 칸은 요약값이다. */
+  sales_splits?: SalesSplit[] | null;
 };
+
+type SalesSplitDraftRow = { key: string; date: string; scheduled: boolean; amount: string };
 
 /** 엑셀 틀고정처럼 연번 머리글은 표 맨 위에 두고 1번 행부터 스크롤 */
 const COMPOSE_TABLE_FREEZE = "border-separate border-spacing-0";
@@ -659,6 +671,8 @@ function BillingComposePage() {
   const [bulkOpsAccountId, setBulkOpsAccountId] = useState<string | null>(null);
   const [salesBillingIds, setSalesBillingIds] = useState<Set<string>>(new Set());
   const [salesBillingGroups, setSalesBillingGroups] = useState<Record<string, string>>({});
+  const [salesSplitEntryId, setSalesSplitEntryId] = useState<string | null>(null);
+  const [salesSplitRows, setSalesSplitRows] = useState<SalesSplitDraftRow[]>([]);
   const [salesBillingDate, setSalesBillingDate] = useState("");
   const [salesBillingDateText, setSalesBillingDateText] = useState("");
   const salesBillingAmountRef = useRef<HTMLInputElement>(null);
@@ -1948,7 +1962,7 @@ function BillingComposePage() {
                   : null);
           if (!base || !entry) continue;
           const salesAmount = scheduled ? null : (allocatedAmounts.get(id) ?? amount);
-          next[id] = { ...base, sales_issue_date: issueDate, sales_amount: salesAmount };
+          next[id] = { ...base, sales_issue_date: issueDate, sales_amount: salesAmount, sales_splits: null };
           if (entry.kind === "invoice" && Number(invoiceWfAmounts[id] || 0) > 0) {
             // W/F 행도 같은 청구일을 받지만 청구금액은 매입 행에만 둔다 (두 번 합산되지 않게)
             syncInvoiceSalesToWf(next, id, issueDate, sortedSelectedEntries, 0);
@@ -2009,10 +2023,9 @@ function BillingComposePage() {
         scheduledTargets.map((row) =>
           supabase
             .from("billing_items")
-            .update({
-              sales_invoice_issue_date: salesIssueDateForStorage(issueDate),
-              sales_invoice_amount: scheduled ? null : Number(nextAmounts[row.id] || 0) || null,
-            } as never)
+            .update(
+              scheduledSalesUpdate(row, issueDate, scheduled ? null : Number(nextAmounts[row.id] || 0) || null) as never,
+            )
             .eq("id", row.id),
         ),
       );
@@ -2062,6 +2075,93 @@ function BillingComposePage() {
       setSalesBillingDate(dateValue);
     }
     await applySalesBillingDate({ date: dateValue });
+  }
+
+  function openSalesSplitDialog(entry: SelectedEntry) {
+    const line = lineForEntry(entry);
+    const toRow = (issueDate: string | null, amount: number | null): SalesSplitDraftRow => ({
+      key: createClientId(),
+      date: issueDate && !isSalesIssueScheduled(issueDate) ? issueDate : "",
+      scheduled: isSalesIssueScheduled(issueDate),
+      amount: amount != null && amount > 0 ? String(amount) : "",
+    });
+    const rows = line.sales_splits?.length
+      ? line.sales_splits.map((split) => toRow(split.issue_date, split.amount))
+      : [toRow(line.sales_issue_date, mergedSalesAmount(entry, lines, invoiceWfAmounts)), toRow(null, null)];
+    setSalesSplitRows(rows);
+    setSalesSplitEntryId(entry.id);
+  }
+
+  function updateSalesSplitRow(key: string, patch: Partial<SalesSplitDraftRow>) {
+    setSalesSplitRows((prev) => prev.map((row) => (row.key === key ? { ...row, ...patch } : row)));
+  }
+
+  function saveSalesSplits() {
+    const entry = sortedSelectedEntries.find((e) => e.id === salesSplitEntryId);
+    if (!entry) {
+      setSalesSplitEntryId(null);
+      return;
+    }
+    const filled = salesSplitRows.filter((row) => row.scheduled || row.date.trim() || row.amount.trim());
+    if (filled.length === 0) {
+      toast.error("매출 세금계산서를 1장 이상 입력하세요");
+      return;
+    }
+    let movedToScheduled = false;
+    const splits: SalesSplit[] = [];
+    for (const row of filled) {
+      if (row.scheduled) {
+        splits.push({ issue_date: SALES_INVOICE_ISSUE_SCHEDULED, amount: null });
+        continue;
+      }
+      const date = fullDateFinal(row.date);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+        toast.error("작성일자를 입력하거나 발행예정을 선택하세요");
+        return;
+      }
+      if (isFutureMonthSalesDate(date)) {
+        movedToScheduled = true;
+        splits.push({ issue_date: SALES_INVOICE_ISSUE_SCHEDULED, amount: null });
+        continue;
+      }
+      const amount = Number(row.amount.replace(/,/g, ""));
+      if (!amount || Number.isNaN(amount) || amount <= 0) {
+        toast.error(`${date} 계산서의 합계금액을 입력하세요`);
+        return;
+      }
+      splits.push({ issue_date: date, amount });
+    }
+    if (movedToScheduled) {
+      toast.info("당월 이후 달의 계산서는 발행예정으로 넣었습니다");
+    }
+
+    const summary =
+      splits.length >= 2 ? aggregateSalesSplits(splits) : { issue_date: splits[0].issue_date, amount: splits[0].amount };
+    setSalesBillingGroups((prev) => {
+      if (!prev[entry.id]) return prev;
+      const next = { ...prev };
+      delete next[entry.id];
+      return next;
+    });
+    setLines((prev) => {
+      const next = { ...prev };
+      next[entry.id] = {
+        ...lineForEntry(entry),
+        sales_issue_date: summary.issue_date,
+        sales_amount: summary.amount,
+        sales_splits: splits.length >= 2 ? splits : null,
+      };
+      if (entry.kind === "invoice" && Number(invoiceWfAmounts[entry.id] || 0) > 0 && summary.issue_date) {
+        syncInvoiceSalesToWf(next, entry.id, summary.issue_date, sortedSelectedEntries, 0);
+      }
+      return next;
+    });
+    setSalesSplitEntryId(null);
+    toast.success(
+      splits.length >= 2
+        ? `매출 세금계산서 ${splits.length}장을 반영했습니다`
+        : "매출 세금계산서 1장으로 반영했습니다",
+    );
   }
 
   function buildLine(inv: Invoice, supplierId: string | null = null): ComposeLine {
@@ -3193,14 +3293,12 @@ function BillingComposePage() {
     setScheduledSalesDates((prev) => ({ ...prev, [itemId]: value }));
     const amountRaw = amountOverride ?? scheduledSalesAmounts[itemId] ?? "";
     const amount = amountRaw.trim() === "" ? null : Number(amountRaw.replace(/,/g, ""));
+    const row = scheduledUnbilledRows.find((r) => r.id === itemId);
     if (value === SALES_INVOICE_ISSUE_SCHEDULED) {
       setScheduledSalesAmounts((prev) => ({ ...prev, [itemId]: "" }));
       const { error } = await supabase
         .from("billing_items")
-        .update({
-          sales_invoice_issue_date: salesIssueDateForStorage(value),
-          sales_invoice_amount: null,
-        } as never)
+        .update(scheduledSalesUpdate(row, value, null) as never)
         .eq("id", itemId);
       if (error) {
         toast.error(errorToMessage(error));
@@ -3217,10 +3315,7 @@ function BillingComposePage() {
     }
     const { error } = await supabase
       .from("billing_items")
-      .update({
-        sales_invoice_issue_date: salesIssueDateForStorage(value),
-        sales_invoice_amount: amount,
-      } as never)
+      .update(scheduledSalesUpdate(row, value, amount) as never)
       .eq("id", itemId);
     if (error) {
       toast.error(errorToMessage(error));
@@ -3347,6 +3442,7 @@ function BillingComposePage() {
         throw err;
       }
 
+      const hasSalesSplits = resolvedLines.some((it) => (it.sales_splits?.length ?? 0) >= 2);
       const rows = resolvedLines.map((it, idx) => ({
         billing_id: billingId,
         purchase_invoice_id: storagePurchaseInvoiceId(it.purchase_invoice_id, sortedSelectedEntries),
@@ -3363,11 +3459,18 @@ function BillingComposePage() {
         sales_invoice_recipient: shipperName || null,
         sales_invoice_amount:
           it.sales_amount != null && Number(it.sales_amount) > 0 ? Number(it.sales_amount) : null,
+        ...(hasSalesSplits ? { sales_invoice_splits: normalizeSalesSplits(it.sales_splits) } : {}),
       }));
 
       let salesFieldsSkipped = false;
       let itemsError: { message: string } | null = null;
       ({ error: itemsError } = await supabase.from("billing_items").insert(rows as never));
+      if (itemsError && hasSalesSplits && isMissingSalesSplitsColumn(itemsError)) {
+        await supabase.from("billings").delete().eq("id", billingId);
+        throw new Error(
+          "매출 분할 입력을 저장할 DB 칸이 없습니다. 관리자에게 supabase/migrations/20261203180000_billing_items_sales_splits.sql 실행을 요청하세요",
+        );
+      }
       if (itemsError && isMissingBillingItemsSalesColumn(itemsError)) {
         salesFieldsSkipped = true;
         const basicRows = rows.map(
@@ -3943,6 +4046,110 @@ function BillingComposePage() {
     </div>
   );
 
+  const salesSplitEntry = salesSplitEntryId
+    ? sortedSelectedEntries.find((entry) => entry.id === salesSplitEntryId) ?? null
+    : null;
+  const salesSplitIssuedTotal = salesSplitRows.reduce(
+    (sum, row) => (row.scheduled ? sum : sum + (Number(row.amount.replace(/,/g, "")) || 0)),
+    0,
+  );
+  const salesSplitScheduledCount = salesSplitRows.filter((row) => row.scheduled).length;
+  const salesSplitDialog = (
+    <Dialog open={!!salesSplitEntry} onOpenChange={(open) => !open && setSalesSplitEntryId(null)}>
+      <DialogContent className="sm:max-w-xl">
+        <DialogHeader>
+          <DialogTitle>매출 세금계산서 나눠 발행</DialogTitle>
+          <DialogDescription>
+            {salesSplitEntry
+              ? `${entrySupplierName(salesSplitEntry)} · 매입 총합계 ${formatKRW(entryPayeeGrandTotal(salesSplitEntry, invoiceWfAmounts))}`
+              : ""}
+            <br />
+            매입 1건을 여러 장으로 나눠 발행했을 때 장마다 작성일자와 합계금액을 넣습니다. 아직 발행하지 않은 장은 발행예정으로 두면 미청구로 남습니다.
+          </DialogDescription>
+        </DialogHeader>
+        <div className="space-y-2">
+          {salesSplitRows.map((row, index) => (
+            <div key={row.key} className="flex items-center gap-2">
+              <span className="w-5 shrink-0 text-center text-sm text-muted-foreground tabular-nums">{index + 1}</span>
+              <SalesDatePicker
+                value={row.scheduled ? "" : row.date}
+                placeholder={row.scheduled ? "발행예정" : "년-월-일"}
+                onChange={(next) => updateSalesSplitRow(row.key, { date: next, scheduled: false })}
+                onCommit={(next) => {
+                  if (!next.trim()) return;
+                  updateSalesSplitRow(row.key, { date: fullDateFinal(next), scheduled: false });
+                }}
+                inputClassName="h-9 w-[130px] bg-background tabular-nums"
+                buttonClassName="h-9 w-9 bg-background"
+              />
+              <Button
+                type="button"
+                variant={row.scheduled ? "default" : "outline"}
+                className="h-9 shrink-0"
+                aria-pressed={row.scheduled}
+                onClick={() =>
+                  updateSalesSplitRow(row.key, row.scheduled ? { scheduled: false } : { scheduled: true, date: "", amount: "" })
+                }
+              >
+                발행예정
+              </Button>
+              <Input
+                inputMode="numeric"
+                className="h-9 min-w-0 flex-1 bg-background text-right font-semibold tabular-nums"
+                placeholder={row.scheduled ? "발행할 때 입력" : "합계금액"}
+                disabled={row.scheduled}
+                value={row.scheduled ? "" : formatAmountInput(row.amount)}
+                onChange={(e) => updateSalesSplitRow(row.key, { amount: e.target.value.replace(/[^\d.]/g, "") })}
+              />
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                className="size-9 shrink-0"
+                aria-label={`${index + 1}번째 계산서 삭제`}
+                disabled={salesSplitRows.length <= 1}
+                onClick={() => setSalesSplitRows((prev) => prev.filter((r) => r.key !== row.key))}
+              >
+                <X className="size-4" />
+              </Button>
+            </div>
+          ))}
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() =>
+              setSalesSplitRows((prev) => [...prev, { key: createClientId(), date: "", scheduled: false, amount: "" }])
+            }
+          >
+            <Plus className="size-4" />
+            매출 추가
+          </Button>
+        </div>
+        <div className="flex flex-wrap items-center justify-end gap-x-4 gap-y-1 rounded-lg bg-muted px-3 py-2 text-sm tabular-nums">
+          {salesSplitEntry && (
+            <span className="text-muted-foreground">
+              매입 총합계 {formatKRW(entryPayeeGrandTotal(salesSplitEntry, invoiceWfAmounts))}
+            </span>
+          )}
+          <span className="font-semibold">매출 합계 {formatKRW(salesSplitIssuedTotal)}</span>
+          {salesSplitScheduledCount > 0 && (
+            <span className="font-medium text-red-700 dark:text-red-300">발행예정 {salesSplitScheduledCount}장 · 미청구</span>
+          )}
+        </div>
+        <DialogFooter>
+          <Button type="button" variant="outline" onClick={() => setSalesSplitEntryId(null)}>
+            취소
+          </Button>
+          <Button type="button" onClick={saveSalesSplits}>
+            <Check className="size-4" />
+            반영
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+
   const unbilledConfirmSection = (
     <div ref={unbilledConfirmSectionRef} className="scroll-mt-28 space-y-3 rounded-2xl border border-red-200 bg-red-50/80 dark:border-red-900 dark:bg-red-950/30 p-4">
       <div>
@@ -4063,6 +4270,11 @@ function BillingComposePage() {
                         );
                       }}
                     />
+                    {row.salesSplits?.length ? (
+                      <div className="mt-0.5 text-center text-[11px] text-muted-foreground">
+                        이미 발행 {formatKRW(issuedSalesSplitTotal(row.salesSplits))} · 남은 장 금액 입력
+                      </div>
+                    ) : null}
                   </TableCell>
                 </TableRow>
               );
@@ -5286,6 +5498,56 @@ function BillingComposePage() {
                             );
                             const date = lines[entry.id]?.sales_issue_date ?? "";
                             const scheduled = isSalesIssueScheduled(date);
+                            const splits = group ? null : lines[entry.id]?.sales_splits;
+                            const splitButton = group ? null : (
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="sm"
+                                className="mt-0.5 h-6 px-1.5 text-xs text-amber-800 hover:bg-amber-100 dark:text-amber-300"
+                                onClick={() => openSalesSplitDialog(entry)}
+                              >
+                                {splits?.length ? (
+                                  <>
+                                    <PenLine className="size-3" />
+                                    분할 수정
+                                  </>
+                                ) : (
+                                  <>
+                                    <Plus className="size-3" />
+                                    매출 추가
+                                  </>
+                                )}
+                              </Button>
+                            );
+                            if (splits?.length) {
+                              return (
+                                <>
+                                  <TableCell className="align-middle min-w-[10rem] w-[14%] px-4 py-1.5 border-l border-border bg-amber-50/80 text-center tabular-nums whitespace-nowrap hover:bg-amber-50/80 dark:bg-amber-950/25">
+                                    {splits.map((split, i) => (
+                                      <div key={i} className="leading-6">
+                                        {isSalesIssueScheduled(split.issue_date) ? (
+                                          <span className="font-medium text-red-700 dark:text-red-300">발행예정</span>
+                                        ) : (
+                                          split.issue_date
+                                        )}
+                                      </div>
+                                    ))}
+                                    {splitButton}
+                                  </TableCell>
+                                  <TableCell className="align-middle min-w-[12rem] w-[16%] px-4 py-1.5 bg-amber-50/80 text-center tabular-nums whitespace-nowrap hover:bg-amber-50/80 dark:bg-amber-950/25">
+                                    {splits.map((split, i) => (
+                                      <div key={i} className="leading-6">
+                                        {split.amount != null ? formatKRW(split.amount) : "-"}
+                                      </div>
+                                    ))}
+                                    <div className="mt-0.5 border-t border-amber-300 pt-0.5 text-xs font-semibold dark:border-amber-800">
+                                      합계 {formatKRW(issuedSalesSplitTotal(splits))}
+                                    </div>
+                                  </TableCell>
+                                </>
+                              );
+                            }
                             return (
                               <>
                                 <TableCell
@@ -5299,6 +5561,7 @@ function BillingComposePage() {
                                       미지정
                                     </Badge>
                                   )}
+                                  {splitButton && <div>{splitButton}</div>}
                                 </TableCell>
                                 <TableCell
                                   rowSpan={group?.rowSpan}
@@ -5331,6 +5594,8 @@ function BillingComposePage() {
                 </Table>
               </div>
           ) : null}
+
+              {salesSplitDialog}
 
               {unbilledConfirmSection}
 
@@ -5715,6 +5980,32 @@ function payeeDestinationSpan(
     span += 1;
   }
   return { isFirst: true, rowSpan: span };
+}
+
+/** 지난 청구서의 발행예정 건에 작성일자를 넣을 때. 분할 매출이면 남은 발행예정 장만 바꾼다. */
+function scheduledSalesUpdate(
+  row: { salesSplits?: SalesSplit[] | null } | undefined,
+  issueDate: string,
+  amount: number | null,
+) {
+  if (row?.salesSplits?.length) {
+    const resolved = resolveScheduledSalesSplits(row.salesSplits, issueDate, amount);
+    const splits = normalizeSalesSplits(resolved);
+    if (splits) {
+      const summary = aggregateSalesSplits(splits);
+      return {
+        sales_invoice_issue_date: summary.issue_date,
+        sales_invoice_amount: summary.amount,
+        sales_invoice_splits: splits,
+      };
+    }
+  }
+  const scheduled = isSalesIssueScheduled(issueDate);
+  return {
+    sales_invoice_issue_date: salesIssueDateForStorage(issueDate),
+    sales_invoice_amount: scheduled ? null : amount,
+    ...(row?.salesSplits?.length ? { sales_invoice_splits: null } : {}),
+  };
 }
 
 function isSalesLineComplete(line: ComposeLine): boolean {

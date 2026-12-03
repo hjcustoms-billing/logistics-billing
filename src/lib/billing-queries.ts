@@ -15,6 +15,13 @@ import { downloadPaymentTransferExcel, type PaymentTransferRow } from "@/lib/pay
 import { labelOf, BILLING_STATUSES, localToday, paymentCompletesOn } from "@/lib/domain";
 import { isFutureMonthSalesDate, isSalesIssueScheduled, SALES_INVOICE_ISSUE_SCHEDULED } from "@/lib/sales-invoice";
 import { compareTeamName } from "@/lib/team-order";
+import {
+  fetchSalesSplitsByItemIds,
+  formatSalesSplitDates,
+  isMissingSalesSplitsColumn,
+  parseSalesSplits,
+  type SalesSplit,
+} from "@/lib/sales-splits";
 
 export type BillingListRow = {
   id: string;
@@ -50,6 +57,7 @@ export type BillingItemRow = {
   sales_invoice_issue_date: string | null;
   sales_invoice_recipient: string | null;
   sales_invoice_amount: number | null;
+  sales_invoice_splits?: SalesSplit[] | null;
   sales_confirmed_at?: string | null;
   sales_confirm_status?: string | null;
   supplier: { name: string; business_no?: string | null; erp_vendor_code?: string | null } | null;
@@ -195,6 +203,8 @@ export type PendingScheduledSalesItem = {
   supply: number;
   vat: number;
   total: number;
+  /** 나눠 발행한 매출 세금계산서 (일부만 발행예정) */
+  salesSplits?: SalesSplit[] | null;
 };
 
 export type PendingScheduledSalesGroup = {
@@ -236,6 +246,11 @@ export async function fetchMyPendingScheduledSales(userId: string): Promise<Pend
   }
   if (error) throw error;
 
+  const pendingIds = ((data ?? []) as { id: string; sales_invoice_issue_date: string | null }[])
+    .filter((item) => isSalesIssueScheduled(item.sales_invoice_issue_date))
+    .map((item) => item.id);
+  const splitsById = await fetchSalesSplitsByItemIds(pendingIds);
+
   const groups = new Map<string, PendingScheduledSalesGroup>();
   for (const raw of data ?? []) {
     const item = raw as {
@@ -272,6 +287,7 @@ export async function fetchMyPendingScheduledSales(userId: string): Promise<Pend
       supply: Number(item.supply_amount || 0),
       vat: Number(item.vat_amount || 0),
       total: Number(item.total_amount || 0),
+      salesSplits: splitsById.get(item.id) ?? null,
     };
     const existing = groups.get(shipperId);
     if (existing) {
@@ -376,13 +392,16 @@ async function fetchBillingItemsForBilling(billingId: string): Promise<BillingIt
       .order("sort_order", { ascending: true });
 
     if (!error) {
-      return ((data ?? []) as BillingItemRow[]).map((item) => {
+      const rows = (data ?? []) as BillingItemRow[];
+      const splitsById = await fetchSalesSplitsByItemIds(rows.map((item) => item.id));
+      return rows.map((item) => {
         const invoice = oneRelation(item.invoice as BillingItemRow["invoice"] | BillingItemRow["invoice"][] | null);
         return {
           ...item,
           sales_invoice_issue_date: item.sales_invoice_issue_date ?? null,
           sales_invoice_recipient: item.sales_invoice_recipient ?? null,
           sales_invoice_amount: item.sales_invoice_amount ?? null,
+          sales_invoice_splits: splitsById.get(item.id) ?? null,
           sales_confirmed_at: item.sales_confirmed_at ?? null,
           sales_confirm_status: item.sales_confirm_status ?? null,
           supplier: oneRelation(item.supplier as BillingItemRow["supplier"] | BillingItemRow["supplier"][] | null),
@@ -792,7 +811,9 @@ export async function exportBillingExcelById(id: string) {
       total_amount: item.total_amount,
       payee_label: formatPayeeLabel(item.payee),
       description: item.description,
-      invoice_issue_date: item.sales_invoice_issue_date ?? null,
+      invoice_issue_date: item.sales_invoice_splits?.length
+        ? formatSalesSplitDates(item.sales_invoice_splits)
+        : (item.sales_invoice_issue_date ?? null),
       invoice_recipient: item.sales_invoice_recipient ?? row.shipper?.name ?? null,
       invoice_amount: item.sales_invoice_amount ?? item.total_amount,
     })),
@@ -819,6 +840,7 @@ export type SalesConfirmLine = {
   purchaseTotal: number;
   salesDate: string;
   salesAmount: number;
+  salesSplits: SalesSplit[] | null;
   confirmedAt: string | null;
   confirmStatus: SalesConfirmStatus | null;
 };
@@ -849,7 +871,12 @@ function normalizeSalesConfirmStatus(value: string | null | undefined, confirmed
 }
 
 export async function fetchSalesConfirmLines(): Promise<SalesConfirmLine[]> {
-  const { data, error } = await supabase.from("billing_items").select(SALES_CONFIRM_SELECT);
+  let { data, error } = await supabase
+    .from("billing_items")
+    .select(`${SALES_CONFIRM_SELECT},sales_invoice_splits` as typeof SALES_CONFIRM_SELECT);
+  if (error && isMissingSalesSplitsColumn(error)) {
+    ({ data, error } = await supabase.from("billing_items").select(SALES_CONFIRM_SELECT));
+  }
   if (error) throw error;
   const rows = (data ?? []) as unknown as {
     id: string;
@@ -858,6 +885,7 @@ export async function fetchSalesConfirmLines(): Promise<SalesConfirmLine[]> {
     sales_invoice_issue_date: string | null;
     sales_invoice_recipient: string | null;
     sales_invoice_amount: number | null;
+    sales_invoice_splits?: unknown;
     sales_confirmed_at: string | null;
     sales_confirm_status: string | null;
     supplier: { name: string } | null;
@@ -890,6 +918,7 @@ export async function fetchSalesConfirmLines(): Promise<SalesConfirmLine[]> {
       purchaseTotal: Number(row.invoice?.total_amount ?? row.total_amount ?? 0),
       salesDate: row.sales_invoice_issue_date ?? "",
       salesAmount: Number(row.sales_invoice_amount ?? 0),
+      salesSplits: parseSalesSplits(row.sales_invoice_splits),
       confirmedAt: row.sales_confirmed_at,
       confirmStatus: normalizeSalesConfirmStatus(row.sales_confirm_status, row.sales_confirmed_at),
     }));

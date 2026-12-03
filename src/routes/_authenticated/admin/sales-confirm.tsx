@@ -33,6 +33,7 @@ import {
   unconfirmSalesInvoiceItems,
   type SalesConfirmStatus,
 } from "@/lib/billing-queries";
+import type { SalesSplit } from "@/lib/sales-splits";
 import { isAdminProfile, useMyProfile } from "@/lib/user-admin-queries";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -58,6 +59,7 @@ type MonthLine = {
   purchaseTotal: number;
   salesDate: string;
   salesAmount: number;
+  salesSplits?: SalesSplit[] | null;
   confirmable: boolean;
   requireSelect: boolean;
   confirmStatus: SalesConfirmStatus | null;
@@ -186,6 +188,7 @@ function SalesConfirmPage() {
           purchaseTotal: line.purchaseTotal,
           salesDate,
           salesAmount: line.salesAmount,
+          salesSplits: line.salesSplits,
           confirmable: true,
           requireSelect: !hasRealSalesDate(salesDate),
           confirmStatus: null as SalesConfirmStatus | null,
@@ -204,6 +207,7 @@ function SalesConfirmPage() {
         purchaseTotal: line.purchaseTotal,
         salesDate: line.salesDate || "발행예정",
         salesAmount: line.salesAmount,
+        salesSplits: line.salesSplits,
         confirmable: true,
         requireSelect: false,
         confirmStatus: line.confirmStatus,
@@ -601,8 +605,25 @@ function MonthTableSection({
                 <TableCell className="tabular-nums">{row.issueDate ? formatIssueDate(row.issueDate) : "-"}</TableCell>
                 <TableCell>{row.supplierName}</TableCell>
                 <TableCell className="text-right tabular-nums">{formatKRW(row.purchaseTotal)}</TableCell>
-                <TableCell className="tabular-nums">{formatSalesDate(row.salesDate)}</TableCell>
-                <TableCell className="text-right tabular-nums font-medium">{formatKRW(row.salesAmount)}</TableCell>
+                {row.salesSplits?.length ? (
+                  <>
+                    <TableCell className="tabular-nums">
+                      {row.salesSplits.map((split, i) => (
+                        <div key={i}>{formatSalesDate(split.issue_date)}</div>
+                      ))}
+                    </TableCell>
+                    <TableCell className="text-right tabular-nums font-medium">
+                      {row.salesSplits.map((split, i) => (
+                        <div key={i}>{split.amount != null ? formatKRW(split.amount) : "-"}</div>
+                      ))}
+                    </TableCell>
+                  </>
+                ) : (
+                  <>
+                    <TableCell className="tabular-nums">{formatSalesDate(row.salesDate)}</TableCell>
+                    <TableCell className="text-right tabular-nums font-medium">{formatKRW(row.salesAmount)}</TableCell>
+                  </>
+                )}
                 <TableCell>
                   {row.confirmable ? (
                     <div className="flex flex-wrap items-center gap-1">

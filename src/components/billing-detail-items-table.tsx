@@ -99,12 +99,37 @@ export function BillingDetailItemsTable({ items }: { items: BillingItemRow[] }) 
                   <TableCell className="min-w-[240px] text-sm text-muted-foreground whitespace-normal break-keep">
                     {payeeLabelOf(item)}
                   </TableCell>
-                  <TableCell className={`tabular-nums whitespace-nowrap ${pendingScheduled ? "font-medium text-red-800 dark:text-red-200" : ""}`}>
-                    {pendingScheduled ? "발행예정" : salesClaimDateOf(item)}
-                  </TableCell>
-                  <TableCell className="text-right tabular-nums">
-                    {item.sales_invoice_amount != null ? formatKRW(item.sales_invoice_amount) : "-"}
-                  </TableCell>
+                  {item.sales_invoice_splits?.length ? (
+                    <>
+                      <TableCell className="tabular-nums whitespace-nowrap">
+                        {item.sales_invoice_splits.map((split, i) => (
+                          <div
+                            key={i}
+                            className={isSalesIssueScheduled(split.issue_date) && pendingScheduled ? "font-medium text-red-800 dark:text-red-200" : undefined}
+                          >
+                            {formatSalesIssueDateDisplay(split.issue_date)}
+                          </div>
+                        ))}
+                      </TableCell>
+                      <TableCell className="text-right tabular-nums">
+                        {item.sales_invoice_splits.map((split, i) => (
+                          <div key={i}>{split.amount != null ? formatKRW(split.amount) : "-"}</div>
+                        ))}
+                        <div className="border-t text-xs text-muted-foreground">
+                          합계 {formatKRW(item.sales_invoice_amount ?? 0)}
+                        </div>
+                      </TableCell>
+                    </>
+                  ) : (
+                    <>
+                      <TableCell className={`tabular-nums whitespace-nowrap ${pendingScheduled ? "font-medium text-red-800 dark:text-red-200" : ""}`}>
+                        {pendingScheduled ? "발행예정" : salesClaimDateOf(item)}
+                      </TableCell>
+                      <TableCell className="text-right tabular-nums">
+                        {item.sales_invoice_amount != null ? formatKRW(item.sales_invoice_amount) : "-"}
+                      </TableCell>
+                    </>
+                  )}
                   <TableCell>
                     <InvoiceFileButton path={item.invoice?.source_file_url} />
                   </TableCell>
