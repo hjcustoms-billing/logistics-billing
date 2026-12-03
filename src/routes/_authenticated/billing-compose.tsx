@@ -3282,7 +3282,7 @@ function BillingComposePage() {
                 <TableHead className="text-center whitespace-nowrap">공급가액</TableHead>
                 <TableHead className="text-center whitespace-nowrap">부가세</TableHead>
                 <TableHead className="text-center whitespace-nowrap">합계</TableHead>
-                <TableHead className="text-center min-w-[110px] whitespace-nowrap">W/F</TableHead>
+                <TableHead className="text-center min-w-[110px] whitespace-nowrap">대납비용(W/F)</TableHead>
                 <TableHead className="text-center whitespace-nowrap">총합계</TableHead>
                 <TableHead className="text-center whitespace-nowrap">파일</TableHead>
                 <TableHead className="w-20 text-center whitespace-nowrap"></TableHead>
@@ -3724,7 +3724,7 @@ function BillingComposePage() {
                   <TableHead className="text-center whitespace-nowrap">공급가액</TableHead>
                   <TableHead className="text-center whitespace-nowrap">부가세</TableHead>
                   <TableHead className="text-center whitespace-nowrap">합계</TableHead>
-                  <TableHead className="text-center min-w-[110px] whitespace-nowrap">W/F</TableHead>
+                  <TableHead className="text-center min-w-[110px] whitespace-nowrap">대납비용(W/F)</TableHead>
                   <TableHead className="text-center whitespace-nowrap">총합계</TableHead>
                   <TableHead className="text-center whitespace-nowrap">파일</TableHead>
                   <TableHead className="w-20 text-center whitespace-nowrap"></TableHead>
@@ -4123,7 +4123,7 @@ function BillingComposePage() {
                         세액
                       </TableHead>
                       <TableHead rowSpan={2} className="sticky top-0 z-20 align-middle text-center bg-card min-w-[120px] whitespace-nowrap">
-                        총합계(W/F 포함)
+                        총합계(대납비용 포함)
                       </TableHead>
                       <TableHead colSpan={4} className="sticky top-0 z-20 border-l border-border bg-amber-100/80 text-center font-semibold shadow-[inset_0_-1px_0_0_hsl(var(--border))] whitespace-nowrap dark:bg-amber-950/40">
                         지급처

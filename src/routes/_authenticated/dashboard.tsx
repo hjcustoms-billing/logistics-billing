@@ -169,7 +169,7 @@ function Dashboard() {
           </li>
           <li>
             <span className="font-medium text-foreground">2. 비용 항목</span>
-            {" — "}OCR 업로드 또는 폴더 업로드로 계산서를 올립니다. 화면 위에 파일을 끌어다 놓아도 됩니다. W/F(대납비용)만 금액 칸에 입력하고, 매입계산서 내용은 고치지 않습니다. 잘못 올린 건은 삭제 후 다시 올립니다.
+            {" — "}OCR 업로드 또는 폴더 업로드로 계산서를 올립니다. 화면 위에 파일을 끌어다 놓아도 됩니다. 대납비용(W/F)만 금액 칸에 입력하고, 매입계산서 내용은 고치지 않습니다. 잘못 올린 건은 삭제 후 다시 올립니다.
           </li>
           <li>
             <span className="font-medium text-foreground">3. 지급처 선택</span>
