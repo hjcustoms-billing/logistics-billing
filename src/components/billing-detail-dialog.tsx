@@ -11,6 +11,7 @@ import {
   formatBillingSubmittedAt,
   formatIssueDate,
   formatKRW,
+  formatYearMonth,
   labelOf,
   BILLING_STATUSES,
   paymentCompletesOn,
@@ -18,8 +19,8 @@ import {
   showsBillingSubmittedAt,
 } from "@/lib/domain";
 import { teamNameFromBilling, type BillingDetail } from "@/lib/billing-queries";
-import { ClipboardCheck } from "lucide-react";
-import type { ReactNode } from "react";
+import { ClipboardCheck, Printer } from "lucide-react";
+import { type ReactNode, useCallback } from "react";
 
 function Info({ label, value }: { label: string; value: string }) {
   return (
@@ -28,6 +29,17 @@ function Info({ label, value }: { label: string; value: string }) {
       <div className="font-medium mt-0.5">{value}</div>
     </div>
   );
+}
+
+function printBillingDetail() {
+  const root = document.documentElement;
+  root.classList.add("printing-billing");
+  const done = () => {
+    root.classList.remove("printing-billing");
+    window.removeEventListener("afterprint", done);
+  };
+  window.addEventListener("afterprint", done);
+  window.print();
 }
 
 export function BillingDetailDialog({
@@ -45,10 +57,14 @@ export function BillingDetailDialog({
   extra?: ReactNode;
   footer?: ReactNode;
 }) {
+  const handlePrint = useCallback(() => {
+    printBillingDetail();
+  }, []);
+
   return (
     <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="w-[96vw] max-w-[1400px] max-h-[90vh] overflow-y-auto">
-        <DialogHeader>
+      <DialogContent className="billing-detail-dialog w-[96vw] max-w-[1400px] max-h-[90vh] overflow-y-auto print:max-h-none print:overflow-visible">
+        <DialogHeader className="print:hidden">
           <DialogTitle className="flex items-center gap-2">
             <ClipboardCheck className="size-5" />
             작성 내역
@@ -58,8 +74,30 @@ export function BillingDetailDialog({
         {loading || !detail ? (
           <p className="py-8 text-center text-muted-foreground">불러오는 중...</p>
         ) : (
-          <div className="space-y-6">
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-4 text-sm">
+          <div className="billing-print-root space-y-6">
+            <div className="mb-4 hidden print:block">
+              <h1 className="text-xl font-bold tracking-tight">물류비용 청구서</h1>
+              <div className="mt-2 grid grid-cols-4 gap-2 text-sm">
+                <div>
+                  <span className="text-muted-foreground">청구월 </span>
+                  {formatYearMonth(detail.billing_month) || detail.billing_month}
+                </div>
+                <div>
+                  <span className="text-muted-foreground">화주 </span>
+                  {detail.shipper?.name ?? "-"}
+                </div>
+                <div>
+                  <span className="text-muted-foreground">팀 </span>
+                  {teamNameFromBilling(detail) || "-"}
+                </div>
+                <div>
+                  <span className="text-muted-foreground">담당자 </span>
+                  {detail.manager_name || "-"}
+                </div>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-4 text-sm print:hidden">
               <Info label="청구월" value={detail.billing_month} />
               <Info label="화주" value={detail.shipper?.name ?? "-"} />
               <Info label="팀" value={teamNameFromBilling(detail) || "-"} />
@@ -94,18 +132,22 @@ export function BillingDetailDialog({
             )}
 
             {detail.review_comment && (
-              <div className="rounded-lg border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm">
+              <div className="rounded-lg border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm print:hidden">
                 <div className="text-xs font-medium text-destructive">반려 의견</div>
                 <p className="mt-1 whitespace-pre-wrap">{detail.review_comment}</p>
               </div>
             )}
 
-            <BillingDetailItemsTable items={detail.items} />
-            {extra}
+            <BillingDetailItemsTable items={detail.items} shipperName={detail.shipper?.name ?? ""} />
+            <div className="print:hidden">{extra}</div>
           </div>
         )}
 
-        <DialogFooter>
+        <DialogFooter className="print:hidden">
+          <Button type="button" variant="outline" onClick={handlePrint} disabled={loading || !detail}>
+            <Printer className="size-4" />
+            인쇄
+          </Button>
           {footer}
           <Button type="button" variant="outline" onClick={onClose}>
             닫기

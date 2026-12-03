@@ -1,22 +1,52 @@
 import { InvoiceFileButton } from "@/components/invoice-file-button";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Badge } from "@/components/ui/badge";
+import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { isSalesClaimBilled, type BillingItemRow } from "@/lib/billing-queries";
 import { BILLING_SALES_COLUMNS_SETUP_HINT } from "@/lib/errors";
-import { formatIssueDate, formatKRW } from "@/lib/domain";
+import { formatAccountNumber, formatBusinessNo, formatIssueDate, formatKRW } from "@/lib/domain";
 import { formatSalesIssueDateDisplay, isSalesIssueScheduled } from "@/lib/sales-invoice";
-import { useMemo } from "react";
+import type { SalesSplit } from "@/lib/sales-splits";
+import { cn } from "@/lib/utils";
+import { Fragment, useMemo } from "react";
 
 function supplierNameOf(item: BillingItemRow) {
   return item.supplier?.name ?? item.invoice?.supplier_name ?? "-";
 }
 
-function payeeLabelOf(item: BillingItemRow) {
-  if (!item.payee) return "-";
-  return `${item.payee.payee_name} / ${item.payee.bank_name} ${item.payee.account_number}`;
+function supplierBizNoOf(item: BillingItemRow) {
+  return formatBusinessNo(item.supplier?.business_no ?? item.invoice?.supplier_business_no);
 }
 
 function purchaseIssueDateOf(item: BillingItemRow) {
   return item.invoice?.issue_date ?? "";
+}
+
+function payeeKeyOf(item: BillingItemRow) {
+  if (!item.payee) return "";
+  return [
+    (item.payee.bank_name ?? "").trim(),
+    (item.payee.account_number ?? "").replace(/\D/g, ""),
+    (item.payee.account_holder ?? "").trim(),
+  ].join("|");
+}
+
+function salesPartsOf(item: BillingItemRow): SalesSplit[] {
+  if (item.sales_invoice_splits?.length) return item.sales_invoice_splits;
+  if (item.sales_invoice_issue_date) {
+    return [{ issue_date: item.sales_invoice_issue_date, amount: item.sales_invoice_amount }];
+  }
+  return [];
+}
+
+function visualRowCount(item: BillingItemRow) {
+  return Math.max(1, salesPartsOf(item).length);
+}
+
+function itemSalesAmount(item: BillingItemRow) {
+  return salesPartsOf(item).reduce((sum, part) => {
+    if (isSalesIssueScheduled(part.issue_date)) return sum;
+    return sum + Number(part.amount || 0);
+  }, 0);
 }
 
 function isPendingScheduledSales(item: BillingItemRow) {
@@ -26,43 +56,114 @@ function isPendingScheduledSales(item: BillingItemRow) {
   );
 }
 
-function salesClaimDateOf(item: BillingItemRow) {
-  if (
-    isSalesIssueScheduled(item.sales_invoice_issue_date) &&
-    (item.sales_confirm_status === "completed" || item.sales_confirmed_at)
-  ) {
-    return formatIssueDate(item.sales_confirmed_at) || formatSalesIssueDateDisplay(item.sales_invoice_issue_date);
-  }
-  return formatSalesIssueDateDisplay(item.sales_invoice_issue_date) || "-";
-}
-
 function sortBillingItems(a: BillingItemRow, b: BillingItemRow) {
+  const pa = payeeKeyOf(a);
+  const pb = payeeKeyOf(b);
+  const aDone = pa !== "";
+  const bDone = pb !== "";
+  if (aDone !== bDone) return aDone ? -1 : 1;
+  if (pa !== pb) return pa.localeCompare(pb, "ko");
+  const nameCmp = supplierNameOf(a).localeCompare(supplierNameOf(b), "ko");
+  if (nameCmp !== 0) return nameCmp;
   return (
     purchaseIssueDateOf(a).localeCompare(purchaseIssueDateOf(b)) ||
-    supplierNameOf(a).localeCompare(supplierNameOf(b), "ko") ||
     a.sort_order - b.sort_order ||
     a.id.localeCompare(b.id)
   );
 }
 
-export function BillingDetailItemsTable({ items }: { items: BillingItemRow[] }) {
+function payeeDestinationSpan(rows: BillingItemRow[], index: number) {
+  const key = payeeKeyOf(rows[index]);
+  if (!key) return { isFirst: true, rowSpan: visualRowCount(rows[index]) };
+  if (index > 0 && payeeKeyOf(rows[index - 1]) === key) return { isFirst: false, rowSpan: 0 };
+  let span = 0;
+  for (let i = index; i < rows.length; i++) {
+    if (payeeKeyOf(rows[i]) !== key) break;
+    span += visualRowCount(rows[i]);
+  }
+  return { isFirst: true, rowSpan: span };
+}
+
+function PayeeCell({ payee }: { payee: BillingItemRow["payee"] }) {
+  if (!payee) return <span>-</span>;
+  const number = formatAccountNumber(payee.bank_name, payee.account_number);
+  const first = [payee.bank_name?.trim(), number].filter(Boolean).join(", ");
+  return (
+    <div className="flex flex-col items-center justify-center gap-0.5 leading-snug">
+      <div className="whitespace-nowrap">{first || "-"}</div>
+      <div>{payee.account_holder?.trim() || "-"}</div>
+    </div>
+  );
+}
+
+function SalesDateLabel({ date, pending }: { date: string; pending: boolean }) {
+  if (isSalesIssueScheduled(date)) {
+    return (
+      <span className={cn("font-medium text-red-700 dark:text-red-300", pending && "text-red-800 dark:text-red-200")}>
+        발행예정
+      </span>
+    );
+  }
+  return <>{formatSalesIssueDateDisplay(date) || date}</>;
+}
+
+export function BillingDetailItemsTable({
+  items,
+  shipperName = "",
+}: {
+  items: BillingItemRow[];
+  shipperName?: string;
+}) {
   const rows = useMemo(() => [...items].sort(sortBillingItems), [items]);
+  const totals = useMemo(
+    () =>
+      rows.reduce(
+        (acc, item) => ({
+          supply: acc.supply + Number(item.supply_amount || 0),
+          vat: acc.vat + Number(item.vat_amount || 0),
+          total: acc.total + Number(item.total_amount || 0),
+          sales: acc.sales + itemSalesAmount(item),
+        }),
+        { supply: 0, vat: 0, total: 0, sales: 0 },
+      ),
+    [rows],
+  );
 
   return (
-    <div className="rounded-xl border overflow-hidden">
-      <Table>
+    <div className="rounded-2xl border bg-card">
+      <Table className="border-separate border-spacing-0" containerClassName="overflow-visible rounded-2xl print:overflow-visible">
         <TableHeader>
-          <TableRow>
-            <TableHead className="w-10">#</TableHead>
-            <TableHead>매입일</TableHead>
-            <TableHead>공급자</TableHead>
-            <TableHead className="text-right">공급가액</TableHead>
-            <TableHead className="text-right">세액</TableHead>
-            <TableHead className="text-right">합계</TableHead>
-            <TableHead>입금처</TableHead>
-            <TableHead>청구일</TableHead>
-            <TableHead className="text-right">청구금액</TableHead>
-            <TableHead>OCR 원본</TableHead>
+          <TableRow className="hover:bg-card">
+            <TableHead className="w-14 bg-card text-center align-middle whitespace-nowrap border-b border-border">
+              연번
+            </TableHead>
+            <TableHead className="bg-card text-center align-middle whitespace-nowrap border-b border-border">
+              작성일자
+            </TableHead>
+            <TableHead className="bg-card text-center align-middle whitespace-nowrap border-b border-border">
+              공급자
+            </TableHead>
+            <TableHead className="bg-card text-center align-middle whitespace-nowrap border-b border-border">
+              공급가액
+            </TableHead>
+            <TableHead className="bg-card text-center align-middle whitespace-nowrap border-b border-border">
+              세액
+            </TableHead>
+            <TableHead className="bg-card text-center align-middle whitespace-nowrap border-b border-border">
+              매입 총합계
+            </TableHead>
+            <TableHead className="min-w-[14rem] bg-card text-center align-middle whitespace-nowrap border-l border-muted border-b border-border">
+              입금처
+            </TableHead>
+            <TableHead className="min-w-[10rem] w-[14%] border-l border-border bg-amber-100 px-2 py-2 text-center font-semibold align-middle text-foreground whitespace-nowrap border-b border-border dark:bg-amber-950">
+              작성일자
+            </TableHead>
+            <TableHead className="min-w-[10rem] bg-amber-100 px-2 py-2 text-center font-semibold align-middle text-foreground whitespace-nowrap border-b border-border dark:bg-amber-950">
+              화주명
+            </TableHead>
+            <TableHead className="min-w-[10rem] w-[16%] bg-amber-100 px-2 py-2 text-center font-semibold align-middle text-foreground whitespace-nowrap border-b border-border dark:bg-amber-950">
+              합계 금액
+            </TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
@@ -79,65 +180,151 @@ export function BillingDetailItemsTable({ items }: { items: BillingItemRow[] }) 
             </TableRow>
           ) : (
             rows.map((item, idx) => {
-              const purchaseDate = purchaseIssueDateOf(item);
+              const parts = salesPartsOf(item);
+              const splitCount = Math.max(1, parts.length);
               const pendingScheduled = isPendingScheduledSales(item);
+              const payeeSpan = payeeDestinationSpan(rows, idx);
+              const groupStart = idx > 0 && payeeKeyOf(item) !== payeeKeyOf(rows[idx - 1]);
+              const recipient = item.sales_invoice_recipient?.trim() || shipperName || "-";
+
               return (
-                <TableRow
-                  key={item.id}
-                  className={pendingScheduled ? "bg-red-50/80 dark:bg-red-950/20" : undefined}
-                >
-                  <TableCell>{idx + 1}</TableCell>
-                  <TableCell className="tabular-nums whitespace-nowrap">
-                    {purchaseDate ? formatIssueDate(purchaseDate) : "-"}
-                  </TableCell>
-                  <TableCell>{supplierNameOf(item)}</TableCell>
-                  <TableCell className="text-right tabular-nums">{formatKRW(item.supply_amount)}</TableCell>
-                  <TableCell className="text-right tabular-nums">{formatKRW(item.vat_amount)}</TableCell>
-                  <TableCell className="text-right tabular-nums font-medium">
-                    {formatKRW(item.total_amount)}
-                  </TableCell>
-                  <TableCell className="min-w-[240px] text-sm text-muted-foreground whitespace-normal break-keep">
-                    {payeeLabelOf(item)}
-                  </TableCell>
-                  {item.sales_invoice_splits?.length ? (
-                    <>
-                      <TableCell className="tabular-nums whitespace-nowrap">
-                        {item.sales_invoice_splits.map((split, i) => (
-                          <div
-                            key={i}
-                            className={isSalesIssueScheduled(split.issue_date) && pendingScheduled ? "font-medium text-red-800 dark:text-red-200" : undefined}
-                          >
-                            {formatSalesIssueDateDisplay(split.issue_date)}
-                          </div>
-                        ))}
-                      </TableCell>
-                      <TableCell className="text-right tabular-nums">
-                        {item.sales_invoice_splits.map((split, i) => (
-                          <div key={i}>{split.amount != null ? formatKRW(split.amount) : "-"}</div>
-                        ))}
-                        <div className="border-t text-xs text-muted-foreground">
-                          합계 {formatKRW(item.sales_invoice_amount ?? 0)}
-                        </div>
-                      </TableCell>
-                    </>
-                  ) : (
-                    <>
-                      <TableCell className={`tabular-nums whitespace-nowrap ${pendingScheduled ? "font-medium text-red-800 dark:text-red-200" : ""}`}>
-                        {pendingScheduled ? "발행예정" : salesClaimDateOf(item)}
-                      </TableCell>
-                      <TableCell className="text-right tabular-nums">
-                        {item.sales_invoice_amount != null ? formatKRW(item.sales_invoice_amount) : "-"}
-                      </TableCell>
-                    </>
-                  )}
-                  <TableCell>
-                    <InvoiceFileButton path={item.invoice?.source_file_url} />
-                  </TableCell>
-                </TableRow>
+                <Fragment key={item.id}>
+                  {Array.from({ length: splitCount }, (_, splitIndex) => {
+                    const split = parts[splitIndex];
+                    const isFirstSplit = splitIndex === 0;
+                    return (
+                      <TableRow
+                        key={`${item.id}-${splitIndex}`}
+                        className={cn(
+                          "h-[60px] hover:bg-transparent",
+                          isFirstSplit && groupStart && "border-t-2 border-muted",
+                        )}
+                      >
+                        {isFirstSplit ? (
+                          <>
+                            <TableCell
+                              rowSpan={splitCount}
+                              className="align-middle text-center tabular-nums whitespace-nowrap"
+                            >
+                              {idx + 1}
+                            </TableCell>
+                            <TableCell
+                              rowSpan={splitCount}
+                              className="align-middle text-center tabular-nums whitespace-nowrap"
+                            >
+                              {purchaseIssueDateOf(item) ? formatIssueDate(purchaseIssueDateOf(item)) : "-"}
+                            </TableCell>
+                            <TableCell
+                              rowSpan={splitCount}
+                              className="align-middle font-medium text-center whitespace-nowrap"
+                            >
+                              <div className="flex items-center justify-center gap-1">
+                                {supplierNameOf(item)}
+                                <span className="print:hidden">
+                                  <InvoiceFileButton path={item.invoice?.source_file_url} iconOnly />
+                                </span>
+                              </div>
+                              <div className="text-xs font-normal text-muted-foreground">
+                                {supplierBizNoOf(item) || "-"}
+                              </div>
+                            </TableCell>
+                            <TableCell
+                              rowSpan={splitCount}
+                              className="align-middle text-center tabular-nums whitespace-nowrap"
+                            >
+                              {formatKRW(item.supply_amount)}
+                            </TableCell>
+                            <TableCell
+                              rowSpan={splitCount}
+                              className="align-middle text-center tabular-nums whitespace-nowrap"
+                            >
+                              {formatKRW(item.vat_amount)}
+                            </TableCell>
+                            <TableCell
+                              rowSpan={splitCount}
+                              className="align-middle text-center tabular-nums font-semibold whitespace-nowrap"
+                            >
+                              {formatKRW(item.total_amount)}
+                            </TableCell>
+                            {payeeSpan.isFirst ? (
+                              <TableCell
+                                rowSpan={payeeSpan.rowSpan}
+                                className="align-middle min-w-[14rem] px-2 text-center text-sm leading-snug border-l border-muted"
+                              >
+                                <PayeeCell payee={item.payee} />
+                              </TableCell>
+                            ) : null}
+                          </>
+                        ) : null}
+                        {split ? (
+                          <>
+                            <TableCell
+                              className={cn(
+                                "align-middle min-w-[10rem] w-[14%] px-2 border-l border-border bg-amber-50/80 text-center tabular-nums whitespace-nowrap dark:bg-amber-950/25",
+                                splitIndex > 0 && "border-t border-border",
+                              )}
+                            >
+                              <SalesDateLabel date={split.issue_date} pending={pendingScheduled} />
+                            </TableCell>
+                            <TableCell
+                              className={cn(
+                                "align-middle min-w-[10rem] px-2 bg-amber-50/80 text-center whitespace-nowrap dark:bg-amber-950/25",
+                                splitIndex > 0 && "border-t border-border",
+                              )}
+                            >
+                              {recipient}
+                            </TableCell>
+                            <TableCell
+                              className={cn(
+                                "align-middle min-w-[12rem] w-[16%] px-4 bg-amber-50/80 text-center tabular-nums whitespace-nowrap dark:bg-amber-950/25",
+                                splitIndex > 0 && "border-t border-border",
+                              )}
+                            >
+                              {split.amount != null && split.amount > 0 ? formatKRW(split.amount) : "-"}
+                            </TableCell>
+                          </>
+                        ) : (
+                          <>
+                            <TableCell className="align-middle min-w-[10rem] w-[14%] px-4 border-l border-border bg-amber-50/80 text-center tabular-nums whitespace-nowrap dark:bg-amber-950/25">
+                              <Badge
+                                variant="outline"
+                                className="border-amber-500 text-amber-700 dark:text-amber-400"
+                              >
+                                미지정
+                              </Badge>
+                            </TableCell>
+                            <TableCell className="align-middle min-w-[10rem] px-2 bg-amber-50/80 text-center whitespace-nowrap dark:bg-amber-950/25">
+                              {recipient}
+                            </TableCell>
+                            <TableCell className="align-middle min-w-[12rem] w-[16%] px-4 bg-amber-50/80 text-center tabular-nums whitespace-nowrap dark:bg-amber-950/25">
+                              -
+                            </TableCell>
+                          </>
+                        )}
+                      </TableRow>
+                    );
+                  })}
+                </Fragment>
               );
             })
           )}
         </TableBody>
+        {rows.length > 0 && (
+          <TableFooter className="bg-muted">
+            <TableRow className="h-11 bg-muted hover:bg-muted border-t-2">
+              <TableCell colSpan={3} className="text-center whitespace-nowrap">
+                합계 · {rows.length}건
+              </TableCell>
+              <TableCell className="text-center tabular-nums whitespace-nowrap">{formatKRW(totals.supply)}</TableCell>
+              <TableCell className="text-center tabular-nums whitespace-nowrap">{formatKRW(totals.vat)}</TableCell>
+              <TableCell className="text-center tabular-nums whitespace-nowrap">{formatKRW(totals.total)}</TableCell>
+              <TableCell />
+              <TableCell />
+              <TableCell />
+              <TableCell className="text-center tabular-nums whitespace-nowrap">{formatKRW(totals.sales)}</TableCell>
+            </TableRow>
+          </TableFooter>
+        )}
       </Table>
     </div>
   );

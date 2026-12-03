@@ -7,19 +7,24 @@ import { toast } from "sonner";
 export function InvoiceFileButton({
   path,
   label = "OCR 원본",
+  iconOnly = false,
 }: {
   path: string | null | undefined;
   label?: string;
+  iconOnly?: boolean;
 }) {
   const [opening, setOpening] = useState(false);
-  if (!path) return <span className="text-xs text-muted-foreground">없음</span>;
+  if (!path) {
+    if (iconOnly) return null;
+    return <span className="text-xs text-muted-foreground">없음</span>;
+  }
 
   return (
     <Button
       type="button"
       variant="outline"
-      size="sm"
-      className="h-8 px-2"
+      size={iconOnly ? "icon" : "sm"}
+      className={iconOnly ? "size-6" : "h-8 px-2"}
       disabled={opening}
       title="OCR로 올린 매입계산서 원본 보기"
       onClick={async () => {
@@ -36,7 +41,7 @@ export function InvoiceFileButton({
       }}
     >
       <Paperclip className="size-3.5" />
-      {opening ? "여는 중..." : label}
+      {iconOnly ? <span className="sr-only">{opening ? "여는 중..." : label}</span> : opening ? "여는 중..." : label}
     </Button>
   );
 }
