@@ -958,7 +958,7 @@ function BillingComposePage() {
     setSalesBillingGroups(saved.salesBillingGroups ?? {});
     setSalesBillingIds(new Set(saved.salesBillingIds ?? []));
     setSalesBillingDate(saved.salesBillingDate ?? "");
-    setSalesBillingAmount(saved.salesBillingAmount ?? "");
+    setSalesBillingAmount("");
     setSalesBillingScheduled(!!saved.salesBillingScheduled);
     setSelectedUnbilledIds(new Set(saved.selectedUnbilledIds ?? []));
     if (saved.plannedBillingMonths) setPlannedBillingMonths(saved.plannedBillingMonths);
@@ -1025,6 +1025,7 @@ function BillingComposePage() {
     if (billingMonthCutoffsLoading || availableBillingMonths.length === 0) return;
     appliedUnbilledLinkRef.current = true;
     setStep("3");
+    setSalesBillingAmount("");
     setBillingMonth(defaultBillingMonth);
     setBillingMonthRestoredFromDraft(true);
     if (shipperFromLink && shipperFromLink !== shipperId) {
@@ -1719,23 +1720,18 @@ function BillingComposePage() {
     } else clearInvoiceSelection();
   }
 
-  /** 선택이 바뀌면 입력란을 선택한 건의 청구일·청구금액 합계로 맞춘다 */
+  /** 선택이 바뀌면 작성일자만 맞춘다. 계산서 합계금액은 사용자가 직접 넣는다. */
   function syncSalesInputsToSelection(ids: Set<string>) {
     const selected = payeeStepEntries.filter((entry) => ids.has(entry.id));
     if (selected.length === 0) {
       setSalesBillingScheduled(false);
       setSalesBillingDate("");
       setSalesBillingDateText("");
-      setSalesBillingAmount("");
       return;
     }
     const dates = [
       ...new Set(selected.map((entry) => lines[entry.id]?.sales_issue_date ?? "").filter((value) => !!value)),
     ];
-    const amount = selected.reduce(
-      (sum, entry) => sum + Number(mergedSalesAmount(entry, lines, invoiceWfAmounts) || 0),
-      0,
-    );
     const allScheduled =
       selected.length > 0 &&
       selected.every((entry) => lines[entry.id]?.sales_issue_date === SALES_INVOICE_ISSUE_SCHEDULED);
@@ -1743,7 +1739,6 @@ function BillingComposePage() {
       setSalesBillingScheduled(true);
       setSalesBillingDate("");
       setSalesBillingDateText("");
-      setSalesBillingAmount(amount > 0 ? String(amount) : "");
       return;
     }
     setSalesBillingScheduled(false);
@@ -1754,7 +1749,6 @@ function BillingComposePage() {
       setSalesBillingDate("");
       setSalesBillingDateText("");
     }
-    setSalesBillingAmount(amount > 0 ? String(amount) : "");
   }
 
   function toggleSalesBilling(id: string, checked: boolean) {
