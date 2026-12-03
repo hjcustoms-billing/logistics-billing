@@ -131,7 +131,6 @@ function BillingsPage() {
     <div>
       <PageHeader
         title="청구 내역"
-        description="내가 제출한 물류비용 청구서 목록입니다. 행을 누르면 작성 내역을 볼 수 있습니다. 관리자가 검토 완료한 청구서는 수정·삭제할 수 없습니다."
         action={
           <Button asChild>
             <Link to="/billing-compose">
