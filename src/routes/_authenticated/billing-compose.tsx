@@ -586,11 +586,10 @@ const STEPS = [
   { value: "3", label: "Step 3", title: "청구 확인" },
 ] as const;
 
-/** 이전 4단계(1=화주) 초안 → 3단계(1=비용) */
+/** 예전 4단계 초안의 4만 청구 확인으로 옮긴다. 이미 3단계인 초안은 그대로 둔다. */
 function migrateComposeStep(step: string) {
   if (step === "4") return "3";
-  if (step === "3") return "2";
-  if (step === "2" || step === "1") return "1";
+  if (step === "1" || step === "2" || step === "3") return step;
   return "1";
 }
 
@@ -612,7 +611,7 @@ function BillingComposePage() {
   const currentYearMonth = today.slice(0, 7);
   const previousYearMonth = previousMonthYm(currentYearMonth);
 
-  const [step, setStep] = useState("1");
+  const [step, setStep] = useState(() => (fromUnbilledLink ? "3" : "1"));
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [lines, setLines] = useState<Record<string, ComposeLine>>({});
   const [draft, setDraft] = useState<InvoiceDraft | null>(null);
@@ -950,7 +949,7 @@ function BillingComposePage() {
       Object.keys(saved.fireInsuranceItems ?? {}).length > 0 ||
       saved.step !== "1";
 
-    setStep(migrateComposeStep(saved.step));
+    setStep(fromUnbilledLink ? "3" : migrateComposeStep(saved.step));
     setShipperId(saved.shipperId);
     setSelectedIds(new Set(saved.selectedIds));
     setLines(saved.lines as Record<string, ComposeLine>);
@@ -1017,6 +1016,10 @@ function BillingComposePage() {
   const appliedUnbilledLinkRef = useRef(false);
   const unbilledSectionRef = useRef<HTMLDivElement>(null);
   const unbilledConfirmSectionRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!fromUnbilledLink) return;
+    setStep("3");
+  }, [fromUnbilledLink]);
   useEffect(() => {
     if (!draftHydrated || !fromUnbilledLink || appliedUnbilledLinkRef.current) return;
     if (billingMonthCutoffsLoading || availableBillingMonths.length === 0) return;
