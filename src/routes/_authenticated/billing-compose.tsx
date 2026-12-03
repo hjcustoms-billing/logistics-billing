@@ -3927,11 +3927,17 @@ function BillingComposePage() {
               <TableHead className="text-center whitespace-nowrap">세액</TableHead>
               <TableHead className="text-center whitespace-nowrap">매입 총합계</TableHead>
               <TableHead className="min-w-[14rem] text-center whitespace-nowrap">입금처</TableHead>
-              <TableHead className="min-w-[14rem] border-l border-border bg-amber-100 text-center font-semibold whitespace-nowrap dark:bg-amber-950">
-                매출 세금계산서 작성일자
+              <TableHead className="min-w-[14rem] border-l border-border bg-amber-100 px-2 py-2 text-center font-semibold dark:bg-amber-950">
+                <AmberColumnTitle
+                  title="작성일자"
+                  hint="매입 계산서를 청구한 매출 세금계산서의 작성일자"
+                />
               </TableHead>
-              <TableHead className="min-w-[12rem] bg-amber-100 text-center font-semibold whitespace-nowrap dark:bg-amber-950">
-                계산서 합계금액
+              <TableHead className="min-w-[12rem] bg-amber-100 px-2 py-2 text-center font-semibold dark:bg-amber-950">
+                <AmberColumnTitle
+                  title="합계 금액"
+                  hint="매출 세금계산서의 세액을 포함한 총 합계 금액"
+                />
               </TableHead>
             </TableRow>
           </TableHeader>
@@ -5113,11 +5119,17 @@ function BillingComposePage() {
                       <TableHead className="min-w-[14rem] bg-card text-center align-middle whitespace-nowrap border-l border-muted border-b border-border">
                         입금처
                       </TableHead>
-                      <TableHead className="min-w-[14rem] w-[16%] border-l border-border bg-amber-100 text-center font-semibold align-middle whitespace-nowrap border-b border-border dark:bg-amber-950">
-                        매출 세금계산서 작성일자
+                      <TableHead className="min-w-[14rem] w-[16%] border-l border-border bg-amber-100 px-2 py-2 text-center font-semibold align-middle border-b border-border dark:bg-amber-950">
+                        <AmberColumnTitle
+                          title="작성일자"
+                          hint="매입 계산서를 청구한 매출 세금계산서의 작성일자"
+                        />
                       </TableHead>
-                      <TableHead className="min-w-[12rem] w-[16%] bg-amber-100 text-center font-semibold align-middle whitespace-nowrap border-b border-border dark:bg-amber-950">
-                        계산서 합계금액
+                      <TableHead className="min-w-[12rem] w-[16%] bg-amber-100 px-2 py-2 text-center font-semibold align-middle border-b border-border dark:bg-amber-950">
+                        <AmberColumnTitle
+                          title="합계 금액"
+                          hint="매출 세금계산서의 세액을 포함한 총 합계 금액"
+                        />
                       </TableHead>
                     </TableRow>
                   </TableHeader>
@@ -5621,6 +5633,17 @@ function isSalesLineComplete(line: ComposeLine): boolean {
   if (!isSalesIssueDateComplete(line.sales_issue_date)) return false;
   if (!isSalesAmountRequired(line.sales_issue_date)) return true;
   return line.sales_amount != null && Number(line.sales_amount) > 0;
+}
+
+function AmberColumnTitle({ title, hint }: { title: string; hint: string }) {
+  return (
+    <span className="flex flex-col items-center gap-0.5 leading-tight">
+      <span>{title}</span>
+      <span className="max-w-[13rem] text-[11px] font-normal leading-snug text-muted-foreground whitespace-normal">
+        {hint}
+      </span>
+    </span>
+  );
 }
 
 function payeeFieldsFromLine(
