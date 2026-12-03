@@ -2055,7 +2055,7 @@ function BillingComposePage() {
 
   function parseDraftSalesPart(row: { date: string; scheduled: boolean; amount: string }): SalesSplit | { error: string } {
     if (row.scheduled) return { issue_date: SALES_INVOICE_ISSUE_SCHEDULED, amount: null };
-    const date = fullDateFinal(row.date);
+    const date = isoDateFinal(row.date);
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
       return { error: "작성일자를 입력하거나 발행예정을 선택하세요" };
     }
@@ -2143,7 +2143,7 @@ function BillingComposePage() {
       return;
     }
     const parsed = parseDraftSalesPart({
-      date: salesBillingDateText,
+      date: salesBillingDateText || salesBillingDate,
       scheduled: salesBillingScheduled,
       amount: salesBillingAmount,
     });
@@ -2151,7 +2151,7 @@ function BillingComposePage() {
       toast.error(parsed.error);
       return;
     }
-    if (!salesBillingScheduled && isFutureMonthSalesDate(fullDateFinal(salesBillingDateText))) {
+    if (!salesBillingScheduled && isFutureMonthSalesDate(isoDateFinal(salesBillingDateText || salesBillingDate))) {
       toast.info("당월 이후 달은 매출 세금계산서 작성일자로 넣을 수 없어 발행예정으로 넣었습니다");
     }
 
@@ -6568,6 +6568,17 @@ function fullDateFinal(raw: string) {
   if (digits.length <= 6) return `${year}-${month}`;
   const day = clampDay(digits.slice(6, 8), year, month);
   return `${year}-${month}-${day}`;
+}
+
+function isoDateFinal(raw: string) {
+  const trimmed = raw.trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) return trimmed;
+  const digits = digitsOnly(trimmed).slice(0, 8);
+  if (digits.length === 8) return `${digits.slice(0, 4)}-${digits.slice(4, 6)}-${digits.slice(6, 8)}`;
+  const finalized = fullDateFinal(trimmed);
+  const matched = finalized.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
+  if (!matched) return "";
+  return `${matched[1]}-${matched[2].padStart(2, "0")}-${matched[3].padStart(2, "0")}`;
 }
 
 function issueDateBody(raw: string, year: string) {
