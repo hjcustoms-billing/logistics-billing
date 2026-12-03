@@ -1197,8 +1197,7 @@ function BillingComposePage() {
       let changed = false;
       for (const id of prev) {
         if (isFireInsuranceEntryId(id)) {
-          const fire = fireInsuranceItems[id];
-          if (!fire || isOpenMonthCostInvoice(fire.issue_date, billingMonth, closedMonths)) continue;
+          if (fireInsuranceItems[id]) continue;
           next.delete(id);
           changed = true;
           continue;
@@ -1227,23 +1226,11 @@ function BillingComposePage() {
         });
       }
     }
-    for (const invoice of unbilledInvoices) {
-      if (!selectedUnbilledIds.has(invoice.id) || entries.some((entry) => entry.id === invoice.id)) continue;
-      entries.push({ kind: "invoice", id: invoice.id, invoice });
-      const wfAmount = Number(invoiceWfAmounts[invoice.id] || 0);
-      if (wfAmount > 0) {
-        entries.push({
-          kind: "wf_cost",
-          id: wfEntryIdForInvoice(invoice.id),
-          item: wfItemFromInvoice(invoice, wfAmount),
-        });
-      }
-    }
     const fireEntries: SelectedEntry[] = [...selectedIds]
       .filter(isFireInsuranceEntryId)
       .map((id) => {
         const item = fireInsuranceItems[id];
-        if (!item || !isOpenMonthCostInvoice(item.issue_date, billingMonth, closedMonths)) return null;
+        if (!item) return null;
         return { kind: "fire_insurance", id, item } as const;
       })
       .filter((entry): entry is SelectedEntry & { kind: "fire_insurance" } => entry != null)
@@ -1258,8 +1245,6 @@ function BillingComposePage() {
   }, [
     selectedInvoices,
     selectedIds,
-    unbilledInvoices,
-    selectedUnbilledIds,
     fireInsuranceItems,
     invoiceWfAmounts,
     billingMonth,
@@ -1300,10 +1285,7 @@ function BillingComposePage() {
   const canGoToCostStep = availableBillingMonths.length > 0;
   const hasBillableItems =
     currentMonthInvoices.some((inv) => !usedInvoiceIds.has(inv.id)) ||
-    unbilledInvoices.length > 0 ||
-    Object.values(fireInsuranceItems).some((item) =>
-      isOpenMonthCostInvoice(item.issue_date, billingMonth, closedMonths),
-    );
+    Object.values(fireInsuranceItems).length > 0;
   const canGoToPayeeStep = !!shipperId && hasBillableItems;
   const canGoToConfirmStep = lineList.length > 0 && lineList.every(isPayeeLineComplete);
   const hasComposeLineDraft = Object.keys(lines).length > 0;
@@ -1429,18 +1411,8 @@ function BillingComposePage() {
   );
   const duplicateIds = useMemo(() => findDuplicateIds(currentMonthInvoices), [currentMonthInvoices]);
   const sortedFireInsuranceItems = useMemo(
-    () =>
-      Object.values(fireInsuranceItems)
-        .filter((item) => isOpenMonthCostInvoice(item.issue_date, billingMonth, closedMonths))
-        .sort((a, b) => a.issue_date.localeCompare(b.issue_date)),
-    [fireInsuranceItems, billingMonth, closedMonths],
-  );
-  const outOfMonthFireInsuranceItems = useMemo(
-    () =>
-      Object.values(fireInsuranceItems).filter(
-        (item) => !isOpenMonthCostInvoice(item.issue_date, billingMonth, closedMonths),
-      ),
-    [fireInsuranceItems, billingMonth, closedMonths],
+    () => Object.values(fireInsuranceItems).sort((a, b) => a.issue_date.localeCompare(b.issue_date)),
+    [fireInsuranceItems],
   );
   const monthCostCount = currentMonthInvoices.length + sortedFireInsuranceItems.length;
   const costSearchActive = costSearch.trim().length > 0;
@@ -2069,11 +2041,8 @@ function BillingComposePage() {
             ...currentMonthInvoices.filter((inv) => !usedInvoiceIds.has(inv.id)).map((inv) => inv.id),
             ...sortedFireInsuranceItems.map((item) => item.id),
           ];
-    const nextUnbilledIds =
-      selectedUnbilledIds.size > 0 ? [...selectedUnbilledIds] : unbilledInvoices.map((inv) => inv.id);
     setSelectedIds(new Set(nextCostIds));
-    setSelectedUnbilledIds(new Set(nextUnbilledIds));
-    return nextCostIds.length + nextUnbilledIds.length > 0;
+    return nextCostIds.length > 0;
   }
 
   function changeStep(v: string) {
@@ -2176,16 +2145,7 @@ function BillingComposePage() {
   }
 
   function registerFireInsuranceFromOcr(items: OcrInvoiceItem[]) {
-    const inMonth = items.filter((inv) =>
-      isOpenMonthCostInvoice(inv.issue_date.trim() || today, billingMonth, closedMonths),
-    );
-    if (inMonth.length < items.length) {
-      const label = formatYearMonth(billingMonth);
-      setNoticeMessage(
-        `청구월이 ${label}입니다. 작성일이 ${label}이 아닌 화재보험료 ${items.length - inMonth.length}건은 추가할 수 없습니다.`,
-      );
-    }
-    const created: FireInsuranceItem[] = inMonth.map((inv) => {
+    const created: FireInsuranceItem[] = items.map((inv) => {
       const vat = Number(inv.vat_amount ?? 0);
       const total = Number(inv.total_amount ?? 0);
       const supplyRaw = Number(inv.supply_amount ?? 0);
@@ -2607,7 +2567,19 @@ function BillingComposePage() {
       return 0;
     }
     const outsideMonth = rows.filter((row) => !isIssueDateInMonth(row.issue_date || today, billingMonth));
-    for (const row of rows) {
+    const inMonthRows = rows.filter((row) => isIssueDateInMonth(row.issue_date || today, billingMonth));
+    if (inMonthRows.length === 0 && outsideMonth.length > 0) {
+      setNoticeMessage(
+        `청구월(${formatYearMonth(billingMonth)})과 작성일이 다른 매입계산서는 첨부할 수 없습니다.`,
+      );
+      if (!options?.quiet) {
+        toast.error("청구월과 작성일이 같은 매입계산서만 첨부할 수 있습니다", {
+          description: `청구월 ${formatYearMonth(billingMonth)} · 제외 ${outsideMonth.length}건`,
+        });
+      }
+      return 0;
+    }
+    for (const row of inMonthRows) {
       const approval_no = normalizeApprovalNo(row.approval_no);
 
       const raw = {
@@ -2685,12 +2657,10 @@ function BillingComposePage() {
     }
     qc.invalidateQueries({ queryKey: ["purchase_invoices"] });
     qc.invalidateQueries({ queryKey: ["dashboard", "my-unbilled"] });
-    if (outsideMonth.length === 0) {
-      setSelectedIds((prev) => new Set([...prev, ...ids]));
-    }
+    setSelectedIds((prev) => new Set([...prev, ...ids]));
     if (outsideMonth.length > 0) {
       setNoticeMessage(
-        `${outsideMonth.length}건은 청구월(${formatYearMonth(billingMonth)})이 아니라 당월 외 매입으로 등록했습니다.`,
+        `${outsideMonth.length}건은 청구월(${formatYearMonth(billingMonth)})과 작성일이 달라 첨부하지 않았습니다.`,
       );
     }
     const matchNote = matchedCount > 0 ? ` · 거래처 매칭 ${matchedCount}건` : "";
@@ -2727,6 +2697,9 @@ function BillingComposePage() {
       const originalMonth = invoices.find((inv) => inv.id === input.id)?.issue_date.slice(0, 7) ?? "";
       if (closedMonths.has(originalMonth) || closedMonths.has(item.issue_date.slice(0, 7))) {
         throw new Error("마감된 청구월의 매입계산서는 수정할 수 없습니다");
+      }
+      if (!isIssueDateInMonth(item.issue_date, billingMonth)) {
+        throw new Error(`작성일이 청구월(${formatYearMonth(billingMonth)})인 매입계산서만 등록할 수 있습니다`);
       }
       if (approvedInvoiceIds.has(input.id)) throw new Error("관리자가 승인한 매입계산서는 수정할 수 없습니다");
       if (usedInvoiceIds.has(input.id)) throw new Error("청구에 사용된 계산서는 수정할 수 없습니다");
@@ -3641,6 +3614,7 @@ function BillingComposePage() {
                   <ManualInvoiceForm
                     key={draft.id ?? "new"}
                     draft={draft}
+                    billingMonth={billingMonth}
                     pending={saveInvoice.isPending}
                     onSubmit={(input) => saveInvoice.mutate(input)}
                   />
@@ -3899,26 +3873,6 @@ function BillingComposePage() {
               )}
             </Table>
           </div>
-          {outOfMonthFireInsuranceItems.length > 0 && (
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-dashed px-4 py-3 text-sm text-muted-foreground">
-              <span>
-                작성일이 청구월({formatYearMonth(billingMonth)})과 다른 화재보험료{" "}
-                {outOfMonthFireInsuranceItems
-                  .map((item) => `${formatIssueDate(item.issue_date)} ${item.insurer_name}`)
-                  .join(", ")}
-                {" "}은(는) 비용 항목에 넣지 않습니다.
-              </span>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => outOfMonthFireInsuranceItems.forEach((item) => deleteFireInsuranceItem(item.id))}
-              >
-                <Trash2 className="size-4" />
-                삭제
-              </Button>
-            </div>
-          )}
           {unbilledSection}
           <StepMoveBar
             next={
@@ -5332,10 +5286,12 @@ function focusNextOnEnter(
 
 function ManualInvoiceForm({
   draft,
+  billingMonth,
   pending,
   onSubmit,
 }: {
   draft: InvoiceDraft;
+  billingMonth: string;
   pending: boolean;
   onSubmit: (input: InvoiceDraft) => void;
 }) {
@@ -5395,6 +5351,10 @@ function ManualInvoiceForm({
         const issueDate = issueDateFinal(issueDateText, year);
         if (!/^\d{4}-\d{2}-\d{2}$/.test(issueDate)) {
           toast.error("작성일자를 입력하세요");
+          return;
+        }
+        if (!isIssueDateInMonth(issueDate, billingMonth)) {
+          toast.error(`작성일이 청구월(${formatYearMonth(billingMonth)})인 매입계산서만 등록할 수 있습니다`);
           return;
         }
         if (!itemName.trim()) {
