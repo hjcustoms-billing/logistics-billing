@@ -12,7 +12,12 @@ export type CompanyRow = {
   contact_phone?: string | null;
   contact_email?: string | null;
   is_active?: boolean;
+  created_at?: string | null;
+  created_by?: string | null;
+  reviewed_at?: string | null;
 };
+
+const COMPANY_REVIEW_COLUMNS = "created_at,created_by,reviewed_at";
 
 function escapeIlike(value: string) {
   return value.replace(/[%_\\]/g, "\\$&");
@@ -158,6 +163,7 @@ export async function searchCompanies(opts: {
   q?: string;
   limit?: number;
   activeOnly?: boolean;
+  pendingReviewOnly?: boolean;
 }): Promise<CompanyRow[]> {
   const limit = opts.limit ?? 200;
   const q = opts.q?.trim() ?? "";
@@ -165,10 +171,15 @@ export async function searchCompanies(opts: {
 
   let query = supabase
     .from("companies")
-    .select("id,name,business_no,erp_vendor_code,type,contact_person,contact_phone,contact_email,is_active");
+    .select(
+      `id,name,business_no,erp_vendor_code,type,contact_person,contact_phone,contact_email,is_active,${COMPANY_REVIEW_COLUMNS}`,
+    );
 
   if (opts.activeOnly !== false) {
     query = query.eq("is_active", true);
+  }
+  if (opts.pendingReviewOnly) {
+    query = query.is("reviewed_at", null);
   }
 
   if (q) {
@@ -184,8 +195,9 @@ export async function searchCompanies(opts: {
   if (error && isMissingErpVendorCodeColumn(error)) {
     let fallback = supabase
       .from("companies")
-      .select("id,name,business_no,type,contact_person,contact_phone,contact_email,is_active");
+      .select(`id,name,business_no,type,contact_person,contact_phone,contact_email,is_active,${COMPANY_REVIEW_COLUMNS}`);
     if (opts.activeOnly !== false) fallback = fallback.eq("is_active", true);
+    if (opts.pendingReviewOnly) fallback = fallback.is("reviewed_at", null);
     if (q) {
       const safe = escapeIlike(q);
       if (digits.length >= 2) {

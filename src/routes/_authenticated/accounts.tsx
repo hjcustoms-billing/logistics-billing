@@ -20,6 +20,15 @@ import {
 import { errorToMessage, isMissingAccountCodeColumn } from "@/lib/errors";
 import { formatAccountNumber, VIRTUAL_ACCOUNT_BANK } from "@/lib/domain";
 import { isAdminProfile, useMyProfile } from "@/lib/user-admin-queries";
+import {
+  PendingReviewBadge,
+  REVIEW_SELECT,
+  ReviewButton,
+  isPendingReview,
+  useMarkReviewed,
+  useProfileNames,
+  type ReviewFields,
+} from "@/lib/master-data-review";
 import { AlertTriangle, Plus, Pencil, Trash2, Upload } from "lucide-react";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
@@ -28,7 +37,7 @@ export const Route = createFileRoute("/_authenticated/accounts")({
   component: AccountsPage,
 });
 
-type VirtualAccount = {
+type VirtualAccount = ReviewFields & {
   id: string;
   bank_name: string;
   branch?: string | null;
@@ -38,7 +47,7 @@ type VirtualAccount = {
   payment_type: string;
 };
 
-type DirectAccount = {
+type DirectAccount = ReviewFields & {
   id: string;
   payee_name: string;
   bank_name: string;
@@ -47,14 +56,14 @@ type DirectAccount = {
   payment_type: string;
 };
 
-type DisplayRow = VirtualAccountExcelRow & { id: string; draft?: boolean };
+type DisplayRow = VirtualAccountExcelRow & ReviewFields & { id: string; draft?: boolean };
 
 function AccountsPage() {
   return (
     <div>
       <PageHeader
         title="계좌 관리"
-        description="매입처 직접입금 계좌와 옵스 가상계좌를 등록·관리합니다"
+        description="매입처 직접입금 계좌와 옵스 가상계좌를 등록·관리합니다. 누구나 추가할 수 있고, 등록된 계좌 수정·삭제는 관리자만 할 수 있습니다."
       />
       <Tabs defaultValue="direct" className="space-y-4">
         <TabsList>
@@ -82,6 +91,9 @@ function DirectAccountsPanel() {
   const [bankName, setBankName] = useState("");
   const [accountNumber, setAccountNumber] = useState("");
   const [accountHolder, setAccountHolder] = useState("");
+  const [pendingOnly, setPendingOnly] = useState(false);
+  const { data: profileNames } = useProfileNames(isAdmin);
+  const markReviewed = useMarkReviewed("bank_accounts");
 
   const {
     data: accounts = [],
@@ -93,7 +105,7 @@ function DirectAccountsPanel() {
     queryFn: async () => {
       const { data, error } = await supabase
         .from("bank_accounts")
-        .select("id,payee_name,bank_name,account_number,account_holder,payment_type")
+        .select(`id,payee_name,bank_name,account_number,account_holder,payment_type,${REVIEW_SELECT}`)
         .eq("payment_type", "direct")
         .order("bank_name")
         .order("account_number");
@@ -102,15 +114,19 @@ function DirectAccountsPanel() {
     },
   });
 
+  const pendingCount = useMemo(() => accounts.filter(isPendingReview).length, [accounts]);
+  const showPending = isAdmin && pendingOnly;
+
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
-    if (!q) return accounts;
-    return accounts.filter((a) =>
+    const base = showPending ? accounts.filter(isPendingReview) : accounts;
+    if (!q) return base;
+    return base.filter((a) =>
       [a.bank_name, a.account_number, a.account_holder]
         .filter(Boolean)
         .some((v) => String(v).toLowerCase().includes(q)),
     );
-  }, [accounts, search]);
+  }, [accounts, search, showPending]);
 
   function resetForm(account?: DirectAccount | null) {
     setEditing(account ?? null);
@@ -193,6 +209,16 @@ function DirectAccountsPanel() {
             onChange={(e) => setSearch(e.target.value)}
             className="max-w-sm"
           />
+          {isAdmin && (
+            <PendingFilterButtons
+              pendingOnly={pendingOnly}
+              pendingCount={pendingCount}
+              onToggle={() => setPendingOnly((v) => !v)}
+              visiblePendingIds={showPending ? filtered.filter(isPendingReview).map((a) => a.id) : []}
+              reviewing={markReviewed.isPending}
+              onReviewAll={(ids) => markReviewed.mutate(ids)}
+            />
+          )}
           <span className="text-sm text-muted-foreground">
             {isFetching ? "불러오는 중..." : `${accounts.length.toLocaleString("ko-KR")}건`}
             {search.trim() ? ` · 표시 ${filtered.length.toLocaleString("ko-KR")}건` : ""}
@@ -281,7 +307,11 @@ function DirectAccountsPanel() {
             {filtered.length === 0 && (
               <TableRow>
                 <TableCell colSpan={4} className="text-center text-sm text-muted-foreground py-12">
-                  {accounts.length === 0 ? "직접입금 계좌를 추가하세요" : "검색 결과가 없습니다"}
+                  {accounts.length === 0
+                    ? "직접입금 계좌를 추가하세요"
+                    : showPending
+                      ? "확인 대기 중인 계좌가 없습니다"
+                      : "검색 결과가 없습니다"}
                 </TableCell>
               </TableRow>
             )}
@@ -291,10 +321,16 @@ function DirectAccountsPanel() {
                 <TableCell className="text-sm">
                   {formatAccountNumber(a.bank_name, a.account_number)}
                 </TableCell>
-                <TableCell>{a.account_holder || "-"}</TableCell>
+                <TableCell>
+                  {a.account_holder || "-"}
+                  <PendingReviewBadge row={a} names={profileNames} />
+                </TableCell>
                 <TableCell>
                   {isAdmin && (
                     <div className="flex gap-1">
+                      {isPendingReview(a) && (
+                        <ReviewButton disabled={markReviewed.isPending} onClick={() => markReviewed.mutate([a.id])} />
+                      )}
                       <Button
                         variant="ghost"
                         size="icon"
@@ -337,6 +373,9 @@ function VirtualAccountsPanel() {
   const [uploadedRows, setUploadedRows] = useState<VirtualAccountExcelRow[]>([]);
   const [dbSaveFailed, setDbSaveFailed] = useState(false);
   const [dbSaveError, setDbSaveError] = useState<string | null>(null);
+  const [pendingOnly, setPendingOnly] = useState(false);
+  const { data: profileNames } = useProfileNames(isAdmin);
+  const markReviewed = useMarkReviewed("bank_accounts");
 
   const {
     data: accounts = [],
@@ -355,6 +394,7 @@ function VirtualAccountsPanel() {
         cols.account_code ? "account_code" : null,
         "account_number",
         "payment_type",
+        REVIEW_SELECT,
       ]
         .filter(Boolean)
         .join(",");
@@ -369,7 +409,7 @@ function VirtualAccountsPanel() {
       if (result.error && isMissingAccountCodeColumn(result.error)) {
         const fallback = await supabase
           .from("bank_accounts")
-          .select("id,bank_name,payee_name,account_number,payment_type")
+          .select(`id,bank_name,payee_name,account_number,payment_type,${REVIEW_SELECT}`)
           .eq("payment_type", "virtual_account")
           .order("payee_name")
           .order("account_number");
@@ -395,6 +435,9 @@ function VirtualAccountsPanel() {
       accounts.map((a) => ({
         id: a.id,
         draft: false,
+        created_at: a.created_at,
+        created_by: a.created_by,
+        reviewed_at: a.reviewed_at,
         ...virtualAccountRowFromDb(a),
       })),
     [accounts],
@@ -407,15 +450,19 @@ function VirtualAccountsPanel() {
     return [...draftRows, ...savedRows];
   }, [uploadedRows, savedRows, dbSaveFailed]);
 
+  const pendingCount = useMemo(() => savedRows.filter(isPendingReview).length, [savedRows]);
+  const showPending = isAdmin && pendingOnly;
+
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
-    if (!q) return displayRows;
-    return displayRows.filter((r) =>
+    const base = showPending ? displayRows.filter((r) => !r.draft && isPendingReview(r)) : displayRows;
+    if (!q) return base;
+    return base.filter((r) =>
       [r.branch, r.trade_name, r.code, r.virtual_account_number].some((v) =>
         String(v).toLowerCase().includes(q),
       ),
     );
-  }, [displayRows, search]);
+  }, [displayRows, search, showPending]);
 
   const save = useMutation({
     mutationFn: async (input: VirtualAccountExcelRow) => {
@@ -530,6 +577,16 @@ function VirtualAccountsPanel() {
             onChange={(e) => setSearch(e.target.value)}
             className="max-w-sm"
           />
+          {isAdmin && (
+            <PendingFilterButtons
+              pendingOnly={pendingOnly}
+              pendingCount={pendingCount}
+              onToggle={() => setPendingOnly((v) => !v)}
+              visiblePendingIds={showPending ? filtered.filter((r) => !r.draft && isPendingReview(r)).map((r) => r.id) : []}
+              reviewing={markReviewed.isPending}
+              onReviewAll={(ids) => markReviewed.mutate(ids)}
+            />
+          )}
           <span className="text-sm text-muted-foreground">
             {isFetching
               ? "불러오는 중..."
@@ -640,7 +697,9 @@ function VirtualAccountsPanel() {
                 <TableCell colSpan={5} className="text-center text-sm text-muted-foreground py-12">
                   {displayRows.length === 0
                     ? "가상계좌 엑셀을 업로드하거나 수기로 추가하세요"
-                    : "검색 결과가 없습니다"}
+                    : showPending
+                      ? "확인 대기 중인 계좌가 없습니다"
+                      : "검색 결과가 없습니다"}
                 </TableCell>
               </TableRow>
             )}
@@ -652,12 +711,18 @@ function VirtualAccountsPanel() {
                     <span className="ml-2 text-[10px] font-medium text-amber-700 dark:text-amber-400">미저장</span>
                   ) : null}
                 </TableCell>
-                <TableCell className="font-medium">{r.trade_name}</TableCell>
+                <TableCell className="font-medium">
+                  {r.trade_name}
+                  {!r.draft && <PendingReviewBadge row={r} names={profileNames} />}
+                </TableCell>
                 <TableCell className="text-muted-foreground">{r.code || "-"}</TableCell>
                 <TableCell className="text-sm">{r.virtual_account_number}</TableCell>
                 <TableCell>
                   {isAdmin && !r.draft && (
                     <div className="flex gap-1">
+                      {isPendingReview(r) && (
+                        <ReviewButton disabled={markReviewed.isPending} onClick={() => markReviewed.mutate([r.id])} />
+                      )}
                       <Button variant="ghost" size="icon" onClick={() => openEdit(r, r.id)}>
                         <Pencil className="size-4" />
                       </Button>
@@ -679,6 +744,42 @@ function VirtualAccountsPanel() {
         </Table>
       </div>
     </div>
+  );
+}
+
+function PendingFilterButtons({
+  pendingOnly,
+  pendingCount,
+  onToggle,
+  visiblePendingIds,
+  reviewing,
+  onReviewAll,
+}: {
+  pendingOnly: boolean;
+  pendingCount: number;
+  onToggle: () => void;
+  visiblePendingIds: string[];
+  reviewing: boolean;
+  onReviewAll: (ids: string[]) => void;
+}) {
+  return (
+    <>
+      <Button variant={pendingOnly ? "default" : "outline"} size="sm" onClick={onToggle}>
+        확인 대기 {pendingCount.toLocaleString("ko-KR")}건
+      </Button>
+      {visiblePendingIds.length > 0 && (
+        <Button
+          variant="outline"
+          size="sm"
+          disabled={reviewing}
+          onClick={() => {
+            if (confirm(`표시된 ${visiblePendingIds.length}건을 모두 확인 완료로 바꿀까요?`)) onReviewAll(visiblePendingIds);
+          }}
+        >
+          표시된 건 모두 확인
+        </Button>
+      )}
+    </>
   );
 }
 

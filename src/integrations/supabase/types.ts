@@ -23,10 +23,13 @@ export type Database = {
           branch: string | null
           company_id: string | null
           created_at: string
+          created_by: string | null
           id: string
           is_active: boolean
           payee_name: string
           payment_type: Database["public"]["Enums"]["payment_type"]
+          reviewed_at: string | null
+          reviewed_by: string | null
           updated_at: string
         }
         Insert: {
@@ -37,10 +40,13 @@ export type Database = {
           branch?: string | null
           company_id?: string | null
           created_at?: string
+          created_by?: string | null
           id?: string
           is_active?: boolean
           payee_name: string
           payment_type?: Database["public"]["Enums"]["payment_type"]
+          reviewed_at?: string | null
+          reviewed_by?: string | null
           updated_at?: string
         }
         Update: {
@@ -51,10 +57,13 @@ export type Database = {
           branch?: string | null
           company_id?: string | null
           created_at?: string
+          created_by?: string | null
           id?: string
           is_active?: boolean
           payee_name?: string
           payment_type?: Database["public"]["Enums"]["payment_type"]
+          reviewed_at?: string | null
+          reviewed_by?: string | null
           updated_at?: string
         }
         Relationships: [
@@ -309,9 +318,13 @@ export type Database = {
           contact_person: string | null
           contact_phone: string | null
           created_at: string
+          created_by: string | null
+          erp_vendor_code: string | null
           id: string
           is_active: boolean
           name: string
+          reviewed_at: string | null
+          reviewed_by: string | null
           type: Database["public"]["Enums"]["company_type"]
           updated_at: string
         }
@@ -321,9 +334,13 @@ export type Database = {
           contact_person?: string | null
           contact_phone?: string | null
           created_at?: string
+          created_by?: string | null
+          erp_vendor_code?: string | null
           id?: string
           is_active?: boolean
           name: string
+          reviewed_at?: string | null
+          reviewed_by?: string | null
           type: Database["public"]["Enums"]["company_type"]
           updated_at?: string
         }
@@ -333,9 +350,13 @@ export type Database = {
           contact_person?: string | null
           contact_phone?: string | null
           created_at?: string
+          created_by?: string | null
+          erp_vendor_code?: string | null
           id?: string
           is_active?: boolean
           name?: string
+          reviewed_at?: string | null
+          reviewed_by?: string | null
           type?: Database["public"]["Enums"]["company_type"]
           updated_at?: string
         }

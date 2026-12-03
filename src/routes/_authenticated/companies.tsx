@@ -15,6 +15,14 @@ import { parseCompaniesExcelFile } from "@/lib/company-excel";
 import { isErpVendorCodeColumnAvailable, upsertCompaniesFromRows } from "@/lib/company-import";
 import { fetchCompanyTotalCount, searchCompanies } from "@/lib/company-queries";
 import { isAdminProfile, useMyProfile } from "@/lib/user-admin-queries";
+import {
+  PendingReviewBadge,
+  ReviewButton,
+  isPendingReview,
+  useMarkReviewed,
+  usePendingReviewCount,
+  useProfileNames,
+} from "@/lib/master-data-review";
 import { Plus, Pencil, Trash2, Upload } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
@@ -29,6 +37,7 @@ type Company = {
   id: string; name: string; business_no: string | null; erp_vendor_code?: string | null; type: string;
   contact_person: string | null; contact_phone: string | null; contact_email: string | null;
   is_active: boolean;
+  created_at?: string | null; created_by?: string | null; reviewed_at?: string | null;
 };
 
 function CompaniesPage() {
@@ -40,6 +49,10 @@ function CompaniesPage() {
   const [search, setSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const [importing, setImporting] = useState(false);
+  const [pendingOnly, setPendingOnly] = useState(false);
+  const { data: profileNames } = useProfileNames(isAdmin);
+  const { data: pendingCount = 0 } = usePendingReviewCount("companies", isAdmin);
+  const markReviewed = useMarkReviewed("companies");
 
   useEffect(() => {
     const timer = setTimeout(() => setDebouncedSearch(search), 300);
@@ -56,9 +69,11 @@ function CompaniesPage() {
     queryFn: isErpVendorCodeColumnAvailable,
   });
 
+  const showPending = isAdmin && pendingOnly;
   const { data: list = [], isFetching } = useQuery({
-    queryKey: ["companies", "search", debouncedSearch],
-    queryFn: () => searchCompanies({ q: debouncedSearch, limit: 200, activeOnly: false }),
+    queryKey: ["companies", "search", debouncedSearch, showPending],
+    queryFn: () =>
+      searchCompanies({ q: debouncedSearch, limit: 200, activeOnly: false, pendingReviewOnly: showPending }),
   });
 
   const save = useMutation({
@@ -139,15 +154,21 @@ function CompaniesPage() {
 
   const emptyMessage = totalCount === 0
     ? "등록된 거래처가 없습니다"
-    : debouncedSearch.trim()
-      ? "검색 결과가 없습니다"
-      : "거래처명 또는 사업자번호를 검색하세요 (최대 200건씩 표시)";
+    : showPending
+      ? "확인 대기 중인 거래처가 없습니다"
+      : debouncedSearch.trim()
+        ? "검색 결과가 없습니다"
+        : "거래처명 또는 사업자번호를 검색하세요 (최대 200건씩 표시)";
 
   return (
     <div>
       <PageHeader
         title="거래처 관리"
-        description="화주·매입처를 등록·검색합니다 (거래처명·사업자번호·ERP 코드)"
+        description={
+          isAdmin
+            ? "화주·매입처를 등록·검색합니다. 직원이 추가한 거래처는 확인 대기로 표시됩니다."
+            : "화주·매입처를 검색하고 없는 거래처는 추가할 수 있습니다. 등록된 거래처 수정·삭제는 관리자만 할 수 있습니다."
+        }
         action={
           <div className="flex gap-2">
             {isAdmin && <label>
@@ -221,11 +242,33 @@ function CompaniesPage() {
           onChange={(e) => setSearch(e.target.value)}
           className="max-w-sm"
         />
+        {isAdmin && (
+          <Button
+            variant={pendingOnly ? "default" : "outline"}
+            size="sm"
+            onClick={() => setPendingOnly((v) => !v)}
+          >
+            확인 대기 {pendingCount.toLocaleString("ko-KR")}건
+          </Button>
+        )}
+        {showPending && list.some(isPendingReview) && (
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={markReviewed.isPending}
+            onClick={() => {
+              const ids = list.filter(isPendingReview).map((c) => c.id);
+              if (confirm(`표시된 ${ids.length}건을 모두 확인 완료로 바꿀까요?`)) markReviewed.mutate(ids);
+            }}
+          >
+            표시된 건 모두 확인
+          </Button>
+        )}
         <span className="text-sm text-muted-foreground">
           DB 등록 {totalCount.toLocaleString("ko-KR")}건
           {isFetching && " · 검색 중..."}
-          {!debouncedSearch.trim() && totalCount > 0 && " · 검색하면 목록이 표시됩니다"}
-          {debouncedSearch.trim() && ` · 검색 결과 ${list.length}건`}
+          {!showPending && !debouncedSearch.trim() && totalCount > 0 && " · 검색하면 목록이 표시됩니다"}
+          {(showPending || debouncedSearch.trim()) && ` · 검색 결과 ${list.length}건`}
         </span>
       </div>
 
@@ -247,7 +290,10 @@ function CompaniesPage() {
             )}
             {list.map((c) => (
               <TableRow key={c.id}>
-                <TableCell className="font-medium">{c.name}</TableCell>
+                <TableCell className="font-medium">
+                  {c.name}
+                  <PendingReviewBadge row={c} names={profileNames} />
+                </TableCell>
                 <TableCell className="tabular-nums text-muted-foreground">{formatBusinessNo(c.business_no) || "-"}</TableCell>
                 <TableCell className="text-sm">{c.erp_vendor_code || "-"}</TableCell>
                 <TableCell>{c.contact_person || "-"}</TableCell>
@@ -256,6 +302,9 @@ function CompaniesPage() {
                 <TableCell>
                   {isAdmin && (
                     <div className="flex gap-1">
+                      {isPendingReview(c) && (
+                        <ReviewButton disabled={markReviewed.isPending} onClick={() => markReviewed.mutate([c.id])} />
+                      )}
                       <Button variant="ghost" size="icon" onClick={() => { setEditing(c as Company); setOpen(true); }}><Pencil className="size-4" /></Button>
                       <Button variant="ghost" size="icon" onClick={() => { if (confirm("삭제하시겠습니까?")) del.mutate(c.id); }}><Trash2 className="size-4" /></Button>
                     </div>
