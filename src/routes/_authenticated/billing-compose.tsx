@@ -573,7 +573,8 @@ function withSalesParts(base: ComposeLine, parts: SalesSplit[]): ComposeLine {
 }
 
 /** 엑셀 틀고정처럼 연번 머리글은 표 맨 위에 두고 1번 행부터 스크롤 */
-const COMPOSE_TABLE_FREEZE = "border-separate border-spacing-0";
+const COMPOSE_TABLE_FREEZE =
+  "border-separate border-spacing-0 [&_tbody_td]:border-b [&_tbody_td]:border-black/[0.08] dark:[&_tbody_td]:border-white/15";
 const COMPOSE_TABLE_SCROLL = "overflow-visible";
 const COMPOSE_TH_STICKY = "sticky top-0 z-20";
 
