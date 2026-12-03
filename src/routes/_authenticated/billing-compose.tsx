@@ -4470,7 +4470,7 @@ function BillingComposePage() {
                 </Table>
               </div>
 
-              <div className="rounded-2xl border bg-card p-5">
+              <div className="rounded-2xl border border-amber-200 bg-amber-100 p-5 dark:border-amber-900 dark:bg-amber-950">
               <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
                 <div className="text-sm font-semibold whitespace-nowrap">청구</div>
                 <div className="flex items-center gap-2">
