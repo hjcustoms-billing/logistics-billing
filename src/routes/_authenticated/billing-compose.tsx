@@ -4284,8 +4284,9 @@ function BillingComposePage() {
       onValueChange={changeStep}
       className="-my-5 flex h-svh flex-col overflow-hidden"
     >
-        <div className="shrink-0 space-y-3 border-b bg-background pb-3 pt-5">
-          <PageHeader title="물류비용 청구서 작성" className="mb-0 border-0 pb-0" />
+        <div className="shrink-0 border-b bg-background pb-3 pt-5">
+          <PageHeader title="물류비용 청구서 작성" />
+          <div className="space-y-3">
           <TabsList className="w-full h-auto p-2 grid grid-cols-3 gap-1 bg-muted/60">
             {STEPS.map((s) => (
               <TabsTrigger
@@ -4474,6 +4475,7 @@ function BillingComposePage() {
               마감으로 인해 선택 가능한 대상 월이 없습니다. 관리자에게 문의하세요.
             </p>
           )}
+          </div>
         </div>
 
         <TabsContent

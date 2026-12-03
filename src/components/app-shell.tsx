@@ -14,7 +14,7 @@ export function PageHeader({
   className?: string;
 }) {
   return (
-    <div className={cn("mb-4 flex items-center justify-between gap-4 border-b pb-3", className)}>
+    <div className={cn("mb-4 flex min-h-12 items-center justify-between gap-4", className)}>
       <div>
         <h1 className="font-display text-2xl font-semibold tracking-tight">{title}</h1>
         {description && <p className="mt-1 text-sm text-muted-foreground">{description}</p>}
