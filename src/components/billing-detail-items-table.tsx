@@ -5,6 +5,7 @@ import { isSalesClaimBilled, type BillingItemRow } from "@/lib/billing-queries";
 import { BILLING_SALES_COLUMNS_SETUP_HINT } from "@/lib/errors";
 import { formatAccountNumber, formatBusinessNo, formatIssueDate, formatKRW } from "@/lib/domain";
 import { formatSalesIssueDateDisplay, isSalesIssueScheduled } from "@/lib/sales-invoice";
+import { groupedSalesAmount, salesBundleKey, withConsecutiveSalesGroups } from "@/lib/sales-groups";
 import type { SalesSplit } from "@/lib/sales-splits";
 import { cn } from "@/lib/utils";
 import { Fragment, useMemo } from "react";
@@ -38,7 +39,8 @@ function salesPartsOf(item: BillingItemRow): SalesSplit[] {
   return [];
 }
 
-function visualRowCount(item: BillingItemRow) {
+function visualRowCount(item: BillingItemRow, bundled: boolean) {
+  if (bundled) return 1;
   return Math.max(1, salesPartsOf(item).length);
 }
 
@@ -72,14 +74,18 @@ function sortBillingItems(a: BillingItemRow, b: BillingItemRow) {
   );
 }
 
-function payeeDestinationSpan(rows: BillingItemRow[], index: number) {
-  const key = payeeKeyOf(rows[index]);
-  if (!key) return { isFirst: true, rowSpan: visualRowCount(rows[index]) };
-  if (index > 0 && payeeKeyOf(rows[index - 1]) === key) return { isFirst: false, rowSpan: 0 };
+function payeeDestinationSpan(
+  rows: { item: BillingItemRow; group: { isFirst: boolean } | null }[],
+  index: number,
+) {
+  const key = payeeKeyOf(rows[index].item);
+  const countOf = (row: (typeof rows)[number]) => visualRowCount(row.item, !!row.group);
+  if (!key) return { isFirst: true, rowSpan: countOf(rows[index]) };
+  if (index > 0 && payeeKeyOf(rows[index - 1].item) === key) return { isFirst: false, rowSpan: 0 };
   let span = 0;
   for (let i = index; i < rows.length; i++) {
-    if (payeeKeyOf(rows[i]) !== key) break;
-    span += visualRowCount(rows[i]);
+    if (payeeKeyOf(rows[i].item) !== key) break;
+    span += countOf(rows[i]);
   }
   return { isFirst: true, rowSpan: span };
 }
@@ -114,15 +120,20 @@ export function BillingDetailItemsTable({
   items: BillingItemRow[];
   shipperName?: string;
 }) {
-  const rows = useMemo(() => [...items].sort(sortBillingItems), [items]);
+  const rows = useMemo(
+    () => withConsecutiveSalesGroups([...items].sort(sortBillingItems), salesBundleKey),
+    [items],
+  );
   const totals = useMemo(
     () =>
       rows.reduce(
-        (acc, item) => ({
+        (acc, { item, group }) => ({
           supply: acc.supply + Number(item.supply_amount || 0),
           vat: acc.vat + Number(item.vat_amount || 0),
           total: acc.total + Number(item.total_amount || 0),
-          sales: acc.sales + itemSalesAmount(item),
+          sales:
+            acc.sales +
+            (group && !group.isFirst ? 0 : groupedSalesAmount(group?.members ?? [item], itemSalesAmount)),
         }),
         { supply: 0, vat: 0, total: 0, sales: 0 },
       ),
@@ -179,13 +190,19 @@ export function BillingDetailItemsTable({
               </TableCell>
             </TableRow>
           ) : (
-            rows.map((item, idx) => {
-              const parts = salesPartsOf(item);
+            rows.map(({ item, group }, idx) => {
+              const bundled = !!group;
+              const parts = bundled ? [] : salesPartsOf(item);
               const splitCount = Math.max(1, parts.length);
               const pendingScheduled = isPendingScheduledSales(item);
               const payeeSpan = payeeDestinationSpan(rows, idx);
-              const groupStart = idx > 0 && payeeKeyOf(item) !== payeeKeyOf(rows[idx - 1]);
-              const recipient = item.sales_invoice_recipient?.trim() || shipperName || "-";
+              const groupStart = idx > 0 && payeeKeyOf(item) !== payeeKeyOf(rows[idx - 1].item);
+              const recipient =
+                (group?.members ?? [item]).find((row) => row.sales_invoice_recipient?.trim())?.sales_invoice_recipient?.trim() ||
+                shipperName ||
+                "-";
+              const bundleAmount = groupedSalesAmount(group?.members ?? [item], itemSalesAmount);
+              const bundleDate = item.sales_invoice_issue_date ?? "";
 
               return (
                 <Fragment key={item.id}>
@@ -256,7 +273,37 @@ export function BillingDetailItemsTable({
                             ) : null}
                           </>
                         ) : null}
-                        {split ? (
+                        {group && !group.isFirst ? null : bundled ? (
+                          <>
+                            <TableCell
+                              rowSpan={group?.rowSpan}
+                              className="align-middle min-w-[10rem] w-[14%] px-2 border-l border-border bg-amber-50/80 text-center tabular-nums whitespace-nowrap dark:bg-amber-950/25"
+                            >
+                              {bundleDate ? (
+                                <SalesDateLabel date={bundleDate} pending={pendingScheduled} />
+                              ) : (
+                                <Badge
+                                  variant="outline"
+                                  className="border-amber-500 text-amber-700 dark:text-amber-400"
+                                >
+                                  미지정
+                                </Badge>
+                              )}
+                            </TableCell>
+                            <TableCell
+                              rowSpan={group?.rowSpan}
+                              className="align-middle min-w-[10rem] px-2 bg-amber-50/80 text-center whitespace-nowrap dark:bg-amber-950/25"
+                            >
+                              {recipient}
+                            </TableCell>
+                            <TableCell
+                              rowSpan={group?.rowSpan}
+                              className="align-middle min-w-[12rem] w-[16%] px-4 bg-amber-50/80 text-center tabular-nums whitespace-nowrap dark:bg-amber-950/25"
+                            >
+                              {bundleAmount > 0 ? formatKRW(bundleAmount) : "-"}
+                            </TableCell>
+                          </>
+                        ) : split ? (
                           <>
                             <TableCell
                               className={cn(

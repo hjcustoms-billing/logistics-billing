@@ -22,6 +22,7 @@ import {
   parseSalesSplits,
   type SalesSplit,
 } from "@/lib/sales-splits";
+import { groupedSalesAmount, salesBundleKey, withConsecutiveSalesGroups } from "@/lib/sales-groups";
 
 export type BillingListRow = {
   id: string;
@@ -802,7 +803,10 @@ export async function exportBillingExcelById(id: string) {
     manager_name: row.manager_name,
     team_name: teamNameFromBilling(row),
     shipper_name: row.shipper?.name,
-    items: row.items.map((item) => ({
+    items: withConsecutiveSalesGroups(
+      [...row.items].sort((a, b) => a.sort_order - b.sort_order),
+      salesBundleKey,
+    ).map(({ item, group }) => ({
       sort_order: item.sort_order,
       issue_date: item.invoice?.issue_date ?? row.issue_date,
       supplier_name: item.supplier?.name ?? item.invoice?.supplier_name ?? "",
@@ -815,7 +819,12 @@ export async function exportBillingExcelById(id: string) {
         ? formatSalesSplitDates(item.sales_invoice_splits)
         : (item.sales_invoice_issue_date ?? null),
       invoice_recipient: item.sales_invoice_recipient ?? row.shipper?.name ?? null,
-      invoice_amount: item.sales_invoice_amount ?? item.total_amount,
+      invoice_amount:
+        group && !group.isFirst
+          ? ""
+          : group
+            ? groupedSalesAmount(group.members, (member) => Number(member.sales_invoice_amount || 0))
+            : (item.sales_invoice_amount ?? item.total_amount),
     })),
   });
 }

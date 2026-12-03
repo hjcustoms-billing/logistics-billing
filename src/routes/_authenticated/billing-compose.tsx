@@ -381,6 +381,27 @@ function isMergedSalesLineComplete(
   return true;
 }
 
+/** 함께 청구 묶음: 날짜는 모두, 금액은 기재한 한 장만 있으면 된다 */
+function isGroupSalesComplete(
+  entries: SelectedEntry[],
+  lineMap: Record<string, ComposeLine>,
+  wfAmounts: Record<string, number>,
+) {
+  if (entries.length === 0) return false;
+  const datesOk = entries.every((entry) => isSalesIssueDateComplete(lineMap[entry.id]?.sales_issue_date));
+  if (!datesOk) return false;
+  const needsAmount = entries.some((entry) => isSalesAmountRequired(lineMap[entry.id]?.sales_issue_date));
+  if (!needsAmount) return true;
+  return entries.some((entry) => {
+    const line = lineMap[entry.id];
+    if (!line) return false;
+    if (entry.kind === "invoice" && Number(wfAmounts[entry.id] || 0) > 0) {
+      return isMergedSalesLineComplete(entry, lineMap, wfAmounts);
+    }
+    return line.sales_amount != null && Number(line.sales_amount) > 0;
+  });
+}
+
 function mergedSalesAmount(
   entry: SelectedEntry,
   lineMap: Record<string, ComposeLine>,
@@ -393,87 +414,6 @@ function mergedSalesAmount(
     return Number(line.sales_amount) + Number(wfLine?.sales_amount || 0);
   }
   return line.sales_amount;
-}
-
-/** 여러 건에 한 청구금액을 적용할 때 매입 총합계 비율로 분배 */
-function allocateSalesBillingAmounts(
-  targetIds: string[],
-  totalAmount: number,
-  entries: SelectedEntry[],
-  wfAmounts: Record<string, number>,
-): Map<string, number> {
-  if (targetIds.length <= 1) {
-    return new Map(targetIds.map((id) => [id, totalAmount]));
-  }
-
-  const weights = targetIds.map((id) => {
-    const entry = entries.find((e) => e.id === id);
-    return {
-      id,
-      weight: entry ? entryPayeeGrandTotal(entry, wfAmounts) : 0,
-    };
-  });
-  const weightSum = weights.reduce((sum, row) => sum + row.weight, 0);
-  if (weightSum <= 0) {
-    return new Map(targetIds.map((id) => [id, totalAmount]));
-  }
-
-  const result = new Map<string, number>();
-  let allocated = 0;
-  for (let i = 0; i < weights.length; i++) {
-    const { id, weight } = weights[i];
-    if (i === weights.length - 1) {
-      result.set(id, totalAmount - allocated);
-      continue;
-    }
-    const share = Math.round((totalAmount * weight) / weightSum);
-    result.set(id, share);
-    allocated += share;
-  }
-  return result;
-}
-
-function allocateWeightedAmounts(rows: { id: string; weight: number }[], totalAmount: number): Map<string, number> {
-  if (rows.length <= 1) return new Map(rows.map((row) => [row.id, totalAmount]));
-  const weightSum = rows.reduce((sum, row) => sum + row.weight, 0);
-  if (weightSum <= 0) {
-    const result = new Map<string, number>();
-    let allocated = 0;
-    rows.forEach((row, index) => {
-      if (index === rows.length - 1) {
-        result.set(row.id, totalAmount - allocated);
-        return;
-      }
-      const share = Math.floor(totalAmount / rows.length);
-      result.set(row.id, share);
-      allocated += share;
-    });
-    return result;
-  }
-  const result = new Map<string, number>();
-  let allocated = 0;
-  rows.forEach((row, index) => {
-    if (index === rows.length - 1) {
-      result.set(row.id, totalAmount - allocated);
-      return;
-    }
-    const share = Math.round((totalAmount * row.weight) / weightSum);
-    result.set(row.id, share);
-    allocated += share;
-  });
-  return result;
-}
-
-function splitInvoiceAndWfSalesAmount(
-  entry: SelectedEntry & { kind: "invoice" },
-  allocatedAmount: number,
-  wfAmounts: Record<string, number>,
-) {
-  const wfAmt = Number(wfAmounts[entry.id] || 0);
-  if (wfAmt <= 0) return { invoiceAmount: allocatedAmount, wfAmount: null as number | null };
-  const purchaseTotal = Number(entry.invoice.total_amount) + wfAmt;
-  const invoiceAmount = Math.round((allocatedAmount * Number(entry.invoice.total_amount)) / purchaseTotal);
-  return { invoiceAmount, wfAmount: allocatedAmount - invoiceAmount };
 }
 
 type BillingTableRow = {
@@ -1466,14 +1406,31 @@ function BillingComposePage() {
     setOwnerSearch("");
   }
 
-  const allSalesLinesComplete = payeeStepEntries.every((entry) =>
-    isMergedSalesLineComplete(entry, lines, invoiceWfAmounts),
-  );
+  const allSalesLinesComplete = payeeStepEntries.every((entry) => {
+    const groupId = salesBillingGroups[entry.id];
+    if (groupId) {
+      const members = payeeStepEntries.filter((e) => salesBillingGroups[e.id] === groupId);
+      return isGroupSalesComplete(members, lines, invoiceWfAmounts);
+    }
+    return isMergedSalesLineComplete(entry, lines, invoiceWfAmounts);
+  });
   const canSubmit = canGoToConfirmStep && !!shipperId && allSalesLinesComplete;
-  const salesCompleteCount = useMemo(
-    () => payeeStepEntries.filter((entry) => isMergedSalesLineComplete(entry, lines, invoiceWfAmounts)).length,
-    [payeeStepEntries, lines, invoiceWfAmounts],
-  );
+  const salesCompleteCount = useMemo(() => {
+    const seenGroups = new Set<string>();
+    let count = 0;
+    for (const entry of payeeStepEntries) {
+      const groupId = salesBillingGroups[entry.id];
+      if (groupId) {
+        if (seenGroups.has(groupId)) continue;
+        seenGroups.add(groupId);
+        const members = payeeStepEntries.filter((e) => salesBillingGroups[e.id] === groupId);
+        if (isGroupSalesComplete(members, lines, invoiceWfAmounts)) count += members.length;
+        continue;
+      }
+      if (isMergedSalesLineComplete(entry, lines, invoiceWfAmounts)) count += 1;
+    }
+    return count;
+  }, [payeeStepEntries, lines, invoiceWfAmounts, salesBillingGroups]);
   const allSalesBillingSelected =
     payeeStepEntries.length > 0 &&
     payeeStepEntries.every((entry) => salesBillingIds.has(entry.id));
@@ -1905,22 +1862,13 @@ function BillingComposePage() {
       return;
     }
     const combinedCount = currentTargets.length + unbilledTargets.length + scheduledTargets.length;
-    const allocatedAmounts = scheduled
-      ? new Map<string, number>()
-      : allocateWeightedAmounts(
-            [
-              ...currentTargets.map((id) => {
-                const entry = sortedSelectedEntries.find((e) => e.id === id);
-                return { id, weight: entry ? entryPayeeGrandTotal(entry, invoiceWfAmounts) : 0 };
-              }),
-              ...unbilledTargets.map((inv) => ({
-                id: inv.id,
-                weight: invoicePurchaseGrandTotal(inv, invoiceWfAmounts),
-              })),
-              ...scheduledTargets.map((row) => ({ id: row.id, weight: row.total })),
-            ],
-            amount as number,
-          );
+    const orderedCurrentIds = payeeOrderedEntries
+      .map((entry) => entry.id)
+      .filter((id) => currentTargets.includes(id));
+    const amountHolderId = scheduled
+      ? ""
+      : (orderedCurrentIds[0] ?? unbilledTargets[0]?.id ?? scheduledTargets[0]?.id ?? "");
+    const amountFor = (id: string) => (scheduled || id !== amountHolderId ? null : amount);
 
     if (currentTargets.length > 1) {
       const groupId = `sales:${Date.now()}:${currentTargets.join(",")}`;
@@ -1951,7 +1899,7 @@ function BillingComposePage() {
                   ? buildLineFromWfCost(entry.item)
                   : null);
           if (!base || !entry) continue;
-          const salesAmount = scheduled ? null : (allocatedAmounts.get(id) ?? amount);
+          const salesAmount = amountFor(id);
           next[id] = { ...base, sales_issue_date: issueDate, sales_amount: salesAmount, sales_splits: null };
           if (entry.kind === "invoice" && Number(invoiceWfAmounts[id] || 0) > 0) {
             // W/F 행도 같은 청구일을 받지만 청구금액은 매입 행에만 둔다 (두 번 합산되지 않게)
@@ -1968,7 +1916,7 @@ function BillingComposePage() {
       const nextAmounts = { ...plannedSalesAmounts };
       const nextMonths = { ...plannedBillingMonths };
       for (const inv of unbilledTargets) {
-        const salesAmount = scheduled ? null : (allocatedAmounts.get(inv.id) ?? amount);
+        const salesAmount = amountFor(inv.id);
         nextDates[inv.id] = issueDate;
         nextAmounts[inv.id] = salesAmount != null ? String(salesAmount) : "";
         if (plannedMonth) nextMonths[inv.id] = plannedMonth;
@@ -2003,7 +1951,7 @@ function BillingComposePage() {
       const nextDates = { ...scheduledSalesDates };
       const nextAmounts = { ...scheduledSalesAmounts };
       for (const row of scheduledTargets) {
-        const salesAmount = scheduled ? null : (allocatedAmounts.get(row.id) ?? amount);
+        const salesAmount = amountFor(row.id);
         nextDates[row.id] = issueDate;
         nextAmounts[row.id] = salesAmount != null ? String(salesAmount) : "";
       }
@@ -5376,7 +5324,9 @@ function BillingComposePage() {
                       const parts = group ? [] : lineSalesParts(lines[entry.id]);
                       const splitCount = Math.max(1, parts.length);
                       const targets = group ? group.entries : [entry];
-                      const done = targets.every((e) => isMergedSalesLineComplete(e, lines, invoiceWfAmounts));
+                      const done = group
+                        ? isGroupSalesComplete(group.entries, lines, invoiceWfAmounts)
+                        : isMergedSalesLineComplete(entry, lines, invoiceWfAmounts);
                       const amount = targets.reduce(
                         (sum, e) => sum + Number(mergedSalesAmount(e, lines, invoiceWfAmounts) || 0),
                         0,
