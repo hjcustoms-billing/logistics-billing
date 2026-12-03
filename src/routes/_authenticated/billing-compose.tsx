@@ -36,7 +36,7 @@ import { BankSelect } from "@/components/bank-select";
 import { accountMatchesBank, fetchBanks, type Bank } from "@/lib/bank-queries";
 import { InvoiceFileNamePopover } from "@/components/invoice-file-name-popover";
 import { Upload, FolderUp, Sparkles, ChevronRight, ChevronLeft, CheckCircle2, Check, Trash2, Building2, Landmark, Copy, ChevronsUpDown, PenLine } from "lucide-react";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { storeInvoiceFile } from "@/lib/invoice-files";
 import { discardStashedInvoices, flushStashedInvoiceFiles, listStashedFileNames, stashInvoiceFile } from "@/lib/pending-invoice-files";
@@ -572,10 +572,10 @@ type ComposeLine = {
   sales_amount: number | null;
 };
 
-/** 엑셀 틀고정처럼 연번 머리글은 상단 바와 붙여 두고 1번 행부터 스크롤 */
+/** 엑셀 틀고정처럼 연번 머리글은 표 맨 위에 두고 1번 행부터 스크롤 */
 const COMPOSE_TABLE_FREEZE = "border-separate border-spacing-0";
-const COMPOSE_TABLE_SCROLL = "overflow-x-auto overflow-y-visible";
-const COMPOSE_TH_STICKY = "sticky z-20 top-[var(--compose-sticky-h,0px)]";
+const COMPOSE_TABLE_SCROLL = "max-h-[calc(100dvh-12rem)] overflow-auto";
+const COMPOSE_TH_STICKY = "sticky top-0 z-20";
 
 const STEPS = [
   { value: "1", label: "Step 1", title: "비용 항목" },
@@ -642,8 +642,6 @@ function BillingComposePage() {
   const [payeeBulkOpen, setPayeeBulkOpen] = useState(false);
   const [payeeSearch, setPayeeSearch] = useState("");
   const [costSearch, setCostSearch] = useState("");
-  const composeStickyRef = useRef<HTMLDivElement>(null);
-  const [composeStickyH, setComposeStickyH] = useState(0);
   const [bulkPayeeKind, setBulkPayeeKind] = useState<"supplier" | "ops">("supplier");
   const [bulkPayeeBank, setBulkPayeeBank] = useState("");
   const [bulkPayeeAccount, setBulkPayeeAccount] = useState("");
@@ -1152,16 +1150,6 @@ function BillingComposePage() {
   useEffect(() => {
     setBulkUnbilledPlannedMonth(billingMonth);
   }, [billingMonth]);
-
-  useLayoutEffect(() => {
-    const el = composeStickyRef.current;
-    if (!el) return;
-    const update = () => setComposeStickyH(el.offsetHeight);
-    update();
-    const ro = new ResizeObserver(update);
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, [step]);
 
   useEffect(() => {
     setPlannedBillingMonths((prev) => {
@@ -3440,14 +3428,11 @@ function BillingComposePage() {
   }
 
   return (
-    <div style={{ ["--compose-sticky-h" as string]: `${composeStickyH}px` }}>
+    <div>
       <PageHeader title="물류비용 청구서 작성" />
 
       <Tabs value={step} onValueChange={changeStep}>
-        <div
-          ref={composeStickyRef}
-          className="sticky top-0 z-30 -mx-8 mb-6 space-y-3 border-b bg-background px-8 py-3"
-        >
+        <div className="sticky top-0 z-30 -mx-8 mb-6 space-y-3 border-b bg-background px-8 py-3">
           <TabsList className="w-full h-auto p-2 grid grid-cols-3 gap-1 bg-muted/60">
             {STEPS.map((s) => (
               <TabsTrigger
