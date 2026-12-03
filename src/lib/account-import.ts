@@ -229,7 +229,14 @@ export type ComposeBankAccount = {
 };
 
 export function virtualAccountSearchHaystack(account: ComposeBankAccount): string {
-  return [account.payee_name, account.bank_name, account.branch, account.account_code, account.account_number]
+  return [
+    account.payee_name,
+    account.account_holder,
+    account.bank_name,
+    account.branch,
+    account.account_code,
+    account.account_number,
+  ]
     .filter(Boolean)
     .join(" ");
 }

@@ -39,7 +39,7 @@ import { BankSelect } from "@/components/bank-select";
 import { accountMatchesBank, fetchBanks, type Bank } from "@/lib/bank-queries";
 import { InvoiceFileNamePopover } from "@/components/invoice-file-name-popover";
 import { SalesDatePicker } from "@/components/sales-date-picker";
-import { Upload, FolderUp, Sparkles, ChevronRight, ChevronLeft, CheckCircle2, Check, Trash2, Building2, Landmark, Copy, ChevronsUpDown, PenLine, UserRound } from "lucide-react";
+import { Upload, FolderUp, Sparkles, ChevronRight, ChevronLeft, CheckCircle2, Check, Trash2, Building2, Landmark, Copy, ChevronsUpDown, PenLine, UserRound, Search } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { storeInvoiceFile } from "@/lib/invoice-files";
@@ -80,7 +80,7 @@ import {
   type ComposeBankAccount,
 } from "@/lib/account-import";
 import { errorToMessage, BILLING_SALES_COLUMNS_SETUP_HINT } from "@/lib/errors";
-import { createClientId } from "@/lib/utils";
+import { cn, createClientId } from "@/lib/utils";
 import { displayNameFromUser } from "@/lib/auth-user";
 import { isAdminProfile, useMyProfile } from "@/lib/user-admin-queries";
 import { listUsersAdmin } from "@/lib/user-admin.functions";
@@ -3734,40 +3734,22 @@ function BillingComposePage() {
               {VIRTUAL_ACCOUNT_BANK}
             </div>
           ) : (
-            <div className="flex min-w-[150px] flex-col gap-1 py-1">
-              <SupplierPayeeSearch
-                accounts={directAccounts}
-                banks={banks}
-                recentItems={recentPayees}
-                preferredName={invoice.supplier_name}
-                onPick={(payee) =>
-                  updateLine(invoiceId, {
-                    payee_kind: "supplier",
-                    payee_bank_name: payee.bank_name,
-                    payee_account_number: payee.account_number,
-                    payee_account_holder: payee.account_holder,
-                    payee_account_id: null,
-                    payment_type: "direct",
-                  })
-                }
-              />
-              <BankSelect
-                banks={banks}
-                showAdd={false}
-                className="h-9 w-full min-w-[120px] bg-white"
-                value={payeeBankName}
-                onChange={(bankName) =>
-                  updateLine(invoiceId, {
-                    payee_kind: "supplier",
-                    payee_bank_name: bankName,
-                    payee_account_number: null,
-                    payee_account_holder: null,
-                    payee_account_id: null,
-                    payment_type: "direct",
-                  })
-                }
-              />
-            </div>
+            <BankSelect
+              banks={banks}
+              showAdd={false}
+              className="h-9 w-full min-w-[120px] bg-white"
+              value={payeeBankName}
+              onChange={(bankName) =>
+                updateLine(invoiceId, {
+                  payee_kind: "supplier",
+                  payee_bank_name: bankName,
+                  payee_account_number: null,
+                  payee_account_holder: null,
+                  payee_account_id: null,
+                  payment_type: "direct",
+                })
+              }
+            />
           )}
         </TableCell>
         <TableCell className="align-middle bg-amber-50/80 hover:bg-amber-50/80 dark:bg-amber-950/25">
@@ -3808,15 +3790,26 @@ function BillingComposePage() {
               관세법인한주
             </div>
           ) : (
-            <Input
-              className="h-9 bg-white text-sm"
-              placeholder="예금주명"
+            <AccountHolderSearchField
               value={line.payee_account_holder ?? ""}
-              disabled={!payeeBankName}
-              onChange={(e) =>
+              accounts={directAccounts}
+              banks={banks}
+              recentItems={recentPayees}
+              preferredName={invoice.supplier_name}
+              onChange={(holder) =>
                 updateLine(invoiceId, {
                   payee_kind: "supplier",
-                  payee_account_holder: e.target.value,
+                  payee_account_holder: holder,
+                  payment_type: "direct",
+                })
+              }
+              onPick={(payee) =>
+                updateLine(invoiceId, {
+                  payee_kind: "supplier",
+                  payee_bank_name: payee.bank_name,
+                  payee_account_number: payee.account_number,
+                  payee_account_holder: payee.account_holder,
+                  payee_account_id: null,
                   payment_type: "direct",
                 })
               }
@@ -4786,7 +4779,7 @@ function BillingComposePage() {
                 </Button>
               </div>
               <p className="text-xs text-muted-foreground">
-                각 행에서 매입처 계좌·가상계좌를 검색해 넣거나, 체크한 뒤 오른쪽 위 일괄 적용으로 여러 건에 한 번에 넣습니다.
+                예금주명 옆 돋보기로 등록된 계좌를 찾거나, 체크한 뒤 오른쪽 위 일괄 적용으로 여러 건에 한 번에 넣습니다.
               </p>
               <Dialog open={payeeBulkOpen} onOpenChange={setPayeeBulkOpen}>
                 <DialogContent>
@@ -4891,12 +4884,19 @@ function BillingComposePage() {
                         관세법인한주
                       </div>
                     ) : (
-                      <Input
-                        className="h-10 text-sm"
-                        placeholder="예금주명 입력"
+                      <AccountHolderSearchField
                         value={bulkPayeeHolder}
-                        disabled={!bulkPayeeBank}
-                        onChange={(e) => setBulkPayeeHolder(e.target.value)}
+                        accounts={directAccounts}
+                        banks={banks}
+                        recentItems={recentPayees}
+                        preferredName={payeeBulkSupplierNames.length === 1 ? payeeBulkSupplierNames[0] : ""}
+                        inputClassName="h-10"
+                        onChange={setBulkPayeeHolder}
+                        onPick={(payee) => {
+                          setBulkPayeeBank(payee.bank_name);
+                          setBulkPayeeAccount(payee.account_number);
+                          setBulkPayeeHolder(payee.account_holder);
+                        }}
                       />
                     )}
                   </div>
@@ -5018,40 +5018,22 @@ function BillingComposePage() {
                                 {VIRTUAL_ACCOUNT_BANK}
                               </div>
                             ) : (
-                              <div className="flex min-w-[150px] flex-col gap-1 py-1">
-                                <SupplierPayeeSearch
-                                  accounts={directAccounts}
-                                  banks={banks}
-                                  recentItems={recentPayees}
-                                  preferredName={entrySupplierName(entry)}
-                                  onPick={(payee) =>
-                                    updateLine(entry.id, {
-                                      payee_kind: "supplier",
-                                      payee_bank_name: payee.bank_name,
-                                      payee_account_number: payee.account_number,
-                                      payee_account_holder: payee.account_holder,
-                                      payee_account_id: null,
-                                      payment_type: "direct",
-                                    })
-                                  }
-                                />
-                                <BankSelect
-                                  banks={banks}
-                                  showAdd={false}
-                                  className="h-9 w-full min-w-[120px] bg-white"
-                                  value={payeeBankName}
-                                  onChange={(bankName) =>
-                                    updateLine(entry.id, {
-                                      payee_kind: "supplier",
-                                      payee_bank_name: bankName,
-                                      payee_account_number: null,
-                                      payee_account_holder: null,
-                                      payee_account_id: null,
-                                      payment_type: "direct",
-                                    })
-                                  }
-                                />
-                              </div>
+                              <BankSelect
+                                banks={banks}
+                                showAdd={false}
+                                className="h-9 w-full min-w-[120px] bg-white"
+                                value={payeeBankName}
+                                onChange={(bankName) =>
+                                  updateLine(entry.id, {
+                                    payee_kind: "supplier",
+                                    payee_bank_name: bankName,
+                                    payee_account_number: null,
+                                    payee_account_holder: null,
+                                    payee_account_id: null,
+                                    payment_type: "direct",
+                                  })
+                                }
+                              />
                             )}
                           </TableCell>
                           <TableCell className="align-middle bg-amber-50/80 hover:bg-amber-50/80 dark:bg-amber-950/25">
@@ -5092,15 +5074,26 @@ function BillingComposePage() {
                                 관세법인한주
                               </div>
                             ) : (
-                              <Input
-                                className="h-9 bg-white text-sm"
-                                placeholder="예금주명"
+                              <AccountHolderSearchField
                                 value={line.payee_account_holder ?? ""}
-                                disabled={!payeeBankName}
-                                onChange={(e) =>
+                                accounts={directAccounts}
+                                banks={banks}
+                                recentItems={recentPayees}
+                                preferredName={entrySupplierName(entry)}
+                                onChange={(holder) =>
                                   updateLine(entry.id, {
                                     payee_kind: "supplier",
-                                    payee_account_holder: e.target.value,
+                                    payee_account_holder: holder,
+                                    payment_type: "direct",
+                                  })
+                                }
+                                onPick={(payee) =>
+                                  updateLine(entry.id, {
+                                    payee_kind: "supplier",
+                                    payee_bank_name: payee.bank_name,
+                                    payee_account_number: payee.account_number,
+                                    payee_account_holder: payee.account_holder,
+                                    payee_account_id: null,
                                     payment_type: "direct",
                                   })
                                 }
@@ -5881,17 +5874,23 @@ function RecentSupplierPayeePicker({
   );
 }
 
-function SupplierPayeeSearch({
+function AccountHolderSearchField({
+  value,
   accounts,
   banks,
   recentItems,
   preferredName,
+  inputClassName,
+  onChange,
   onPick,
 }: {
+  value: string;
   accounts: Account[];
   banks: Bank[];
   recentItems: RecentPayee[];
   preferredName?: string;
+  inputClassName?: string;
+  onChange: (value: string) => void;
   onPick: (payee: { bank_name: string; account_number: string; account_holder: string }) => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -5903,11 +5902,18 @@ function SupplierPayeeSearch({
     const matched = q
       ? accounts.filter((account) => matchesInclusiveSearch(virtualAccountSearchHaystack(account), q))
       : accounts;
-    if (!preferred) return matched;
+    const holderFirst = [...matched].sort((a, b) => {
+      if (!q) return 0;
+      const needle = q.toLowerCase();
+      const aHit = (a.account_holder || "").toLowerCase().includes(needle) ? 0 : 1;
+      const bHit = (b.account_holder || "").toLowerCase().includes(needle) ? 0 : 1;
+      return aHit - bHit;
+    });
+    if (!preferred) return holderFirst;
     const same: Account[] = [];
     const others: Account[] = [];
-    for (const account of matched) {
-      const name = (account.payee_name || account.account_holder || "").trim().toLowerCase();
+    for (const account of holderFirst) {
+      const name = (account.account_holder || account.payee_name || "").trim().toLowerCase();
       if (name && name === preferred) same.push(account);
       else others.push(account);
     }
@@ -5918,39 +5924,50 @@ function SupplierPayeeSearch({
     const q = search.trim().toLowerCase();
     const matched = q
       ? recentItems.filter((item) =>
-          [item.payee_name, item.bank_name, item.account_number, item.account_holder].join(" ").toLowerCase().includes(q),
+          [item.account_holder, item.payee_name, item.bank_name, item.account_number].join(" ").toLowerCase().includes(q),
         )
       : recentItems;
     if (!preferred) return matched;
     const same: RecentPayee[] = [];
     const others: RecentPayee[] = [];
     for (const item of matched) {
-      if (item.payee_name.trim().toLowerCase() === preferred) same.push(item);
+      const name = (item.account_holder || item.payee_name).trim().toLowerCase();
+      if (name === preferred) same.push(item);
       else others.push(item);
     }
     return [...same, ...others];
   }, [recentItems, search, preferred]);
 
   return (
+    <div className="relative">
+      <Input
+        className={cn("h-9 bg-white pr-9 text-sm", inputClassName)}
+        placeholder="예금주명"
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+      />
     <Popover
       open={open}
       onOpenChange={(next) => {
         setOpen(next);
-        if (!next) setSearch("");
+        if (next) setSearch(value);
+        else setSearch("");
       }}
     >
       <PopoverTrigger asChild>
         <Button
           type="button"
-          variant="outline"
-          className="h-9 w-full justify-center bg-white px-2 text-sm font-normal shadow-none"
+          variant="ghost"
+          size="icon"
+          className="absolute right-0.5 top-1/2 z-10 h-8 w-8 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+          aria-label="등록된 계좌 검색"
         >
-          매입처 계좌 검색
+          <Search className="size-4" />
         </Button>
       </PopoverTrigger>
       <PopoverContent className="w-[360px] p-0" align="start" side="bottom" avoidCollisions={false}>
         <Command shouldFilter={false}>
-          <CommandInput placeholder="상호·은행·계좌·예금주 검색" value={search} onValueChange={setSearch} />
+          <CommandInput placeholder="예금주명으로 등록 계좌 검색" value={search} onValueChange={setSearch} />
           <CommandList>
             {filteredAccounts.length === 0 && filteredRecent.length === 0 ? (
               <div className="px-4 py-6 text-center text-sm text-muted-foreground">
@@ -5969,7 +5986,7 @@ function SupplierPayeeSearch({
                         banks.find((b) => accountMatchesBank(account.bank_name, b.name))?.name ?? account.bank_name;
                       const sameSupplier =
                         preferred &&
-                        (account.payee_name || account.account_holder || "").trim().toLowerCase() === preferred;
+                        (account.account_holder || account.payee_name || "").trim().toLowerCase() === preferred;
                       return (
                         <CommandItem
                           key={account.id}
@@ -5986,17 +6003,21 @@ function SupplierPayeeSearch({
                         >
                           <div className="flex flex-col gap-0.5">
                             <span className="font-medium">
-                              {account.payee_name || account.account_holder}
+                              {account.account_holder || account.payee_name}
                               {sameSupplier && (
                                 <span className="ml-2 text-[10px] font-normal text-primary">동일 공급자</span>
                               )}
                             </span>
                             <span className="text-xs text-muted-foreground tabular-nums">
-                              {formatPayeeLine({
-                                bank_name: bankName,
-                                account_number: account.account_number,
-                                account_holder: account.account_holder,
-                              })}
+                              {[
+                                account.payee_name && account.payee_name !== account.account_holder
+                                  ? account.payee_name
+                                  : null,
+                                bankName,
+                                formatAccountNumber(bankName, account.account_number),
+                              ]
+                                .filter(Boolean)
+                                .join(" · ")}
                             </span>
                           </div>
                         </CommandItem>
@@ -6007,7 +6028,8 @@ function SupplierPayeeSearch({
                 {filteredRecent.length > 0 && (
                   <CommandGroup heading={`최근 입력 (${filteredRecent.length}건)`}>
                     {filteredRecent.map((item) => {
-                      const sameSupplier = preferred && item.payee_name.trim().toLowerCase() === preferred;
+                      const sameSupplier =
+                        preferred && (item.account_holder || item.payee_name).trim().toLowerCase() === preferred;
                       return (
                         <CommandItem
                           key={recentPayeeKey(item)}
@@ -6024,12 +6046,20 @@ function SupplierPayeeSearch({
                         >
                           <div className="flex flex-col gap-0.5">
                             <span className="font-medium">
-                              {item.payee_name || item.account_holder}
+                              {item.account_holder || item.payee_name}
                               {sameSupplier && (
                                 <span className="ml-2 text-[10px] font-normal text-primary">동일 공급자</span>
                               )}
                             </span>
-                            <span className="text-xs text-muted-foreground tabular-nums">{formatPayeeLine(item)}</span>
+                            <span className="text-xs text-muted-foreground tabular-nums">
+                              {[
+                                item.payee_name && item.payee_name !== item.account_holder ? item.payee_name : null,
+                                item.bank_name,
+                                formatAccountNumber(item.bank_name, item.account_number),
+                              ]
+                                .filter(Boolean)
+                                .join(" · ")}
+                            </span>
                           </div>
                         </CommandItem>
                       );
@@ -6042,6 +6072,7 @@ function SupplierPayeeSearch({
         </Command>
       </PopoverContent>
     </Popover>
+    </div>
   );
 }
 
