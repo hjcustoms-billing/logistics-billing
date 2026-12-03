@@ -8,11 +8,12 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { markAdminPasswordOk, clearAdminPasswordOk, useAdminPasswordOk } from "@/lib/admin-session";
-import { formatIssueDate, formatKRW } from "@/lib/domain";
+import { formatIssueDate, formatKRW, formatYearMonth, previousMonthYm } from "@/lib/domain";
+import { defaultComposeBillingMonth } from "@/lib/billing-month-cutoffs";
+import { getBillingMonthCutoffs } from "@/lib/billing-month-cutoffs.functions";
 import { fetchMyPendingScheduledSales } from "@/lib/billing-queries";
 import { isAdminProfile, useMyProfile } from "@/lib/user-admin-queries";
-import { Receipt, FileText, Wallet, CircleDollarSign, PenLine } from "lucide-react";
-import type { LucideIcon } from "lucide-react";
+import { CalendarClock, PenLine } from "lucide-react";
 import { appPath } from "@/lib/app-path";
 
 export const Route = createFileRoute("/_authenticated/dashboard")({
@@ -24,15 +25,10 @@ function currentYearMonth() {
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
 }
 
-function nextMonthStart(ym: string) {
-  const [year, month] = ym.split("-").map(Number);
-  const next = new Date(year, month, 1);
-  return `${next.getFullYear()}-${String(next.getMonth() + 1).padStart(2, "0")}-01`;
-}
-
 function Dashboard() {
   const navigate = useNavigate();
   const month = currentYearMonth();
+  const previousMonth = previousMonthYm(month);
   const { data: profile, isSuccess: profileReady } = useMyProfile();
   const unlocked = useAdminPasswordOk(profile?.id);
   const needAdminPassword = profileReady && isAdminProfile(profile) && !unlocked;
@@ -54,39 +50,36 @@ function Dashboard() {
   const unbilledCount = unbilledByShipper.reduce((sum, group) => sum + group.count, 0);
   const unbilledTotal = unbilledByShipper.reduce((sum, group) => sum + group.total, 0);
 
-  const { data } = useQuery({
-    queryKey: ["dashboard", "mine", authUser?.id, month],
-    enabled: !!authUser?.id,
-    queryFn: async () => {
-      const userId = authUser!.id;
-      const [billings, invoices] = await Promise.all([
-        supabase
-          .from("billings")
-          .select("status,total_amount")
-          .eq("billing_month", month)
-          .eq("owner_user_id", userId),
-        supabase
-          .from("purchase_invoices")
-          .select("total_amount")
-          .eq("owner_user_id", userId)
-          .gte("issue_date", `${month}-01`)
-          .lt("issue_date", nextMonthStart(month)),
-      ]);
-      const list = billings.data ?? [];
-      const totalBill = list.reduce((s, r) => s + Number(r.total_amount ?? 0), 0);
-      const paid = list.filter((r) => r.status === "paid").reduce((s, r) => s + Number(r.total_amount ?? 0), 0);
-      const unpaid = totalBill - paid;
-      const totalPurchase = (invoices.data ?? []).reduce((s, r) => s + Number(r.total_amount ?? 0), 0);
-      return { totalBill, paid, unpaid, totalPurchase, margin: totalBill - totalPurchase };
-    },
+  const { data: cutoffs = [] } = useQuery({
+    queryKey: ["billing_month_cutoffs", "all"],
+    queryFn: getBillingMonthCutoffs,
   });
+  const targetMonth = defaultComposeBillingMonth(cutoffs, previousMonth, month);
+  const cutoffDate =
+    cutoffs.find((row) => row.billing_month === targetMonth)?.cutoff_date ||
+    cutoffs.find((row) => row.billing_month === month)?.cutoff_date ||
+    "";
 
   return (
     <div>
       <PageHeader
         title="대시보드"
-        description={`내가 등록한 ${month.replace("-", "년 ")}월 현황`}
+        description={`${formatYearMonth(targetMonth)} 청구 마감일과 미청구를 확인합니다`}
       />
+
+      <div className="mb-8 rounded-2xl border bg-card p-5">
+        <div className="flex items-center justify-between mb-3">
+          <div className="text-xs text-muted-foreground font-medium">이번달 마감일자</div>
+          <div className="size-8 rounded-lg grid place-items-center bg-primary/10 text-primary">
+            <CalendarClock className="size-4" />
+          </div>
+        </div>
+        <div className="text-2xl font-semibold tracking-tight tabular-nums">
+          {cutoffDate ? formatIssueDate(cutoffDate) : "미지정"}
+        </div>
+        <p className="mt-1 text-sm text-muted-foreground">대상 월 {formatYearMonth(targetMonth)}</p>
+      </div>
+
       <section className="mb-8 rounded-2xl border border-red-200 bg-red-50/80 p-6 dark:border-red-900 dark:bg-red-950/30">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
           <div>
@@ -148,13 +141,6 @@ function Dashboard() {
           </div>
         )}
       </section>
-
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-        <Stat icon={Receipt} label="총 청구금액" value={formatKRW(data?.totalBill ?? 0)} suffix="원" tone="primary" />
-        <Stat icon={FileText} label="매입금액" value={formatKRW(data?.totalPurchase ?? 0)} suffix="원" />
-        <Stat icon={CircleDollarSign} label="마진" value={formatKRW(data?.margin ?? 0)} suffix="원" tone="success" />
-        <Stat icon={Wallet} label="미지급" value={formatKRW(data?.unpaid ?? 0)} suffix="원" tone="warning" />
-      </div>
 
       <section className="mt-8 rounded-2xl border bg-card p-6">
         <h2 className="text-sm font-semibold">작성요령</h2>
@@ -280,25 +266,3 @@ function AdminPasswordDialog({
   );
 }
 
-function Stat({
-  icon: Icon, label, value, suffix, tone = "default",
-}: { icon: LucideIcon; label: string; value: string; suffix?: string; tone?: "default" | "primary" | "success" | "warning" }) {
-  const toneClass = {
-    default: "bg-muted text-muted-foreground",
-    primary: "bg-primary/10 text-primary",
-    success: "bg-success/10 text-success",
-    warning: "bg-warning/15 text-warning-foreground",
-  }[tone];
-  return (
-    <div className="rounded-2xl border bg-card p-5">
-      <div className="flex items-center justify-between mb-3">
-        <div className="text-xs text-muted-foreground font-medium">{label}</div>
-        <div className={`size-8 rounded-lg grid place-items-center ${toneClass}`}><Icon className="size-4" /></div>
-      </div>
-      <div className="flex items-baseline gap-1">
-        <div className="text-2xl font-semibold tracking-tight">{value}</div>
-        {suffix && <div className="text-xs text-muted-foreground">{suffix}</div>}
-      </div>
-    </div>
-  );
-}
