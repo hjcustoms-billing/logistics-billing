@@ -198,24 +198,43 @@ function Dashboard() {
   );
 }
 
-function cutoffDateLabel(ymd: string) {
-  const [, month, day] = ymd.split("-").map(Number);
-  return `${month}월 ${day}일`;
+function cutoffDateParts(ymd: string) {
+  const [year, month, day] = ymd.split("-").map(Number);
+  const weekday = ["일", "월", "화", "수", "목", "금", "토"][new Date(year, month - 1, day).getDay()];
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const target = new Date(year, month - 1, day);
+  const daysLeft = Math.round((target.getTime() - today.getTime()) / 86_400_000);
+  const remain =
+    daysLeft > 0 ? `마감 ${daysLeft}일 전` : daysLeft === 0 ? "마감 당일" : `마감 ${Math.abs(daysLeft)}일 지남`;
+  return { date: `${month}월 ${day}일(${weekday})`, remain };
 }
 
 function CutoffDateInline({ cutoffDate, festive }: { cutoffDate: string; festive: boolean }) {
+  const parts = cutoffDate ? cutoffDateParts(cutoffDate) : null;
+
   return (
-    <div className="flex shrink-0 items-baseline gap-3 text-right">
-      <span className="text-sm text-muted-foreground">이번달 마감일자</span>
-      <span
-        className={
-          festive
-            ? "font-display text-2xl font-semibold tracking-tight text-rose-800 dark:text-rose-200"
-            : "font-display text-2xl font-semibold tracking-tight"
-        }
-      >
-        {cutoffDate ? cutoffDateLabel(cutoffDate) : "미지정"}
-      </span>
+    <div className="relative shrink-0 rounded-xl border border-border px-4 py-2 pt-3">
+      {festive ? (
+        <>
+          <span className="absolute -top-2.5 left-3 text-[15px] leading-none" aria-hidden>
+            🦌
+          </span>
+          <span className="absolute -top-2.5 left-1/2 -translate-x-1/2 text-[15px] leading-none" aria-hidden>
+            🎄
+          </span>
+          <span className="absolute -top-2.5 right-3 text-[15px] leading-none" aria-hidden>
+            🎅
+          </span>
+        </>
+      ) : null}
+      <div className="flex items-baseline gap-3">
+        <span className="text-sm font-semibold tracking-tight">이번달 마감일자</span>
+        <span className="font-display text-2xl font-semibold tracking-tight">
+          {parts ? parts.date : "미지정"}
+        </span>
+      </div>
+      {parts ? <p className="mt-0.5 text-right text-xs text-muted-foreground">{parts.remain}</p> : null}
     </div>
   );
 }
