@@ -78,7 +78,7 @@ import {
 import { errorToMessage, BILLING_SALES_COLUMNS_SETUP_HINT } from "@/lib/errors";
 import { createClientId } from "@/lib/utils";
 import { displayNameFromUser } from "@/lib/auth-user";
-import { useMyProfile } from "@/lib/user-admin-queries";
+import { isAdminProfile, useMyProfile } from "@/lib/user-admin-queries";
 import {
   clearBillingComposeDraft,
   fetchRemoteBillingComposeDraft,
@@ -682,6 +682,8 @@ function BillingComposePage() {
       return data.user;
     },
   });
+  const { data: myProfile, isFetched: profileFetched } = useMyProfile();
+  const isAdmin = isAdminProfile(myProfile);
 
   const { data: pendingScheduledGroups = [] } = useQuery({
     queryKey: ["dashboard", "my-unbilled", authUser?.id],
@@ -936,8 +938,8 @@ function BillingComposePage() {
     if (saved.unbilledSalesDates) setUnbilledSalesDates(saved.unbilledSalesDates);
     {
       const savedDraft = saved.invoiceDraft as InvoiceDraft | null;
-      // 매입계산서 신규 수기 등록은 막고, OCR 등록분 수정 초안만 복원
-      setDraft(savedDraft?.id ? savedDraft : null);
+      // 신규 수기 초안은 관리자만 복원. 직원은 OCR 등록분 수정 초안만 복원
+      setDraft(savedDraft?.id || isAdmin ? savedDraft : null);
     }
     if (hasSubstantiveProgress && saved.billingMonth) {
       setBillingMonth(saved.billingMonth);
@@ -949,7 +951,7 @@ function BillingComposePage() {
   }
 
   useEffect(() => {
-    if (!authFetched || draftHydrated) return;
+    if (!authFetched || !profileFetched || draftHydrated) return;
     let cancelled = false;
     void (async () => {
       try {
@@ -981,7 +983,7 @@ function BillingComposePage() {
     return () => {
       cancelled = true;
     };
-  }, [authFetched, authUser?.id, draftHydrated, fromUnbilledLink]);
+  }, [authFetched, profileFetched, isAdmin, authUser?.id, draftHydrated, fromUnbilledLink]);
 
   const appliedUnbilledLinkRef = useRef(false);
   const unbilledSectionRef = useRef<HTMLDivElement>(null);
@@ -1077,7 +1079,6 @@ function BillingComposePage() {
     if (name) setManagerName(name);
   }, [authUser, managerName]);
 
-  const { data: myProfile } = useMyProfile();
   const profileTeamName = myProfile?.team_name?.trim() ?? "";
   useEffect(() => {
     if (profileTeamName && teamName !== profileTeamName) setTeamName(profileTeamName);
@@ -2690,6 +2691,7 @@ function BillingComposePage() {
       };
 
       if (!input.id) {
+        if (!isAdmin) throw new Error("수기 입력은 관리자만 할 수 있습니다");
         if (!shipperId) throw new Error("화주를 먼저 선택하세요");
         const created = await registerInvoices([input], "매입계산서를 수기로 등록했습니다");
         return created > 0 ? { mode: "create" as const } : { mode: "blocked" as const };
@@ -3598,11 +3600,13 @@ function BillingComposePage() {
                 </span>
               </Button>
             </label>
-            <Button variant="outline" disabled={ocrLoading || !shipperId} onClick={() => setDraft({})}>
-              <PenLine className="size-4" />
-              수기 입력
-            </Button>
-            <Dialog open={!!draft} onOpenChange={(open) => !open && setDraft(null)}>
+            {isAdmin && (
+              <Button variant="outline" disabled={ocrLoading || !shipperId} onClick={() => setDraft({})}>
+                <PenLine className="size-4" />
+                수기 입력
+              </Button>
+            )}
+            <Dialog open={!!draft && (!!draft.id || isAdmin)} onOpenChange={(open) => !open && setDraft(null)}>
               <DialogContent>
                 <DialogHeader>
                   <DialogTitle>{draft?.id ? "매입계산서 수정" : "매입계산서 수기 입력"}</DialogTitle>
@@ -3610,7 +3614,7 @@ function BillingComposePage() {
                     작성일이 청구월({formatYearMonth(billingMonth)})인 매입계산서만 등록할 수 있습니다.
                   </DialogDescription>
                 </DialogHeader>
-                {draft && (
+                {draft && (!!draft.id || isAdmin) && (
                   <ManualInvoiceForm
                     key={draft.id ?? "new"}
                     draft={draft}
