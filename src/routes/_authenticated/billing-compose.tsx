@@ -56,7 +56,7 @@ import {
 } from "@/lib/ocr-required-fields";
 import type { OcrInvoiceItem } from "@/lib/ocr.functions";
 import { fillMissingPartyNames } from "@/lib/ocr-party-fill";
-import { renderPdfToImages } from "@/lib/pdf-to-images";
+import { extractPdfText, renderPdfToImages } from "@/lib/pdf-to-images";
 import {
   OCR_MAX_FILE_BYTES,
   collectDroppedFiles,
@@ -2193,9 +2193,16 @@ function BillingComposePage() {
     stats: OcrBatchContext,
   ): Promise<OcrFileResult> {
     const mimeType = resolveOcrMimeType(file) ?? "application/pdf";
-    // PDF는 글자 정보가 깨진 경우(상호 등이 안 읽힘)가 있어 눈에 보이는 모양 그대로 이미지로 바꿔 보낸다
+    // PDF는 글자 정보가 깨진 경우(상호 등이 안 읽힘)가 있어 눈에 보이는 모양 그대로 이미지로 바꿔 보낸다.
+    // 폰트가 안 들어 있는 로지스빌 PDF는 이미지로 바꾸면 글자가 사라지므로 원본+추출 글자를 보낸다.
     let pages: string[] | undefined;
+    let extractedText: string | undefined;
     if (mimeType === "application/pdf") {
+      try {
+        extractedText = (await extractPdfText(file)).trim() || undefined;
+      } catch (err) {
+        console.warn("[OCR] PDF 글자 추출 실패", err);
+      }
       try {
         const rendered = await renderPdfToImages(file);
         if (rendered.length > 0) pages = rendered;
@@ -2204,7 +2211,7 @@ function BillingComposePage() {
       }
     }
     const base64 = pages ? "" : await fileToBase64(file);
-    const res = await callOcr({ data: { fileName: file.name, mimeType, base64, pages } });
+    const res = await callOcr({ data: { fileName: file.name, mimeType, base64, pages, extractedText } });
     if (!res.ok) {
       const quotaExceeded = Boolean(res.quotaExceeded);
       const message = quotaExceeded

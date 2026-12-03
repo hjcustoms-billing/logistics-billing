@@ -365,6 +365,7 @@ const OcrInputSchema = z.object({
   mimeType: z.string(),
   base64: z.string(),
   pages: z.array(z.string()).max(8).optional(),
+  extractedText: z.string().max(30000).optional(),
 });
 
 const optionalAmount = z.preprocess((value) => {
@@ -491,14 +492,17 @@ async function parseTaxInvoice(input: unknown) {
   const data = OcrInputSchema.parse(input);
   const candidates = resolveOcrModels();
   const isPdf = data.mimeType === "application/pdf";
+  const promptText = data.extractedText?.trim()
+    ? `${OCR_PROMPT}\n\n아래는 PDF에서 추출한 글자입니다. 표 칸이 떨어져 있어도 이 글자를 우선해 공급자·공급받는자·금액·날짜·승인번호를 채우세요.\n${data.extractedText.trim()}`
+    : OCR_PROMPT;
   const userContent = data.pages?.length
     ? [
-        { type: "text" as const, text: OCR_PROMPT },
+        { type: "text" as const, text: promptText },
         ...data.pages.map((page) => ({ type: "image" as const, image: `data:image/jpeg;base64,${page}` })),
       ]
     : isPdf
       ? [
-          { type: "text" as const, text: OCR_PROMPT },
+          { type: "text" as const, text: promptText },
           {
             type: "file" as const,
             data: `data:${data.mimeType};base64,${data.base64}`,
@@ -507,7 +511,7 @@ async function parseTaxInvoice(input: unknown) {
           },
         ]
       : [
-          { type: "text" as const, text: OCR_PROMPT },
+          { type: "text" as const, text: promptText },
           { type: "image" as const, image: `data:${data.mimeType};base64,${data.base64}` },
         ];
 

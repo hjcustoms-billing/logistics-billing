@@ -30,6 +30,8 @@ export async function parseTaxInvoice({
     base64: string;
     /** PDF를 페이지별 이미지(JPEG base64)로 바꿔 보낸 경우. 있으면 PDF 원본 대신 이 이미지를 읽는다 */
     pages?: string[];
+    /** 브라우저에서 뽑은 PDF 글자. 폰트가 없는 로지스빌 PDF의 상호 인식에 쓴다 */
+    extractedText?: string;
   };
 }): Promise<OcrResult> {
   try {
