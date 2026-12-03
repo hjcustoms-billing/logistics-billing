@@ -40,7 +40,7 @@ import { accountMatchesBank, fetchBanks, type Bank } from "@/lib/bank-queries";
 import { InvoiceFileNamePopover } from "@/components/invoice-file-name-popover";
 import { SalesDatePicker } from "@/components/sales-date-picker";
 import { Upload, FolderUp, Sparkles, ChevronRight, ChevronLeft, CheckCircle2, Check, Trash2, Building2, Landmark, Copy, ChevronsUpDown, PenLine, UserRound, Search, X } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { storeInvoiceFile } from "@/lib/invoice-files";
 import { discardStashedInvoices, flushStashedInvoiceFiles, listStashedFileNames, stashInvoiceFile } from "@/lib/pending-invoice-files";
@@ -5360,130 +5360,177 @@ function BillingComposePage() {
                         idx > 0 &&
                         payeeDestinationKey(lines[entry.id]) !==
                           payeeDestinationKey(lines[billingTableRows[idx - 1].entry.id]);
+                      const group = tableRow.billingGroup;
+                      const parts = group ? [] : lineSalesParts(lines[entry.id]);
+                      const splitCount = Math.max(1, parts.length);
+                      const targets = group ? group.entries : [entry];
+                      const done = targets.every((e) => isMergedSalesLineComplete(e, lines, invoiceWfAmounts));
+                      const amount = targets.reduce(
+                        (sum, e) => sum + Number(mergedSalesAmount(e, lines, invoiceWfAmounts) || 0),
+                        0,
+                      );
+                      const date = lines[entry.id]?.sales_issue_date ?? "";
+                      const scheduled = isSalesIssueScheduled(date);
 
                       return (
-                        <TableRow
-                          key={entry.id}
-                          className={groupStart ? "h-[60px] border-t-2 border-muted" : "h-[60px]"}
-                        >
-                          <TableCell className="align-middle text-center whitespace-nowrap">
-                            <Checkbox
-                              checked={salesBillingIds.has(entry.id)}
-                              onCheckedChange={(v) => toggleSalesBilling(entry.id, v === true)}
-                              aria-label={`${entrySupplierName(entry)} 청구 선택`}
-                            />
-                          </TableCell>
-                          <TableCell className="align-middle text-center tabular-nums whitespace-nowrap">{rowNum}</TableCell>
-                          <TableCell className="align-middle text-center tabular-nums whitespace-nowrap">{formatIssueDate(entryIssueDate(entry))}</TableCell>
-                          <TableCell className="align-middle font-medium text-center whitespace-nowrap">
-                            <div className="flex items-center justify-center gap-1">
-                              {entrySupplierName(entry)}
-                              {kindBadge && <Badge variant="outline">{kindBadge}</Badge>}
-                            </div>
-                            <div className="text-xs font-normal text-muted-foreground">{entrySubLabel(entry, invoices)}</div>
-                          </TableCell>
-                          <TableCell className="align-middle text-center tabular-nums whitespace-nowrap">{formatKRW(supplyAmount)}</TableCell>
-                          <TableCell
-                            className={vatMismatchClass(entrySupplyAmount(entry), entryVatAmount(entry), {
-                              base: "align-middle text-center tabular-nums whitespace-nowrap",
-                            })}
-                          >
-                            {formatKRW(entryVatAmount(entry))}
-                          </TableCell>
-                          <TableCell className="align-middle text-center tabular-nums font-semibold whitespace-nowrap">
-                            {formatKRW(grandTotal)}
-                          </TableCell>
-                          {payeeSpan.isFirst ? (
-                          <TableCell
-                            rowSpan={payeeSpan.rowSpan}
-                            className="align-middle min-w-[14rem] px-2 text-center text-sm leading-snug border-l border-muted"
-                          >
-                            {line ? formatPayeeLineForDisplay(line, account) : "-"}
-                          </TableCell>
-                          ) : null}
-                          {(() => {
-                            const group = tableRow.billingGroup;
-                            if (group && !group.isFirst) return null;
-                            const targets = group ? group.entries : [entry];
-                            const done = targets.every((e) => isMergedSalesLineComplete(e, lines, invoiceWfAmounts));
-                            const amount = targets.reduce(
-                              (sum, e) => sum + Number(mergedSalesAmount(e, lines, invoiceWfAmounts) || 0),
-                              0,
-                            );
-                            const date = lines[entry.id]?.sales_issue_date ?? "";
-                            const scheduled = isSalesIssueScheduled(date);
-                            const parts = group ? [] : lineSalesParts(lines[entry.id]);
-                            if (parts.length > 0) {
-                              return (
-                                <>
-                                  <TableCell className="align-middle min-w-[10rem] w-[14%] px-2 py-1.5 border-l border-border bg-amber-50/80 text-center tabular-nums whitespace-nowrap hover:bg-amber-50/80 dark:bg-amber-950/25">
-                                    {parts.map((split, i) => {
-                                      const selected =
-                                        editingSalesSplit?.entryId === entry.id && editingSalesSplit.index === i;
-                                      return (
-                                        <div key={i} className="flex items-center justify-center gap-0.5 leading-6">
-                                          <button
-                                            type="button"
-                                            className={cn(
-                                              "rounded px-1.5 hover:bg-amber-200 dark:hover:bg-amber-900",
-                                              selected && "bg-amber-200 font-semibold dark:bg-amber-900",
-                                            )}
-                                            onClick={() => startEditSalesSplit(entry.id, i)}
-                                          >
-                                            {isSalesIssueScheduled(split.issue_date) ? (
-                                              <span className="font-medium text-red-700 dark:text-red-300">발행예정</span>
-                                            ) : (
-                                              split.issue_date
-                                            )}
-                                          </button>
-                                          <Button
-                                            type="button"
-                                            variant="ghost"
-                                            size="icon"
-                                            className="size-6 text-muted-foreground hover:text-destructive"
-                                            aria-label={`${isSalesIssueScheduled(split.issue_date) ? "발행예정" : split.issue_date} 삭제`}
-                                            onClick={() => deleteSalesSplit(entry.id, i)}
-                                          >
-                                            <X className="size-3.5" />
-                                          </Button>
-                                        </div>
-                                      );
-                                    })}
-                                  </TableCell>
-                                  <TableCell className="align-middle min-w-[12rem] w-[16%] px-4 py-1.5 bg-amber-50/80 text-center tabular-nums whitespace-nowrap hover:bg-amber-50/80 dark:bg-amber-950/25">
-                                    {parts.map((split, i) => (
-                                      <div key={i} className="leading-6">
-                                        {split.amount != null && split.amount > 0 ? formatKRW(split.amount) : "-"}
-                                      </div>
-                                    ))}
-                                  </TableCell>
-                                </>
-                              );
-                            }
+                        <Fragment key={entry.id}>
+                          {Array.from({ length: splitCount }, (_, splitIndex) => {
+                            const split = parts[splitIndex];
+                            const isFirstSplit = splitIndex === 0;
+                            const selected =
+                              !!split &&
+                              editingSalesSplit?.entryId === entry.id &&
+                              editingSalesSplit.index === splitIndex;
                             return (
-                              <>
-                                <TableCell
-                                  rowSpan={group?.rowSpan}
-                                  className="align-middle min-w-[10rem] w-[14%] px-4 border-l border-border bg-amber-50/80 text-center tabular-nums whitespace-nowrap hover:bg-amber-50/80 dark:bg-amber-950/25"
-                                >
-                                  {done ? (
-                                    date
-                                  ) : (
-                                    <Badge variant="outline" className="border-amber-500 text-amber-700 dark:text-amber-400">
-                                      미지정
-                                    </Badge>
-                                  )}
-                                </TableCell>
-                                <TableCell
-                                  rowSpan={group?.rowSpan}
-                                  className="align-middle min-w-[12rem] w-[16%] px-4 bg-amber-50/80 text-center tabular-nums whitespace-nowrap hover:bg-amber-50/80 dark:bg-amber-950/25"
-                                >
-                                  {done && !scheduled && amount > 0 ? formatKRW(amount) : "-"}
-                                </TableCell>
-                              </>
+                              <TableRow
+                                key={`${entry.id}-${splitIndex}`}
+                                className={
+                                  isFirstSplit && groupStart ? "h-[60px] border-t-2 border-muted" : "h-[60px]"
+                                }
+                              >
+                                {isFirstSplit ? (
+                                  <>
+                                    <TableCell
+                                      rowSpan={splitCount}
+                                      className="align-middle text-center whitespace-nowrap"
+                                    >
+                                      <Checkbox
+                                        checked={salesBillingIds.has(entry.id)}
+                                        onCheckedChange={(v) => toggleSalesBilling(entry.id, v === true)}
+                                        aria-label={`${entrySupplierName(entry)} 청구 선택`}
+                                      />
+                                    </TableCell>
+                                    <TableCell
+                                      rowSpan={splitCount}
+                                      className="align-middle text-center tabular-nums whitespace-nowrap"
+                                    >
+                                      {rowNum}
+                                    </TableCell>
+                                    <TableCell
+                                      rowSpan={splitCount}
+                                      className="align-middle text-center tabular-nums whitespace-nowrap"
+                                    >
+                                      {formatIssueDate(entryIssueDate(entry))}
+                                    </TableCell>
+                                    <TableCell
+                                      rowSpan={splitCount}
+                                      className="align-middle font-medium text-center whitespace-nowrap"
+                                    >
+                                      <div className="flex items-center justify-center gap-1">
+                                        {entrySupplierName(entry)}
+                                        {kindBadge && <Badge variant="outline">{kindBadge}</Badge>}
+                                      </div>
+                                      <div className="text-xs font-normal text-muted-foreground">
+                                        {entrySubLabel(entry, invoices)}
+                                      </div>
+                                    </TableCell>
+                                    <TableCell
+                                      rowSpan={splitCount}
+                                      className="align-middle text-center tabular-nums whitespace-nowrap"
+                                    >
+                                      {formatKRW(supplyAmount)}
+                                    </TableCell>
+                                    <TableCell
+                                      rowSpan={splitCount}
+                                      className={vatMismatchClass(entrySupplyAmount(entry), entryVatAmount(entry), {
+                                        base: "align-middle text-center tabular-nums whitespace-nowrap",
+                                      })}
+                                    >
+                                      {formatKRW(entryVatAmount(entry))}
+                                    </TableCell>
+                                    <TableCell
+                                      rowSpan={splitCount}
+                                      className="align-middle text-center tabular-nums font-semibold whitespace-nowrap"
+                                    >
+                                      {formatKRW(grandTotal)}
+                                    </TableCell>
+                                    {payeeSpan.isFirst ? (
+                                      <TableCell
+                                        rowSpan={payeeSpan.rowSpan}
+                                        className="align-middle min-w-[14rem] px-2 text-center text-sm leading-snug border-l border-muted"
+                                      >
+                                        {line ? formatPayeeLineForDisplay(line, account) : "-"}
+                                      </TableCell>
+                                    ) : null}
+                                  </>
+                                ) : null}
+                                {group && !group.isFirst
+                                  ? null
+                                  : split ? (
+                                      <>
+                                        <TableCell
+                                          className={cn(
+                                            "align-middle min-w-[10rem] w-[14%] px-2 border-l border-border bg-amber-50/80 text-center tabular-nums whitespace-nowrap hover:bg-amber-50/80 dark:bg-amber-950/25",
+                                            splitIndex > 0 && "border-t border-border",
+                                          )}
+                                        >
+                                          <div className="flex items-center justify-center gap-0.5">
+                                            <button
+                                              type="button"
+                                              className={cn(
+                                                "rounded px-1.5 hover:bg-amber-200 dark:hover:bg-amber-900",
+                                                selected && "bg-amber-200 font-semibold dark:bg-amber-900",
+                                              )}
+                                              onClick={() => startEditSalesSplit(entry.id, splitIndex)}
+                                            >
+                                              {isSalesIssueScheduled(split.issue_date) ? (
+                                                <span className="font-medium text-red-700 dark:text-red-300">
+                                                  발행예정
+                                                </span>
+                                              ) : (
+                                                split.issue_date
+                                              )}
+                                            </button>
+                                            <Button
+                                              type="button"
+                                              variant="ghost"
+                                              size="icon"
+                                              className="size-6 text-muted-foreground hover:text-destructive"
+                                              aria-label={`${isSalesIssueScheduled(split.issue_date) ? "발행예정" : split.issue_date} 삭제`}
+                                              onClick={() => deleteSalesSplit(entry.id, splitIndex)}
+                                            >
+                                              <X className="size-3.5" />
+                                            </Button>
+                                          </div>
+                                        </TableCell>
+                                        <TableCell
+                                          className={cn(
+                                            "align-middle min-w-[12rem] w-[16%] px-4 bg-amber-50/80 text-center tabular-nums whitespace-nowrap hover:bg-amber-50/80 dark:bg-amber-950/25",
+                                            splitIndex > 0 && "border-t border-border",
+                                          )}
+                                        >
+                                          {split.amount != null && split.amount > 0 ? formatKRW(split.amount) : "-"}
+                                        </TableCell>
+                                      </>
+                                    ) : (
+                                      <>
+                                        <TableCell
+                                          rowSpan={group?.rowSpan}
+                                          className="align-middle min-w-[10rem] w-[14%] px-4 border-l border-border bg-amber-50/80 text-center tabular-nums whitespace-nowrap hover:bg-amber-50/80 dark:bg-amber-950/25"
+                                        >
+                                          {done ? (
+                                            date
+                                          ) : (
+                                            <Badge
+                                              variant="outline"
+                                              className="border-amber-500 text-amber-700 dark:text-amber-400"
+                                            >
+                                              미지정
+                                            </Badge>
+                                          )}
+                                        </TableCell>
+                                        <TableCell
+                                          rowSpan={group?.rowSpan}
+                                          className="align-middle min-w-[12rem] w-[16%] px-4 bg-amber-50/80 text-center tabular-nums whitespace-nowrap hover:bg-amber-50/80 dark:bg-amber-950/25"
+                                        >
+                                          {done && !scheduled && amount > 0 ? formatKRW(amount) : "-"}
+                                        </TableCell>
+                                      </>
+                                    )}
+                              </TableRow>
                             );
-                          })()}
-                        </TableRow>
+                          })}
+                        </Fragment>
                       );
                     })}
                   </TableBody>
@@ -5892,20 +5939,28 @@ function compareEntriesByPayeeSupplierDate(
   return entryIssueDate(a).localeCompare(entryIssueDate(b));
 }
 
+function salesVisualRowCount(
+  row: { entry: SelectedEntry; billingGroup?: BillingTableRow["billingGroup"] },
+  lines: Record<string, ComposeLine>,
+) {
+  if (row.billingGroup) return 1;
+  return Math.max(1, lineSalesParts(lines[row.entry.id]).length);
+}
+
 function payeeDestinationSpan(
-  rows: { entry: SelectedEntry }[],
+  rows: BillingTableRow[],
   index: number,
   lines: Record<string, ComposeLine>,
 ) {
   const key = payeeDestinationKey(lines[rows[index]?.entry.id]);
-  if (!key) return { isFirst: true, rowSpan: 1 };
+  if (!key) return { isFirst: true, rowSpan: salesVisualRowCount(rows[index], lines) };
   if (index > 0 && payeeDestinationKey(lines[rows[index - 1].entry.id]) === key) {
     return { isFirst: false, rowSpan: 0 };
   }
-  let span = 1;
-  for (let i = index + 1; i < rows.length; i++) {
+  let span = 0;
+  for (let i = index; i < rows.length; i++) {
     if (payeeDestinationKey(lines[rows[i].entry.id]) !== key) break;
-    span += 1;
+    span += salesVisualRowCount(rows[i], lines);
   }
   return { isFirst: true, rowSpan: span };
 }
