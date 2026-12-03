@@ -8,12 +8,12 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { markAdminPasswordOk, clearAdminPasswordOk, useAdminPasswordOk } from "@/lib/admin-session";
-import { formatIssueDate, formatKRW, formatYearMonth, previousMonthYm } from "@/lib/domain";
+import { formatIssueDate, formatKRW, previousMonthYm } from "@/lib/domain";
 import { defaultComposeBillingMonth } from "@/lib/billing-month-cutoffs";
 import { getBillingMonthCutoffs } from "@/lib/billing-month-cutoffs.functions";
 import { fetchMyPendingScheduledSales } from "@/lib/billing-queries";
 import { isAdminProfile, useMyProfile } from "@/lib/user-admin-queries";
-import { PenLine, Sparkles } from "lucide-react";
+import { PenLine } from "lucide-react";
 import { appPath } from "@/lib/app-path";
 
 export const Route = createFileRoute("/_authenticated/dashboard")({
@@ -64,10 +64,8 @@ function Dashboard() {
     <div>
       <PageHeader
         title="대시보드"
-        description={`${formatYearMonth(targetMonth)} 청구 마감일과 미청구를 확인합니다`}
+        action={<CutoffDateInline cutoffDate={cutoffDate} festive={month.endsWith("-12")} />}
       />
-
-      <CutoffDateCard cutoffDate={cutoffDate} targetMonth={targetMonth} festive={month.endsWith("-12")} />
 
       <section className="mb-8 rounded-2xl border border-red-200 bg-red-50/80 p-6 dark:border-red-900 dark:bg-red-950/30">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
@@ -200,136 +198,24 @@ function Dashboard() {
   );
 }
 
-const SNOWFLAKES = [
-  { left: "6%", delay: "0s", duration: "7.5s", size: "13px", char: "❄" },
-  { left: "18%", delay: "1.2s", duration: "9s", size: "18px", char: "❅" },
-  { left: "31%", delay: "0.4s", duration: "8.2s", size: "11px", char: "✨" },
-  { left: "44%", delay: "2.1s", duration: "10s", size: "16px", char: "❄" },
-  { left: "57%", delay: "0.8s", duration: "7.8s", size: "12px", char: "⭐" },
-  { left: "69%", delay: "1.6s", duration: "9.4s", size: "15px", char: "❅" },
-  { left: "81%", delay: "0.2s", duration: "8.6s", size: "14px", char: "❄" },
-  { left: "92%", delay: "2.6s", duration: "11s", size: "17px", char: "✨" },
-];
-
-function cuteCutoffDate(ymd: string) {
-  const [year, month, day] = ymd.split("-").map(Number);
-  const weekday = ["일", "월", "화", "수", "목", "금", "토"][new Date(year, month - 1, day).getDay()];
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  const target = new Date(year, month - 1, day);
-  const daysLeft = Math.round((target.getTime() - today.getTime()) / 86_400_000);
-  return { title: `${month}월 ${day}일`, weekday: `${weekday}요일`, daysLeft };
+function cutoffDateLabel(ymd: string) {
+  const [, month, day] = ymd.split("-").map(Number);
+  return `${month}월 ${day}일`;
 }
 
-function cutoffDdayLabel(daysLeft: number) {
-  if (daysLeft < 0) return "마감일이 지났어요";
-  if (daysLeft === 0) return "오늘이 마감일이에요";
-  if (daysLeft === 1) return "내일 마감이에요";
-  return `마감까지 ${daysLeft}일`;
-}
-
-function CutoffDateCard({
-  cutoffDate,
-  targetMonth,
-  festive,
-}: {
-  cutoffDate: string;
-  targetMonth: string;
-  festive: boolean;
-}) {
-  const pretty = cutoffDate ? cuteCutoffDate(cutoffDate) : null;
-  const urgent = pretty != null && pretty.daysLeft <= 3;
-
+function CutoffDateInline({ cutoffDate, festive }: { cutoffDate: string; festive: boolean }) {
   return (
-    <div
-      className={
-        festive
-          ? "relative mb-8 overflow-hidden rounded-3xl border-2 border-rose-200/90 bg-gradient-to-br from-[#fff6ee] via-[#ffe4ea] to-[#e7f7ee] shadow-[0_12px_32px_-12px_rgba(190,24,93,0.35)] dark:border-rose-800/60 dark:from-rose-950/50 dark:via-emerald-950/30 dark:to-amber-950/20"
-          : "relative mb-8 overflow-hidden rounded-3xl border-2 border-sky-200/90 bg-gradient-to-br from-sky-50 via-indigo-50 to-violet-50 shadow-[0_12px_32px_-12px_rgba(59,111,160,0.35)] dark:border-sky-800/50 dark:from-sky-950/40 dark:via-indigo-950/30 dark:to-violet-950/20"
-      }
-    >
-      {festive ? (
-        <div
-          className="h-2 w-full bg-[repeating-linear-gradient(115deg,#e11d48_0_12px,#fff7ed_12px_22px,#15803d_22px_34px,#fff7ed_34px_44px)]"
-          aria-hidden
-        />
-      ) : (
-        <div className="h-1.5 w-full bg-gradient-to-r from-sky-400 via-indigo-400 to-violet-400" aria-hidden />
-      )}
-
-      {festive ? (
-        <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden>
-          {SNOWFLAKES.map((flake) => (
-            <span
-              key={`${flake.left}-${flake.delay}`}
-              className="cutoff-snow absolute top-[-12%] text-rose-400/70 dark:text-rose-200/50"
-              style={{
-                left: flake.left,
-                fontSize: flake.size,
-                ["--snow-delay" as string]: flake.delay,
-                ["--snow-duration" as string]: flake.duration,
-              }}
-            >
-              {flake.char}
-            </span>
-          ))}
-        </div>
-      ) : null}
-
-      <div className="relative flex flex-col gap-4 p-5 sm:flex-row sm:items-center sm:justify-between sm:p-6">
-        <div className="min-w-0">
-          <div className="flex flex-wrap items-center gap-2">
-            <span
-              className={
-                festive
-                  ? "inline-flex items-center gap-1 rounded-full bg-rose-100 px-2.5 py-1 text-xs font-semibold text-rose-700 dark:bg-rose-900/70 dark:text-rose-100"
-                  : "inline-flex items-center gap-1 rounded-full bg-sky-100 px-2.5 py-1 text-xs font-semibold text-sky-700 dark:bg-sky-900/70 dark:text-sky-100"
-              }
-            >
-              {festive ? "🎄 이번달 마감일자" : "이번달 마감일자"}
-            </span>
-            {pretty ? (
-              <span
-                className={
-                  urgent
-                    ? "inline-flex rounded-full bg-rose-500 px-2.5 py-1 text-xs font-semibold text-white"
-                    : festive
-                      ? "inline-flex rounded-full bg-emerald-100 px-2.5 py-1 text-xs font-semibold text-emerald-800 dark:bg-emerald-900/70 dark:text-emerald-100"
-                      : "inline-flex rounded-full bg-indigo-100 px-2.5 py-1 text-xs font-semibold text-indigo-800 dark:bg-indigo-900/70 dark:text-indigo-100"
-                }
-              >
-                {cutoffDdayLabel(pretty.daysLeft)}
-              </span>
-            ) : null}
-          </div>
-          <div className="mt-3 flex flex-wrap items-baseline gap-x-3 gap-y-1">
-            <p className="text-3xl font-bold tracking-tight text-foreground sm:text-4xl">
-              {pretty ? pretty.title : "미지정"}
-            </p>
-            {pretty ? <p className="text-base font-medium text-muted-foreground">{pretty.weekday}</p> : null}
-          </div>
-          <p className="mt-2 text-sm text-muted-foreground">
-            대상 월 {formatYearMonth(targetMonth)}
-            {festive ? " · 따뜻한 연말에도 마감은 꼭!" : " · 마감 전에 제출해 주세요"}
-          </p>
-        </div>
-
-        <div
-          className={
-            festive
-              ? "flex size-16 shrink-0 items-center justify-center rounded-2xl bg-white/80 text-3xl shadow-sm ring-1 ring-rose-200 dark:bg-rose-950/50 dark:ring-rose-800"
-              : "flex size-16 shrink-0 items-center justify-center rounded-2xl bg-white/80 text-sky-600 shadow-sm ring-1 ring-sky-200 dark:bg-sky-950/50 dark:text-sky-200 dark:ring-sky-800"
-          }
-        >
-          {festive ? (
-            <span className="cutoff-twinkle" aria-hidden>
-              🎁
-            </span>
-          ) : (
-            <Sparkles className="size-7" />
-          )}
-        </div>
-      </div>
+    <div className="flex shrink-0 items-baseline gap-3 text-right">
+      <span className="text-sm text-muted-foreground">이번달 마감일자</span>
+      <span
+        className={
+          festive
+            ? "font-display text-2xl font-semibold tracking-tight text-rose-800 dark:text-rose-200"
+            : "font-display text-2xl font-semibold tracking-tight"
+        }
+      >
+        {cutoffDate ? cutoffDateLabel(cutoffDate) : "미지정"}
+      </span>
     </div>
   );
 }
