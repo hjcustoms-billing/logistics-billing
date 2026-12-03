@@ -572,6 +572,10 @@ type ComposeLine = {
   sales_amount: number | null;
 };
 
+/** 엑셀 틀고정처럼 연번 머리글은 두고 1번 행부터 스크롤 */
+const COMPOSE_TABLE_SCROLL = "max-h-[calc(100dvh-15rem)]";
+const COMPOSE_TABLE_FREEZE = "border-separate border-spacing-0";
+
 const STEPS = [
   { value: "1", label: "Step 1", title: "비용 항목" },
   { value: "2", label: "Step 2", title: "지급처 선택" },
@@ -3260,9 +3264,9 @@ function BillingComposePage() {
             </div>
           )}
         </div>
-        <div className="rounded-xl border border-red-200/80 overflow-hidden bg-red-50/50 dark:bg-red-950/20">
-          <Table>
-            <TableHeader>
+        <div className="rounded-xl border border-red-200/80 bg-red-50/50 dark:bg-red-950/20">
+          <Table className={COMPOSE_TABLE_FREEZE} containerClassName={`${COMPOSE_TABLE_SCROLL} rounded-xl`}>
+            <TableHeader className="sticky top-0 z-20 [&_th]:bg-red-100/80 dark:[&_th]:bg-red-950/40">
               <TableRow className="bg-red-100/80 dark:bg-red-950/40 hover:bg-red-100/80">
                 <TableHead className="w-12 text-center whitespace-nowrap">
                   {unbilledInvoices.length > 0 ? (
@@ -3705,9 +3709,9 @@ function BillingComposePage() {
             </span>
           </div>
 
-          <div className="rounded-2xl border bg-card overflow-hidden">
-            <Table>
-              <TableHeader>
+          <div className="rounded-2xl border bg-card">
+            <Table className={COMPOSE_TABLE_FREEZE} containerClassName={`${COMPOSE_TABLE_SCROLL} rounded-2xl`}>
+              <TableHeader className="sticky top-0 z-20 bg-card shadow-[0_1px_0_0_hsl(var(--border))] [&_th]:bg-card">
                 <TableRow>
                   <TableHead className="w-12 text-center whitespace-nowrap">
                     <Checkbox
@@ -4101,9 +4105,8 @@ function BillingComposePage() {
                   </DialogFooter>
                 </DialogContent>
               </Dialog>
-              <div className="rounded-2xl border bg-card overflow-hidden">
-                <div className="max-h-[calc(100vh-16rem)] overflow-auto">
-                <Table>
+              <div className="rounded-2xl border bg-card">
+                <Table className={COMPOSE_TABLE_FREEZE} containerClassName={`${COMPOSE_TABLE_SCROLL} rounded-2xl`}>
                   <TableHeader>
                     <TableRow>
                       <TableHead rowSpan={2} className="sticky top-0 z-20 w-10 align-middle bg-card text-center whitespace-nowrap">
@@ -4298,7 +4301,6 @@ function BillingComposePage() {
                     </TableFooter>
                   )}
                 </Table>
-                </div>
               </div>
             </>
           )}
@@ -4319,9 +4321,8 @@ function BillingComposePage() {
             </div>
           ) : (
             <>
-              <div className="rounded-2xl border bg-card overflow-hidden">
-                <div className="max-h-[calc(100vh-20rem)] overflow-auto">
-                <Table>
+              <div className="rounded-2xl border bg-card">
+                <Table className={COMPOSE_TABLE_FREEZE} containerClassName={`${COMPOSE_TABLE_SCROLL} rounded-2xl`}>
                   <TableHeader>
                     <TableRow>
                       <TableHead className="sticky top-0 z-20 w-10 bg-card text-center align-middle whitespace-nowrap">
@@ -4467,7 +4468,6 @@ function BillingComposePage() {
                     </TableFooter>
                   )}
                 </Table>
-                </div>
               </div>
 
               <div className="rounded-2xl border bg-card p-5">
