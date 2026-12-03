@@ -4184,17 +4184,11 @@ function BillingComposePage() {
               <TableHead className="text-center whitespace-nowrap">세액</TableHead>
               <TableHead className="text-center whitespace-nowrap">매입 총합계</TableHead>
               <TableHead className="min-w-[14rem] text-center whitespace-nowrap">입금처</TableHead>
-              <TableHead className="min-w-[14rem] border-l border-border bg-amber-100 px-2 py-2 text-center font-semibold dark:bg-amber-950">
-                <AmberColumnTitle
-                  title="작성일자"
-                  hint="매입 계산서를 청구한 매출 세금계산서의 작성일자"
-                />
+              <TableHead className="min-w-[10rem] border-l border-border bg-amber-100 px-2 py-2 text-center font-semibold whitespace-nowrap dark:bg-amber-950">
+                작성일자
               </TableHead>
-              <TableHead className="min-w-[12rem] bg-amber-100 px-2 py-2 text-center font-semibold dark:bg-amber-950">
-                <AmberColumnTitle
-                  title="합계 금액"
-                  hint="매출 세금계산서의 세액을 포함한 총 합계 금액"
-                />
+              <TableHead className="min-w-[10rem] bg-amber-100 px-2 py-2 text-center font-semibold whitespace-nowrap dark:bg-amber-950">
+                합계 금액
               </TableHead>
             </TableRow>
           </TableHeader>
@@ -6018,7 +6012,7 @@ function AmberColumnTitle({ title, hint }: { title: string; hint: string }) {
   return (
     <span className="flex flex-col items-center gap-0.5 leading-tight">
       <span>{title}</span>
-      <span className="max-w-[13rem] text-[11px] font-normal leading-snug text-muted-foreground whitespace-normal">
+      <span className="max-w-[16rem] text-[11px] font-normal leading-snug text-muted-foreground whitespace-normal break-keep">
         {hint}
       </span>
     </span>
