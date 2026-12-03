@@ -636,6 +636,7 @@ function BillingComposePage() {
   const [payeeBulkIds, setPayeeBulkIds] = useState<Set<string>>(new Set());
   const [payeeBulkOpen, setPayeeBulkOpen] = useState(false);
   const [payeeSearch, setPayeeSearch] = useState("");
+  const [costSearch, setCostSearch] = useState("");
   const [bulkPayeeKind, setBulkPayeeKind] = useState<"supplier" | "ops">("supplier");
   const [bulkPayeeBank, setBulkPayeeBank] = useState("");
   const [bulkPayeeAccount, setBulkPayeeAccount] = useState("");
@@ -1421,31 +1422,7 @@ function BillingComposePage() {
       ).length,
     [selectedIds, usedInvoiceIds, fireInsuranceItems],
   );
-  const deletableInvoices = useMemo(
-    () => currentMonthInvoices.filter((inv) => !usedInvoiceIds.has(inv.id)),
-    [currentMonthInvoices, usedInvoiceIds],
-  );
   const duplicateIds = useMemo(() => findDuplicateIds(currentMonthInvoices), [currentMonthInvoices]);
-  const currentMonthInvoiceStats = useMemo(() => {
-    let supply = 0;
-    let vat = 0;
-    let invoiceTotal = 0;
-    let wfTotal = 0;
-    for (const inv of currentMonthInvoices) {
-      supply += Number(inv.supply_amount || 0);
-      vat += Number(inv.vat_amount || 0);
-      invoiceTotal += Number(inv.total_amount || 0);
-      wfTotal += Number(invoiceWfAmounts[inv.id] || 0);
-    }
-    return {
-      count: currentMonthInvoices.length,
-      supply,
-      vat,
-      invoiceTotal,
-      wfTotal,
-      total: invoiceTotal + wfTotal,
-    };
-  }, [currentMonthInvoices, invoiceWfAmounts]);
   const sortedFireInsuranceItems = useMemo(
     () =>
       Object.values(fireInsuranceItems)
@@ -1460,28 +1437,65 @@ function BillingComposePage() {
       ),
     [fireInsuranceItems, billingMonth, closedMonths],
   );
-  const fireInsuranceStats = useMemo(() => {
-    const items = sortedFireInsuranceItems;
-    const supply = items.reduce((sum, item) => sum + Number(item.supply_amount || 0), 0);
-    const vat = items.reduce((sum, item) => sum + Number(item.vat_amount || 0), 0);
-    return { count: items.length, supply, vat, total: supply + vat };
-  }, [sortedFireInsuranceItems]);
   const monthCostCount = currentMonthInvoices.length + sortedFireInsuranceItems.length;
-  const allDeletableSelected =
-    monthCostCount > 0 &&
-    deletableInvoices.every((inv) => selectedIds.has(inv.id)) &&
-    sortedFireInsuranceItems.every((item) => selectedIds.has(item.id)) &&
-    (deletableInvoices.length > 0 || sortedFireInsuranceItems.length > 0);
-  const combinedMonthStats = useMemo(
-    () => ({
-      supply: currentMonthInvoiceStats.supply + fireInsuranceStats.supply,
-      vat: currentMonthInvoiceStats.vat + fireInsuranceStats.vat,
-      invoiceTotal: currentMonthInvoiceStats.invoiceTotal + fireInsuranceStats.total,
-      wfTotal: currentMonthInvoiceStats.wfTotal,
-      total: currentMonthInvoiceStats.total + fireInsuranceStats.total,
-    }),
-    [currentMonthInvoiceStats, fireInsuranceStats],
+  const costSearchActive = costSearch.trim().length > 0;
+  const visibleMonthInvoices = useMemo(
+    () =>
+      currentMonthInvoices.filter((inv) =>
+        matchesCostSearch(
+          [
+            inv.supplier_name,
+            inv.supplier_business_no,
+            inv.item_name,
+            inv.approval_no,
+            inv.issue_date,
+            inv.supply_amount,
+            inv.vat_amount,
+            inv.total_amount,
+          ],
+          costSearch,
+        ),
+      ),
+    [currentMonthInvoices, costSearch],
   );
+  const visibleFireInsuranceItems = useMemo(
+    () =>
+      sortedFireInsuranceItems.filter((item) =>
+        matchesCostSearch(
+          [item.insurer_name, "화재보험료", item.memo, item.issue_date, item.supply_amount, item.vat_amount],
+          costSearch,
+        ),
+      ),
+    [sortedFireInsuranceItems, costSearch],
+  );
+  const visibleCostCount = visibleMonthInvoices.length + visibleFireInsuranceItems.length;
+  const visibleDeletableInvoices = useMemo(
+    () => visibleMonthInvoices.filter((inv) => !usedInvoiceIds.has(inv.id)),
+    [visibleMonthInvoices, usedInvoiceIds],
+  );
+  const allDeletableSelected =
+    visibleCostCount > 0 &&
+    visibleDeletableInvoices.every((inv) => selectedIds.has(inv.id)) &&
+    visibleFireInsuranceItems.every((item) => selectedIds.has(item.id)) &&
+    (visibleDeletableInvoices.length > 0 || visibleFireInsuranceItems.length > 0);
+  const combinedMonthStats = useMemo(() => {
+    let supply = 0;
+    let vat = 0;
+    let invoiceTotal = 0;
+    let wfTotal = 0;
+    for (const inv of visibleMonthInvoices) {
+      supply += Number(inv.supply_amount || 0);
+      vat += Number(inv.vat_amount || 0);
+      invoiceTotal += Number(inv.total_amount || 0);
+      wfTotal += Number(invoiceWfAmounts[inv.id] || 0);
+    }
+    for (const item of visibleFireInsuranceItems) {
+      supply += Number(item.supply_amount || 0);
+      vat += Number(item.vat_amount || 0);
+      invoiceTotal += Number(item.supply_amount || 0) + Number(item.vat_amount || 0);
+    }
+    return { supply, vat, invoiceTotal, wfTotal, total: invoiceTotal + wfTotal };
+  }, [visibleMonthInvoices, visibleFireInsuranceItems, invoiceWfAmounts]);
   const payeeSelectedCount = useMemo(
     () => payeeStepEntries.filter((entry) => lines[entry.id] && isPayeeLineComplete(lines[entry.id])).length,
     [payeeStepEntries, lines],
@@ -1672,12 +1686,15 @@ function BillingComposePage() {
     });
   }
 
+  /** 검색 중이면 보이는 항목만 선택에 더한다 */
   function selectAllDeletable() {
     setSelectedIds(
-      new Set([
-        ...deletableInvoices.map((inv) => inv.id),
-        ...sortedFireInsuranceItems.map((item) => item.id),
-      ]),
+      (prev) =>
+        new Set([
+          ...(costSearchActive ? prev : []),
+          ...visibleDeletableInvoices.map((inv) => inv.id),
+          ...visibleFireInsuranceItems.map((item) => item.id),
+        ]),
     );
   }
 
@@ -1687,7 +1704,13 @@ function BillingComposePage() {
 
   function toggleSelectAll(checked: boolean) {
     if (checked) selectAllDeletable();
-    else clearInvoiceSelection();
+    else if (costSearchActive) {
+      const visible = new Set([
+        ...visibleMonthInvoices.map((inv) => inv.id),
+        ...visibleFireInsuranceItems.map((item) => item.id),
+      ]);
+      setSelectedIds((prev) => new Set([...prev].filter((id) => !visible.has(id))));
+    } else clearInvoiceSelection();
   }
 
   /** 선택이 바뀌면 입력란을 선택한 건의 청구일·청구금액 합계로 맞춘다 */
@@ -3549,6 +3572,13 @@ function BillingComposePage() {
             </div>
           )}
           <div className="flex flex-wrap items-center justify-end gap-2">
+            <Input
+              className="h-9 w-72 mr-auto"
+              placeholder="공급자·사업자번호·품목·승인번호·금액 검색"
+              value={costSearch}
+              disabled={monthCostCount === 0}
+              onChange={(e) => setCostSearch(e.target.value)}
+            />
             <label>
               <input
                 type="file"
@@ -3625,10 +3655,10 @@ function BillingComposePage() {
             <Button
               variant="outline"
               size="sm"
-              disabled={deletableInvoices.length === 0 && sortedFireInsuranceItems.length === 0}
+              disabled={visibleDeletableInvoices.length === 0 && visibleFireInsuranceItems.length === 0}
               onClick={selectAllDeletable}
             >
-              전체 선택
+              {costSearchActive ? `검색 결과 ${visibleCostCount}건 선택` : "전체 선택"}
             </Button>
             <Button variant="outline" size="sm" disabled={selectedCostCount === 0} onClick={clearInvoiceSelection}>
               선택 해제
@@ -3682,7 +3712,7 @@ function BillingComposePage() {
                   <TableHead className="w-12 text-center whitespace-nowrap">
                     <Checkbox
                       checked={allDeletableSelected}
-                      disabled={monthCostCount === 0}
+                      disabled={visibleCostCount === 0}
                       onCheckedChange={(v) => toggleSelectAll(v === true)}
                       aria-label="전체 선택"
                     />
@@ -3701,18 +3731,18 @@ function BillingComposePage() {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {monthCostCount === 0 && (
+                {visibleCostCount === 0 && (
                   <TableRow>
                     <TableCell colSpan={12} className="text-center text-sm text-muted-foreground py-12 whitespace-nowrap">
-                      —
+                      {monthCostCount > 0 && costSearchActive ? `'${costSearch.trim()}' 검색 결과가 없습니다` : "—"}
                     </TableCell>
                   </TableRow>
                 )}
-                {currentMonthInvoices.map((inv, idx) => {
+                {visibleMonthInvoices.map((inv, idx) => {
                   const used = usedInvoiceIds.has(inv.id);
                   const checked = selectedIds.has(inv.id);
                   const isDup = duplicateIds.has(inv.id);
-                  const groupStart = idx > 0 && supplierGroupKey(inv) !== supplierGroupKey(currentMonthInvoices[idx - 1]);
+                  const groupStart = idx > 0 && supplierGroupKey(inv) !== supplierGroupKey(visibleMonthInvoices[idx - 1]);
                   const wfAmount = Number(invoiceWfAmounts[inv.id] || 0);
                   const grandTotal = inv.total_amount + wfAmount;
                   return (
@@ -3788,10 +3818,10 @@ function BillingComposePage() {
                     </TableRow>
                   );
                 })}
-                {sortedFireInsuranceItems.map((item, idx) => {
+                {visibleFireInsuranceItems.map((item, idx) => {
                   const checked = selectedIds.has(item.id);
                   const total = item.supply_amount + item.vat_amount;
-                  const rowNum = currentMonthInvoices.length + idx + 1;
+                  const rowNum = visibleMonthInvoices.length + idx + 1;
                   return (
                     <TableRow key={item.id} className="h-[60px]">
                       <TableCell className="text-center whitespace-nowrap">
@@ -3837,11 +3867,11 @@ function BillingComposePage() {
                   );
                 })}
               </TableBody>
-              {monthCostCount > 0 && (
+              {visibleCostCount > 0 && (
                 <TableFooter className="sticky bottom-0 z-20 bg-muted">
                   <TableRow className="h-11 bg-muted hover:bg-muted border-t-2">
                     <TableCell colSpan={5} className="text-center whitespace-nowrap">
-                      합계 · {monthCostCount}건
+                      {costSearchActive ? `검색 합계 · ${visibleCostCount}건 / 전체 ${monthCostCount}건` : `합계 · ${monthCostCount}건`}
                     </TableCell>
                     <TableCell className="text-center tabular-nums whitespace-nowrap">
                       {formatKRW(combinedMonthStats.supply)}
@@ -4883,6 +4913,18 @@ function resolvePayeeBankName(line: ComposeLine, account: Account | undefined, b
   if (!account) return "";
   const match = banks.find((b) => accountMatchesBank(account.bank_name, b.name));
   return match?.name ?? "";
+}
+
+/** 상호·사업자번호·품목·승인번호·작성일·금액 중 하나라도 맞으면 보인다. 공백·하이픈·쉼표는 무시 */
+function matchesCostSearch(values: (string | number | null | undefined)[], search: string) {
+  const q = search.trim().replace(/[\s\-,.]/g, "").toLowerCase();
+  if (!q) return true;
+  return values.some((value) =>
+    String(value ?? "")
+      .replace(/[\s\-,.]/g, "")
+      .toLowerCase()
+      .includes(q),
+  );
 }
 
 function matchesInclusiveSearch(value: string, search: string) {
