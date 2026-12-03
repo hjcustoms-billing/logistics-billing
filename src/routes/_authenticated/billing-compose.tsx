@@ -1367,14 +1367,6 @@ function BillingComposePage() {
     [billingTableRows],
   );
 
-  const composedSalesBillingTotal = useMemo(
-    () =>
-      payeeStepEntries.reduce(
-        (sum, entry) => sum + Number(mergedSalesAmount(entry, lines, invoiceWfAmounts) || 0),
-        0,
-      ),
-    [payeeStepEntries, lines, invoiceWfAmounts],
-  );
   const selectedSalesBillingTotal = useMemo(() => {
     const targets =
       salesBillingIds.size > 0
@@ -1385,7 +1377,6 @@ function BillingComposePage() {
       0,
     );
   }, [payeeStepEntries, salesBillingIds, lines, invoiceWfAmounts]);
-  const salesBillingTotal = composedSalesBillingTotal;
   const confirmSelectionRows = useMemo(() => {
     const rows: { id: string; kind: "current" | "unbilled"; issueDate: string; supplier: string; purchaseTotal: number }[] = [];
     for (const entry of payeeStepEntries) {
@@ -1417,18 +1408,6 @@ function BillingComposePage() {
   );
   const [unbilledSubmitWarningOpen, setUnbilledSubmitWarningOpen] = useState(false);
   const [noticeMessage, setNoticeMessage] = useState<string | null>(null);
-  const billingMarginTotal = useMemo(
-    () => salesBillingTotal - totals.total,
-    [salesBillingTotal, totals.total],
-  );
-  /** 청구일자·청구금액이 아직 지정되지 않은 건수 (모두 지정되어야 마진을 표시) */
-  const salesPendingCount = useMemo(() => {
-    const current = payeeStepEntries.filter(
-      (entry) => !isMergedSalesLineComplete(entry, lines, invoiceWfAmounts),
-    ).length;
-    return current;
-  }, [payeeStepEntries, lines, invoiceWfAmounts]);
-  const marginReady = salesPendingCount === 0;
   const selectedCostCount = useMemo(() => selectedIds.size, [selectedIds]);
   const deletableSelectedCount = useMemo(
     () =>
@@ -4551,49 +4530,13 @@ function BillingComposePage() {
               </div>
 
               <div className="rounded-2xl border bg-card p-5">
-                <div className="mb-3 flex flex-wrap items-baseline gap-x-3 gap-y-1">
-                  <div className="text-sm font-semibold">마진 (전체 합산)</div>
-                  {!marginReady && (
-                    <p className="text-xs text-muted-foreground">
-                      매출 세금계산서 작성일자가 지정되지 않은 건이 {salesPendingCount}건 있습니다. 모든 건의 작성일자를 지정하면 마진이 표시됩니다.
-                    </p>
-                  )}
-                </div>
-                <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-                  <MarginStat
-                    label="계산서 합계금액"
-                    value={marginReady ? `${formatKRW(salesBillingTotal)}원` : "-"}
-                  />
-                  <MarginStat
-                    label="매입 합계"
-                    value={`${formatKRW(totals.total)}원`}
-                  />
-                  <MarginStat
-                    label="마진 합계"
-                    value={marginReady ? `${formatKRW(billingMarginTotal)}원` : "-"}
-                    strong
-                    tone={marginReady ? (billingMarginTotal < 0 ? "negative" : "positive") : undefined}
-                  />
-                  <MarginStat
-                    label="마진율"
-                    value={
-                      marginReady && salesBillingTotal > 0
-                        ? `${((billingMarginTotal / salesBillingTotal) * 100).toFixed(1)}%`
-                        : "-"
-                    }
-                    tone={marginReady && billingMarginTotal < 0 ? "negative" : undefined}
-                  />
-                </div>
-              </div>
-
-              <div className="rounded-2xl border bg-card p-5">
                 <div className="flex flex-wrap items-center gap-3">
-                  <Label className="text-sm font-medium whitespace-nowrap">특이사항</Label>
+                  <Label className="text-sm font-medium whitespace-nowrap">비고</Label>
                   <Input
                     className="h-11 min-w-[240px] flex-1 bg-background"
                     value={memo}
                     onChange={(e) => setMemo(e.target.value)}
-                    placeholder="특이사항"
+                    placeholder="비고"
                   />
                 </div>
               </div>
@@ -5612,28 +5555,6 @@ function ManualInvoiceForm({
         </Button>
       </DialogFooter>
     </form>
-  );
-}
-
-function MarginStat({
-  label,
-  value,
-  strong,
-  tone,
-}: {
-  label: string;
-  value: string;
-  strong?: boolean;
-  tone?: "positive" | "negative";
-}) {
-  const toneClass = tone === "negative" ? "text-destructive" : tone === "positive" ? "text-primary" : "";
-  return (
-    <div className="rounded-xl border bg-muted/30 px-4 py-3">
-      <div className="text-xs text-muted-foreground">{label}</div>
-      <div className={`mt-1 tabular-nums ${strong ? "text-xl font-bold" : "text-base font-semibold"} ${toneClass}`}>
-        {value}
-      </div>
-    </div>
   );
 }
 
