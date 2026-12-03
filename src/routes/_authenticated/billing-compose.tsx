@@ -3256,7 +3256,7 @@ function BillingComposePage() {
               미청구 내역 {unbilledInvoiceStats.count}건
             </h3>
             <p className="text-sm text-muted-foreground mt-1">
-              청구서는 제출했지만 매출 청구일자를 발행예정으로 둔 건입니다.
+              청구서는 제출했지만 매출 청구일자가 확정되지 않은 건입니다.
             </p>
             <p className="text-sm text-muted-foreground mt-1 tabular-nums">
               매입 총합계 {formatKRW(unbilledInvoiceStats.total)}
@@ -3309,7 +3309,7 @@ function BillingComposePage() {
               {unbilledInvoiceStats.count === 0 && (
                 <TableRow>
                   <TableCell colSpan={14} className="py-6 text-center text-sm text-muted-foreground whitespace-nowrap">
-                    발행예정인 미청구 건이 없습니다.
+                    미청구 건이 없습니다.
                   </TableCell>
                 </TableRow>
               )}

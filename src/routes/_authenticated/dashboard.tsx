@@ -92,10 +92,8 @@ function Dashboard() {
           <div>
             <h2 className="text-sm font-semibold text-red-950 dark:text-red-100">화주별 미청구</h2>
             <p className="mt-1 text-sm text-muted-foreground">
-              청구서는 제출했지만 매출 청구일자를 아직 몰라 발행예정으로 둔 건입니다.
-              {unbilledCount > 0
-                ? " 행을 누르면 청구 내역에서 작성 내용을 볼 수 있습니다."
-                : " 발행예정인 미청구 건이 없습니다."}
+              청구서는 제출했지만 매출 청구일자가 확정되지 않은 건입니다.
+              {unbilledCount > 0 ? " 행을 누르면 청구 내역에서 작성 내용을 볼 수 있습니다." : " 미청구 건이 없습니다."}
             </p>
           </div>
           <Button asChild>
@@ -107,9 +105,7 @@ function Dashboard() {
         </div>
         {unbilledFetching && unbilledByShipper.length === 0 ? (
           <p className="mt-4 text-sm text-muted-foreground">불러오는 중...</p>
-        ) : unbilledByShipper.length === 0 ? (
-          <p className="mt-4 text-sm text-muted-foreground">발행예정인 미청구 건이 없습니다.</p>
-        ) : (
+        ) : unbilledByShipper.length === 0 ? null : (
           <div className="mt-4 overflow-hidden rounded-xl border border-red-200/80 bg-background">
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
