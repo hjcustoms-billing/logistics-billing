@@ -37,7 +37,7 @@ import { BankSelect } from "@/components/bank-select";
 import { accountMatchesBank, fetchBanks, type Bank } from "@/lib/bank-queries";
 import { InvoiceFileNamePopover } from "@/components/invoice-file-name-popover";
 import { SalesDatePicker } from "@/components/sales-date-picker";
-import { Upload, FolderUp, Sparkles, ChevronRight, ChevronLeft, CheckCircle2, Check, Trash2, Building2, Landmark, Copy, ChevronsUpDown, PenLine } from "lucide-react";
+import { Upload, FolderUp, Sparkles, ChevronRight, ChevronLeft, CheckCircle2, Check, Trash2, Building2, Landmark, Copy, ChevronsUpDown, PenLine, UserRound } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { storeInvoiceFile } from "@/lib/invoice-files";
@@ -81,6 +81,8 @@ import { errorToMessage, BILLING_SALES_COLUMNS_SETUP_HINT } from "@/lib/errors";
 import { createClientId } from "@/lib/utils";
 import { displayNameFromUser } from "@/lib/auth-user";
 import { isAdminProfile, useMyProfile } from "@/lib/user-admin-queries";
+import { listUsersAdmin } from "@/lib/user-admin.functions";
+import { compareTeamName } from "@/lib/team-order";
 import {
   clearBillingComposeDraft,
   fetchRemoteBillingComposeDraft,
@@ -635,6 +637,9 @@ function BillingComposePage() {
   const [teamName, setTeamName] = useState("");
   const [shipperId, setShipperId] = useState("");
   const [memo, setMemo] = useState("");
+  const [actingOwnerId, setActingOwnerId] = useState("");
+  const [ownerPickerOpen, setOwnerPickerOpen] = useState(false);
+  const [ownerSearch, setOwnerSearch] = useState("");
   const [shipperPickerOpen, setShipperPickerOpen] = useState(false);
   const [shipperSearch, setShipperSearch] = useState("");
   const [debouncedShipperSearch, setDebouncedShipperSearch] = useState("");
@@ -690,20 +695,39 @@ function BillingComposePage() {
   const { data: myProfile, isFetched: profileFetched } = useMyProfile();
   const isAdmin = isAdminProfile(myProfile);
 
+  const { data: staffUsers = [] } = useQuery({
+    queryKey: ["admin-users"],
+    queryFn: () => listUsersAdmin(),
+    enabled: isAdmin,
+  });
+
+  const activeStaffUsers = useMemo(
+    () =>
+      [...staffUsers]
+        .filter((user) => user.is_active)
+        .sort(
+          (a, b) =>
+            compareTeamName(a.team_name, b.team_name) || a.display_name.localeCompare(b.display_name, "ko"),
+        ),
+    [staffUsers],
+  );
+
+  const effectiveOwnerId = (isAdmin && actingOwnerId ? actingOwnerId : authUser?.id) || authUser?.id || "";
+
   const { data: pendingScheduledGroups = [] } = useQuery({
-    queryKey: ["dashboard", "my-unbilled", authUser?.id],
-    enabled: !!authUser?.id,
-    queryFn: () => fetchMyPendingScheduledSales(authUser!.id),
+    queryKey: ["dashboard", "my-unbilled", effectiveOwnerId],
+    enabled: !!effectiveOwnerId,
+    queryFn: () => fetchMyPendingScheduledSales(effectiveOwnerId),
   });
 
   const { data: invoices = [], isSuccess: invoicesLoaded } = useQuery({
-    queryKey: ["purchase_invoices", authUser?.id],
-    enabled: !!authUser?.id,
+    queryKey: ["purchase_invoices", effectiveOwnerId],
+    enabled: !!effectiveOwnerId,
     queryFn: async () => {
       const { data, error } = await supabase
         .from("purchase_invoices")
         .select("*")
-        .eq("owner_user_id", authUser!.id);
+        .eq("owner_user_id", effectiveOwnerId);
       if (error) throw error;
       return data as Invoice[];
     },
@@ -976,6 +1000,7 @@ function BillingComposePage() {
     setManagerName(saved.managerName ?? "");
     setTeamName(saved.teamName ?? "");
     setMemo(saved.memo ?? "");
+    if (saved.actingOwnerId) setActingOwnerId(saved.actingOwnerId);
   }
 
   useEffect(() => {
@@ -1077,6 +1102,7 @@ function BillingComposePage() {
     managerName,
     teamName,
     memo,
+    actingOwnerId,
   };
   draftInputRef.current = draftInput;
   const draftSnapshot = JSON.stringify(draftInput);
@@ -1116,25 +1142,46 @@ function BillingComposePage() {
   }, [draftHydrated, authUser?.id]);
 
   useEffect(() => {
+    if (actingOwnerId || !authUser?.id) return;
+    setActingOwnerId(authUser.id);
+  }, [actingOwnerId, authUser?.id]);
+
+  useEffect(() => {
     if (!authUser || managerName.trim()) return;
+    if (isAdmin && actingOwnerId && actingOwnerId !== authUser.id) return;
     const name = displayNameFromUser(authUser);
     if (name) setManagerName(name);
-  }, [authUser, managerName]);
+  }, [authUser, managerName, isAdmin, actingOwnerId]);
 
   const profileTeamName = myProfile?.team_name?.trim() ?? "";
   useEffect(() => {
+    if (isAdmin && actingOwnerId && actingOwnerId !== authUser?.id) return;
     if (profileTeamName && teamName !== profileTeamName) setTeamName(profileTeamName);
-  }, [profileTeamName, teamName]);
+  }, [profileTeamName, teamName, isAdmin, actingOwnerId, authUser?.id]);
 
   useEffect(() => {
     setRecentPayees(loadRecentPayees(authUser?.id));
   }, [authUser?.id]);
 
   const shipperName = selectedShipper?.name ?? "";
+  const filteredStaffUsers = useMemo(() => {
+    const q = ownerSearch.trim().toLowerCase();
+    if (!q) return activeStaffUsers;
+    return activeStaffUsers.filter(
+      (user) =>
+        user.display_name.toLowerCase().includes(q) ||
+        (user.email ?? "").toLowerCase().includes(q) ||
+        (user.team_name ?? "").toLowerCase().includes(q),
+    );
+  }, [activeStaffUsers, ownerSearch]);
+  const actingOwner = activeStaffUsers.find((user) => user.id === effectiveOwnerId);
+  const actingOwnerLabel = actingOwner
+    ? `${actingOwner.display_name}${actingOwner.team_name ? ` · ${actingOwner.team_name}` : ""}`
+    : "";
 
   const ownInvoices = useMemo(
-    () => (authUser?.id ? invoices.filter((inv) => inv.owner_user_id === authUser.id) : []),
-    [invoices, authUser?.id],
+    () => (effectiveOwnerId ? invoices.filter((inv) => inv.owner_user_id === effectiveOwnerId) : []),
+    [invoices, effectiveOwnerId],
   );
 
   const sortedInvoices = useMemo(
@@ -1144,16 +1191,16 @@ function BillingComposePage() {
 
   const unbilledInvoices = useMemo(
     () =>
-      shipperId && authUser?.id
+      shipperId && effectiveOwnerId
         ? sortedInvoices.filter(
             (inv) =>
-              inv.owner_user_id === authUser.id &&
+              inv.owner_user_id === effectiveOwnerId &&
               inv.shipper_id === shipperId &&
               !usedInvoiceIds.has(inv.id) &&
               !isOpenMonthCostInvoice(inv.issue_date, billingMonth, closedMonths),
           )
         : [],
-    [sortedInvoices, usedInvoiceIds, billingMonth, closedMonths, shipperId, authUser?.id],
+    [sortedInvoices, usedInvoiceIds, billingMonth, closedMonths, shipperId, effectiveOwnerId],
   );
 
   const scheduledUnbilledRows = useMemo(() => {
@@ -1170,10 +1217,10 @@ function BillingComposePage() {
           isOpenMonthCostInvoice(inv.issue_date, billingMonth, closedMonths) &&
           !!shipperId &&
           inv.shipper_id === shipperId &&
-          !!authUser?.id &&
-          inv.owner_user_id === authUser.id,
+          !!effectiveOwnerId &&
+          inv.owner_user_id === effectiveOwnerId,
       ),
-    [sortedInvoices, billingMonth, closedMonths, shipperId, authUser?.id],
+    [sortedInvoices, billingMonth, closedMonths, shipperId, effectiveOwnerId],
   );
 
   useEffect(() => {
@@ -1364,6 +1411,26 @@ function BillingComposePage() {
     setShipperId(id);
     setShipperPickerOpen(false);
     setShipperSearch("");
+  }
+
+  function selectActingOwner(id: string) {
+    if (id !== actingOwnerId) {
+      setSelectedIds((prev) => new Set([...prev].filter((entryId) => isFireInsuranceEntryId(entryId))));
+      setSelectedUnbilledIds(new Set());
+      setSalesBillingIds(new Set());
+      setPayeeBulkIds(new Set());
+    }
+    setActingOwnerId(id);
+    const owner = activeStaffUsers.find((user) => user.id === id);
+    if (owner) {
+      setManagerName(owner.display_name);
+      setTeamName(owner.team_name?.trim() ?? "");
+    } else if (id === authUser?.id) {
+      setManagerName(displayNameFromUser(authUser) || myProfile?.display_name || "");
+      setTeamName(myProfile?.team_name?.trim() ?? "");
+    }
+    setOwnerPickerOpen(false);
+    setOwnerSearch("");
   }
 
   const allSalesLinesComplete = payeeStepEntries.every((entry) =>
@@ -2683,7 +2750,7 @@ function BillingComposePage() {
         supplier_name: resolved.supplier_name,
         supplier_business_no: resolved.supplier_business_no,
         matched_company_id: resolved.matched_company_id,
-        owner_user_id: authUser?.id ?? null,
+        owner_user_id: effectiveOwnerId || authUser?.id ?? null,
         shipper_id: shipperId || null,
       };
       if (resolved.matched_company_id) matchedCount++;
@@ -3109,10 +3176,11 @@ function BillingComposePage() {
   const saveBilling = useMutation({
     mutationFn: async () => {
       if (!shipperId) throw new Error("화주를 선택하세요");
+      if (isAdmin && !effectiveOwnerId) throw new Error("담당자를 선택하세요");
       if (!canGoToConfirmStep) throw new Error("지급처를 모두 선택하세요");
       if (!allSalesLinesComplete) throw new Error("모든 항목에 매출 세금계산서 작성일자·계산서 합계금액을 지정하세요");
 
-      const trimmedTeam = teamName.trim();
+      const trimmedTeam = (actingOwner?.team_name || teamName).trim();
       const trimmedMemo = memo.trim();
       const memoWithTeam =
         trimmedMemo && trimmedTeam
@@ -3123,8 +3191,8 @@ function BillingComposePage() {
 
       const baseRow = {
         billing_month: billingMonth,
-        manager_name: managerName.trim() || null,
-        owner_user_id: authUser?.id ?? null,
+        manager_name: (actingOwner?.display_name || managerName).trim() || null,
+        owner_user_id: effectiveOwnerId || authUser?.id || null,
         shipper_id: shipperId,
         memo: trimmedMemo || null,
         status: "review" as const,
@@ -3260,11 +3328,23 @@ function BillingComposePage() {
           }),
       );
 
+      const billedInvoiceIds = rows
+        .map((row) => row.purchase_invoice_id)
+        .filter((id): id is string => !!id);
+      if (effectiveOwnerId && billedInvoiceIds.length > 0) {
+        const { error: ownerError } = await supabase
+          .from("purchase_invoices")
+          .update({ owner_user_id: effectiveOwnerId } as never)
+          .in("id", billedInvoiceIds);
+        if (ownerError) {
+          toast.warning("청구서는 제출됐지만 담당자 계정으로 매입을 옮기지 못했습니다", {
+            description: errorToMessage(ownerError),
+          });
+        }
+      }
+
       let fileSaveFailed = 0;
       if (authUser?.id) {
-        const billedInvoiceIds = rows
-          .map((row) => row.purchase_invoice_id)
-          .filter((id): id is string => !!id);
         try {
           const flushed = await flushStashedInvoiceFiles(authUser.id, billedInvoiceIds);
           fileSaveFailed = flushed.failed;
@@ -3274,9 +3354,17 @@ function BillingComposePage() {
         }
       }
 
-      return { billingId, teamNameSkipped, salesFieldsSkipped, rememberedPayees, fileSaveFailed };
+      return {
+        billingId,
+        teamNameSkipped,
+        salesFieldsSkipped,
+        rememberedPayees,
+        fileSaveFailed,
+        ownerName: actingOwner?.display_name || managerName.trim() || "",
+        assignedOther: !!(effectiveOwnerId && authUser?.id && effectiveOwnerId !== authUser.id),
+      };
     },
-    onSuccess: ({ teamNameSkipped, salesFieldsSkipped, rememberedPayees, fileSaveFailed }) => {
+    onSuccess: ({ teamNameSkipped, salesFieldsSkipped, rememberedPayees, fileSaveFailed, ownerName, assignedOther }) => {
       clearBillingComposeDraft(authUser?.id);
       if (fileSaveFailed > 0) {
         toast.warning("청구서는 제출됐지만 OCR 원본 일부를 저장하지 못했습니다", {
@@ -3292,6 +3380,9 @@ function BillingComposePage() {
       if (salesFieldsSkipped) {
         notes.push(`매출 세금계산서 작성일자·계산서 합계금액은 DB에 저장되지 않았습니다. ${BILLING_SALES_COLUMNS_SETUP_HINT}`);
       }
+      if (assignedOther && ownerName) {
+        notes.unshift(`${ownerName} 담당자의 청구내역에 반영됩니다`);
+      }
       if (notes.length > 0) {
         toast.success("청구서가 제출되었습니다", { description: notes.join(" · ") });
       } else {
@@ -3299,8 +3390,11 @@ function BillingComposePage() {
       }
       qc.invalidateQueries({ queryKey: ["billings"] });
       qc.invalidateQueries({ queryKey: ["billing_items", "used_invoices"] });
+      qc.invalidateQueries({ queryKey: ["dashboard", "my-unbilled"] });
+      qc.invalidateQueries({ queryKey: ["purchase_invoices"] });
       setStep("1");
       setShipperId("");
+      setActingOwnerId(authUser?.id ?? "");
       setSelectedIds(new Set());
       setSelectedUnbilledIds(new Set());
       setUnbilledSalesDates({});
@@ -4089,6 +4183,73 @@ function BillingComposePage() {
                 </Command>
               </PopoverContent>
             </Popover>
+            {isAdmin && (
+              <>
+                <span className="mx-1 h-4 w-px shrink-0 bg-border" />
+                <span className="shrink-0 text-sm text-muted-foreground">담당자</span>
+                <Popover
+                  open={ownerPickerOpen}
+                  onOpenChange={(open) => {
+                    setOwnerPickerOpen(open);
+                    if (!open) setOwnerSearch("");
+                  }}
+                >
+                  <PopoverTrigger asChild>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      role="combobox"
+                      aria-expanded={ownerPickerOpen}
+                      className="h-10 min-w-[220px] max-w-[320px] justify-between gap-2 px-3 font-normal"
+                    >
+                      <span className={`flex min-w-0 items-center gap-1.5 ${actingOwnerLabel ? "font-medium" : "text-muted-foreground"}`}>
+                        <UserRound className="size-3.5 shrink-0 opacity-70" />
+                        <span className="truncate">{actingOwnerLabel || "담당자 선택"}</span>
+                      </span>
+                      <ChevronsUpDown className="size-3.5 shrink-0 opacity-50" />
+                    </Button>
+                  </PopoverTrigger>
+                  <PopoverContent className="w-[320px] p-0" align="start">
+                    <Command shouldFilter={false}>
+                      <CommandInput
+                        placeholder="이름·팀·이메일 검색"
+                        value={ownerSearch}
+                        onValueChange={setOwnerSearch}
+                      />
+                      <CommandList>
+                        {filteredStaffUsers.length === 0 ? (
+                          <div className="px-3 py-6 text-center text-sm text-muted-foreground">
+                            {activeStaffUsers.length === 0 ? "사용자 목록을 불러오는 중..." : "검색 결과가 없습니다"}
+                          </div>
+                        ) : (
+                          <CommandGroup heading={`담당자 ${filteredStaffUsers.length}명`}>
+                            {filteredStaffUsers.map((user) => {
+                              const selected = effectiveOwnerId === user.id;
+                              return (
+                                <CommandItem
+                                  key={user.id}
+                                  value={user.id}
+                                  onSelect={() => selectActingOwner(user.id)}
+                                  className="flex items-start gap-2"
+                                >
+                                  <Check className={`mt-0.5 size-4 shrink-0 ${selected ? "opacity-100" : "opacity-0"}`} />
+                                  <div className="min-w-0 flex-1">
+                                    <div className="truncate font-medium">{user.display_name}</div>
+                                    <div className="truncate text-xs text-muted-foreground">
+                                      {[user.team_name, user.email].filter(Boolean).join(" · ") || "계정 정보 없음"}
+                                    </div>
+                                  </div>
+                                </CommandItem>
+                              );
+                            })}
+                          </CommandGroup>
+                        )}
+                      </CommandList>
+                    </Command>
+                  </PopoverContent>
+                </Popover>
+              </>
+            )}
           </div>
           {availableBillingMonths.length === 0 && !billingMonthCutoffsLoading && (
             <p className="text-xs text-destructive">
@@ -4108,6 +4269,7 @@ function BillingComposePage() {
           {!shipperId && (
             <p className="rounded-lg border border-dashed bg-muted/30 px-4 py-3 text-sm text-muted-foreground">
               상단에서 화주를 선택하면 당월 매입이 표시됩니다. 미청구 내역은 화면 아래에서 확인할 수 있습니다.
+              {isAdmin ? " 담당자를 고르면 그 계정의 청구내역·대시보드에 반영됩니다." : ""}
             </p>
           )}
           {ocrLoading && (

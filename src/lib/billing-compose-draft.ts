@@ -76,6 +76,8 @@ export type BillingComposeDraft = {
   managerName: string;
   teamName: string;
   memo: string;
+  /** 관리자가 대신 작성하는 담당자 계정 */
+  actingOwnerId?: string;
 };
 
 export type BillingComposeDraftInput = Omit<BillingComposeDraft, "version" | "savedAt">;
@@ -126,6 +128,7 @@ function parseDraft(raw: unknown): BillingComposeDraft | null {
     managerName: typeof parsed.managerName === "string" ? parsed.managerName : "",
     teamName: typeof parsed.teamName === "string" ? parsed.teamName : "",
     memo: typeof parsed.memo === "string" ? parsed.memo : "",
+    actingOwnerId: typeof parsed.actingOwnerId === "string" ? parsed.actingOwnerId : "",
   };
 }
 
