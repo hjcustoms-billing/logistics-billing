@@ -43,17 +43,17 @@ function AuthenticatedLayout() {
   return (
     <SidebarProvider>
       <AppSidebar />
-      <SidebarInset>
+      <SidebarInset className="h-svh overflow-hidden">
         <header className="flex h-12 shrink-0 items-center gap-2 border-b bg-background px-4">
           <SidebarTrigger className="-ml-1" />
           <Separator orientation="vertical" className="mr-2 h-4" />
           <span className="text-sm font-medium text-muted-foreground">물류비용청구서</span>
         </header>
-        <main className="flex-1 overflow-x-clip">
+        <div className="min-h-0 flex-1 overflow-y-auto overflow-x-clip">
           <div className="mx-auto w-full max-w-[1440px] px-8 py-8">
             {adminPath && (profileLoading || !adminAllowed) ? null : <Outlet />}
           </div>
-        </main>
+        </div>
       </SidebarInset>
     </SidebarProvider>
   );
