@@ -2565,7 +2565,7 @@ function BillingComposePage() {
         quotaExceeded: true,
       };
     }
-    // 사업자번호는 읽었는데 상호만 못 읽은 경우 번호로 상호를 채운다
+    // 사업자등록번호는 읽었는데 상호만 못 읽은 경우 번호로 상호를 채운다
     const dated = recognized.invoices.map((inv) => ({
       ...inv,
       issue_date: normalizeOcrIssueDate(inv.issue_date) || inv.issue_date.trim(),
@@ -4346,7 +4346,7 @@ function BillingComposePage() {
                   <span className={`truncate ${shipperName ? "font-medium" : "text-muted-foreground"}`}>
                     {shipperName
                       ? `${shipperName}${selectedShipper?.business_no ? ` · ${formatBusinessNo(selectedShipper.business_no)}` : ""}`
-                      : "거래처명·사업자번호 검색"}
+                      : "거래처명·사업자등록번호 검색"}
                   </span>
                   <ChevronsUpDown className="size-3.5 shrink-0 opacity-50" />
                 </Button>
@@ -4354,7 +4354,7 @@ function BillingComposePage() {
               <PopoverContent className="w-[360px] p-0" align="start">
                 <Command shouldFilter={false}>
                   <CommandInput
-                    placeholder="거래처명 또는 사업자번호 검색"
+                    placeholder="거래처명 또는 사업자등록번호 검색"
                     value={shipperSearch}
                     onValueChange={setShipperSearch}
                   />
@@ -4369,7 +4369,7 @@ function BillingComposePage() {
                             </Link>
                           </Button>
                         ) : (
-                          "거래처명 또는 사업자번호로 검색하세요"
+                          "거래처명 또는 사업자등록번호로 검색하세요"
                         )}
                       </div>
                     ) : shipperFetching ? (
@@ -4391,7 +4391,7 @@ function BillingComposePage() {
                               <div className="min-w-0 flex-1">
                                 <div className="truncate font-medium">{c.name}</div>
                                 <div className="tabular-nums text-xs text-muted-foreground">
-                                  {formatBusinessNo(c.business_no) || "사업자번호 없음"}
+                                  {formatBusinessNo(c.business_no) || "사업자등록번호 없음"}
                                 </div>
                               </div>
                             </CommandItem>
@@ -4503,7 +4503,7 @@ function BillingComposePage() {
           <div className="flex flex-wrap items-center justify-end gap-2">
             <Input
               className="h-9 w-72 mr-auto"
-              placeholder="공급자·사업자번호·품목·승인번호·금액 검색"
+              placeholder="공급자·사업자등록번호·품목·승인번호·금액 검색"
               value={costSearch}
               disabled={monthCostCount === 0}
               onChange={(e) => setCostSearch(e.target.value)}
@@ -4864,7 +4864,7 @@ function BillingComposePage() {
               <div className="flex flex-wrap items-center gap-2">
                 <Input
                   className="h-9 w-64"
-                  placeholder="공급자 상호·사업자번호 검색"
+                  placeholder="공급자 상호·사업자등록번호 검색"
                   value={payeeSearch}
                   onChange={(e) => setPayeeSearch(e.target.value)}
                 />
@@ -6049,7 +6049,7 @@ function resolvePayeeBankName(line: ComposeLine, account: Account | undefined, b
   return match?.name ?? "";
 }
 
-/** 상호·사업자번호·품목·승인번호·작성일·금액 중 하나라도 맞으면 보인다. 공백·하이픈·쉼표는 무시 */
+/** 상호·사업자등록번호·품목·승인번호·작성일·금액 중 하나라도 맞으면 보인다. 공백·하이픈·쉼표는 무시 */
 function matchesCostSearch(values: (string | number | null | undefined)[], search: string) {
   const q = search.trim().replace(/[\s\-,.]/g, "").toLowerCase();
   if (!q) return true;
@@ -6812,7 +6812,7 @@ function ManualInvoiceForm({
                       onClick={() => pickSupplier(c)}
                     >
                       <span className="text-sm font-medium">{c.name}</span>
-                      <span className="text-xs text-muted-foreground tabular-nums">{formatBusinessNo(c.business_no) || "사업자번호 없음"}</span>
+                      <span className="text-xs text-muted-foreground tabular-nums">{formatBusinessNo(c.business_no) || "사업자등록번호 없음"}</span>
                     </button>
                   ))
                 )}

@@ -158,7 +158,7 @@ function CompaniesPage() {
       ? "확인 대기 중인 거래처가 없습니다"
       : debouncedSearch.trim()
         ? "검색 결과가 없습니다"
-        : "거래처명 또는 사업자번호를 검색하세요 (최대 200건씩 표시)";
+        : "거래처명 또는 사업자등록번호를 검색하세요 (최대 200건씩 표시)";
 
   return (
     <div>
@@ -198,7 +198,7 @@ function CompaniesPage() {
                 <form onSubmit={onSubmit} className="space-y-4">
                   <div className="grid grid-cols-2 gap-3">
                     <Field label="거래처명*"><Input name="name" required defaultValue={editing?.name} /></Field>
-                    <Field label="사업자번호">
+                    <Field label="사업자등록번호">
                       <Input
                         name="business_no"
                         inputMode="numeric"
@@ -237,7 +237,7 @@ function CompaniesPage() {
 
       <div className="mb-4 flex items-center gap-3">
         <Input
-          placeholder="거래처명 또는 사업자번호 검색"
+          placeholder="거래처명 또는 사업자등록번호 검색"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
           className="max-w-sm"
@@ -276,7 +276,7 @@ function CompaniesPage() {
         <Table>
           <TableHeader>
             <TableRow>
-              <TableHead>거래처명</TableHead><TableHead>사업자번호</TableHead><TableHead>ERP코드</TableHead>
+              <TableHead>거래처명</TableHead><TableHead>사업자등록번호</TableHead><TableHead>ERP코드</TableHead>
               <TableHead>담당자</TableHead><TableHead>연락처</TableHead><TableHead>상태</TableHead><TableHead className="w-20"></TableHead>
             </TableRow>
           </TableHeader>
