@@ -161,7 +161,7 @@ function Dashboard() {
         <ol className="mt-4 space-y-3 text-sm text-muted-foreground">
           <li>
             <span className="font-medium text-foreground">1. 대상 월·화주</span>
-            {" — "}대상 월을 선택합니다. 거래처명, 사업자등록번호를 검색하여 화주를 선택합니다. 대시보드 미청구에서 「이번달에 청구하기」를 누르면 청구 확인으로 바로 갑니다.
+            {" — "}대상 월을 선택합니다. 거래처명, 사업자등록번호를 검색하여 화주를 선택합니다.
           </li>
           <li>
             <span className="font-medium text-foreground">2. 비용 항목</span>
@@ -177,11 +177,15 @@ function Dashboard() {
           </li>
           <li>
             <span className="font-medium text-foreground">5. 제출</span>
-            {" — "}작성일자가 모두 들어가면 마진이 표시되고, 검토중·반려만 수정할 수 있습니다.
+            {" — "}작성일자를 모두 선택한 뒤에 제출합니다.
           </li>
           <li>
-            <span className="font-medium text-foreground">6. 작성 내역</span>
-            {" — "}작성 화면과 같은 표로 보고 가로 A4로 인쇄합니다. 관리자는 청구서 검토에서 매입계산서를 ZIP으로 받을 수 있습니다.
+            <span className="font-medium text-foreground">6. 미청구</span>
+            {" — "}청구를 하지 않아 발행예정으로 선택한 건입니다. 지난달 미청구된 매입을 확인하여 당월 청구한 계산서 작성일자와 합계금액을 기재합니다. 대시보드 미청구에서 「이번달에 청구하기」를 누르면 청구 확인으로 바로 갑니다.
+          </li>
+          <li>
+            <span className="font-medium text-foreground">7. 작성 내역</span>
+            {" — "}상태가 검토중인 청구서는 수정, 삭제할 수 있습니다. 검토완료 / 지급대기 / 지급완료 상태를 확인합니다. 경영지원팀에서 지급한 지급일자(익월 말일)를 확인합니다.
           </li>
         </ol>
       </section>
