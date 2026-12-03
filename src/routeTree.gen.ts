@@ -27,6 +27,7 @@ import { Route as AuthenticatedBillingsComposeRouteImport } from './routes/_auth
 import { Route as AuthenticatedAdminUsersRouteImport } from './routes/_authenticated/admin/users'
 import { Route as AuthenticatedAdminSalesConfirmRouteImport } from './routes/_authenticated/admin/sales-confirm'
 import { Route as AuthenticatedAdminPaymentsRouteImport } from './routes/_authenticated/admin/payments'
+import { Route as AuthenticatedAdminFeedbackRouteImport } from './routes/_authenticated/admin/feedback'
 import { Route as AuthenticatedAdminBillingsRouteImport } from './routes/_authenticated/admin/billings'
 import { Route as AuthenticatedAdminBillingCutoffsRouteImport } from './routes/_authenticated/admin/billing-cutoffs'
 
@@ -124,6 +125,12 @@ const AuthenticatedAdminPaymentsRoute =
     path: '/admin/payments',
     getParentRoute: () => AuthenticatedRouteRoute,
   } as any)
+const AuthenticatedAdminFeedbackRoute =
+  AuthenticatedAdminFeedbackRouteImport.update({
+    id: '/admin/feedback',
+    path: '/admin/feedback',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
 const AuthenticatedAdminBillingsRoute =
   AuthenticatedAdminBillingsRouteImport.update({
     id: '/admin/billings',
@@ -152,6 +159,7 @@ export interface FileRoutesByFullPath {
   '/teams': typeof AuthenticatedTeamsRoute
   '/admin/billing-cutoffs': typeof AuthenticatedAdminBillingCutoffsRoute
   '/admin/billings': typeof AuthenticatedAdminBillingsRoute
+  '/admin/feedback': typeof AuthenticatedAdminFeedbackRoute
   '/admin/payments': typeof AuthenticatedAdminPaymentsRoute
   '/admin/sales-confirm': typeof AuthenticatedAdminSalesConfirmRoute
   '/admin/users': typeof AuthenticatedAdminUsersRoute
@@ -173,6 +181,7 @@ export interface FileRoutesByTo {
   '/teams': typeof AuthenticatedTeamsRoute
   '/admin/billing-cutoffs': typeof AuthenticatedAdminBillingCutoffsRoute
   '/admin/billings': typeof AuthenticatedAdminBillingsRoute
+  '/admin/feedback': typeof AuthenticatedAdminFeedbackRoute
   '/admin/payments': typeof AuthenticatedAdminPaymentsRoute
   '/admin/sales-confirm': typeof AuthenticatedAdminSalesConfirmRoute
   '/admin/users': typeof AuthenticatedAdminUsersRoute
@@ -196,6 +205,7 @@ export interface FileRoutesById {
   '/_authenticated/teams': typeof AuthenticatedTeamsRoute
   '/_authenticated/admin/billing-cutoffs': typeof AuthenticatedAdminBillingCutoffsRoute
   '/_authenticated/admin/billings': typeof AuthenticatedAdminBillingsRoute
+  '/_authenticated/admin/feedback': typeof AuthenticatedAdminFeedbackRoute
   '/_authenticated/admin/payments': typeof AuthenticatedAdminPaymentsRoute
   '/_authenticated/admin/sales-confirm': typeof AuthenticatedAdminSalesConfirmRoute
   '/_authenticated/admin/users': typeof AuthenticatedAdminUsersRoute
@@ -219,6 +229,7 @@ export interface FileRouteTypes {
     | '/teams'
     | '/admin/billing-cutoffs'
     | '/admin/billings'
+    | '/admin/feedback'
     | '/admin/payments'
     | '/admin/sales-confirm'
     | '/admin/users'
@@ -240,6 +251,7 @@ export interface FileRouteTypes {
     | '/teams'
     | '/admin/billing-cutoffs'
     | '/admin/billings'
+    | '/admin/feedback'
     | '/admin/payments'
     | '/admin/sales-confirm'
     | '/admin/users'
@@ -262,6 +274,7 @@ export interface FileRouteTypes {
     | '/_authenticated/teams'
     | '/_authenticated/admin/billing-cutoffs'
     | '/_authenticated/admin/billings'
+    | '/_authenticated/admin/feedback'
     | '/_authenticated/admin/payments'
     | '/_authenticated/admin/sales-confirm'
     | '/_authenticated/admin/users'
@@ -405,6 +418,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedAdminPaymentsRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/_authenticated/admin/feedback': {
+      id: '/_authenticated/admin/feedback'
+      path: '/admin/feedback'
+      fullPath: '/admin/feedback'
+      preLoaderRoute: typeof AuthenticatedAdminFeedbackRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
     '/_authenticated/admin/billings': {
       id: '/_authenticated/admin/billings'
       path: '/admin/billings'
@@ -448,6 +468,7 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedTeamsRoute: typeof AuthenticatedTeamsRoute
   AuthenticatedAdminBillingCutoffsRoute: typeof AuthenticatedAdminBillingCutoffsRoute
   AuthenticatedAdminBillingsRoute: typeof AuthenticatedAdminBillingsRoute
+  AuthenticatedAdminFeedbackRoute: typeof AuthenticatedAdminFeedbackRoute
   AuthenticatedAdminPaymentsRoute: typeof AuthenticatedAdminPaymentsRoute
   AuthenticatedAdminSalesConfirmRoute: typeof AuthenticatedAdminSalesConfirmRoute
   AuthenticatedAdminUsersRoute: typeof AuthenticatedAdminUsersRoute
@@ -464,6 +485,7 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedTeamsRoute: AuthenticatedTeamsRoute,
   AuthenticatedAdminBillingCutoffsRoute: AuthenticatedAdminBillingCutoffsRoute,
   AuthenticatedAdminBillingsRoute: AuthenticatedAdminBillingsRoute,
+  AuthenticatedAdminFeedbackRoute: AuthenticatedAdminFeedbackRoute,
   AuthenticatedAdminPaymentsRoute: AuthenticatedAdminPaymentsRoute,
   AuthenticatedAdminSalesConfirmRoute: AuthenticatedAdminSalesConfirmRoute,
   AuthenticatedAdminUsersRoute: AuthenticatedAdminUsersRoute,

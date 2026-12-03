@@ -1806,11 +1806,8 @@ function BillingComposePage() {
         toast.info("당월 이후 달은 매출 세금계산서 작성일자로 넣을 수 없어 발행예정으로 넣었습니다");
       }
     }
-    const hasExplicitSelection = salesBillingIds.size > 0;
-    const currentTargets = hasExplicitSelection
-      ? [...salesBillingIds]
-      : payeeStepEntries.map((entry) => entry.id);
-    const unbilledTargets: Invoice[] = [];
+    const currentTargets = [...salesBillingIds];
+    const unbilledTargets = unbilledInvoices.filter((inv) => selectedUnbilledIds.has(inv.id));
     if (currentTargets.length === 0 && unbilledTargets.length === 0) {
       if (!options?.quiet) toast.error("청구할 항목을 선택하세요");
       return;
@@ -1828,10 +1825,20 @@ function BillingComposePage() {
       }
     }
     const combinedCount = currentTargets.length + unbilledTargets.length;
+    const unbilledEntries: SelectedEntry[] = unbilledTargets.map((invoice) => ({
+      kind: "invoice" as const,
+      id: invoice.id,
+      invoice,
+    }));
     const allocatedAmounts =
       scheduled || amount == null
         ? null
-        : allocateSalesBillingAmounts(currentTargets, amount, sortedSelectedEntries, invoiceWfAmounts);
+        : allocateSalesBillingAmounts(
+            [...currentTargets, ...unbilledTargets.map((inv) => inv.id)],
+            amount,
+            [...sortedSelectedEntries, ...unbilledEntries],
+            invoiceWfAmounts,
+          );
 
     if (currentTargets.length > 1) {
       const groupId = `sales:${Date.now()}:${currentTargets.join(",")}`;
@@ -1881,7 +1888,9 @@ function BillingComposePage() {
       const nextAmounts = { ...plannedSalesAmounts };
       const nextMonths = { ...plannedBillingMonths };
       for (const inv of unbilledTargets) {
-        const salesAmount = scheduled ? invoicePurchaseGrandTotal(inv, invoiceWfAmounts) : amount!;
+        const salesAmount = scheduled
+          ? invoicePurchaseGrandTotal(inv, invoiceWfAmounts)
+          : allocatedAmounts?.get(inv.id) ?? amount!;
         nextDates[inv.id] = issueDate;
         nextAmounts[inv.id] = String(salesAmount);
         if (plannedMonth) nextMonths[inv.id] = plannedMonth;
@@ -1933,7 +1942,7 @@ function BillingComposePage() {
 
   /** "반영" 버튼: 체크한 건에 입력한 청구일자·청구금액을 적용 */
   async function handleApplySalesBilling() {
-    if (salesBillingIds.size === 0) {
+    if (salesBillingIds.size === 0 && selectedUnbilledIds.size === 0) {
       toast.error("매출 세금계산서 작성일자를 반영할 건을 먼저 체크하세요");
       return;
     }
@@ -2036,6 +2045,9 @@ function BillingComposePage() {
     }
     for (const entry of payeeStepEntries) {
       if (entry.kind === "invoice") syncInvoicePayeeToWf(next, entry.id);
+    }
+    for (const inv of unbilledInvoices) {
+      next[inv.id] = lines[inv.id] ?? buildLine(inv);
     }
     setLines(next);
   }
@@ -2146,6 +2158,7 @@ function BillingComposePage() {
   function updateLine(entryId: string, patch: Partial<ComposeLine>) {
     setLines((prev) => {
       const entry = sortedSelectedEntries.find((e) => e.id === entryId);
+      const unbilled = unbilledInvoices.find((inv) => inv.id === entryId);
       const base =
         prev[entryId] ??
         (entry?.kind === "invoice"
@@ -2154,7 +2167,9 @@ function BillingComposePage() {
             ? buildLineFromFireInsurance(entry.item)
             : entry?.kind === "wf_cost"
               ? buildLineFromWfCost(entry.item)
-              : null);
+              : unbilled
+                ? buildLine(unbilled)
+                : null);
       if (!base) return prev;
       const next = { ...prev, [entryId]: { ...base, ...patch } };
       if (!isFireInsuranceEntryId(entryId) && !isWfCostEntryId(entryId) && Number(invoiceWfAmounts[entryId] || 0) > 0) {
@@ -2917,6 +2932,22 @@ function BillingComposePage() {
     qc.invalidateQueries({ queryKey: ["purchase_invoices"] });
   }
 
+  async function commitUnbilledSalesDate(invoiceId: string, raw: string) {
+    const trimmed = raw.trim();
+    if (trimmed === SALES_INVOICE_ISSUE_SCHEDULED || trimmed === "발행예정") {
+      setUnbilledSalesDates((prev) => ({ ...prev, [invoiceId]: SALES_INVOICE_ISSUE_SCHEDULED }));
+      return;
+    }
+    let value = fullDateFinal(trimmed);
+    if (isFutureMonthSalesDate(value)) {
+      value = SALES_INVOICE_ISSUE_SCHEDULED;
+      toast.info("당월 이후 달은 매출 세금계산서 작성일자로 넣을 수 없어 발행예정으로 넣었습니다");
+    }
+    setUnbilledSalesDates((prev) => ({ ...prev, [invoiceId]: value }));
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return;
+    await updatePlannedBillingMonth(invoiceId, value.slice(0, 7));
+  }
+
   async function applyBulkUnbilledPlannedMonth() {
     if (!bulkUnbilledPlannedMonth) {
       toast.error("청구 예정월을 선택하세요");
@@ -3411,6 +3442,385 @@ function BillingComposePage() {
           </Table>
         </div>
       </div>
+  );
+
+  function unbilledPayeeCells(invoiceId: string) {
+    const invoice = unbilledInvoices.find((inv) => inv.id === invoiceId);
+    if (!invoice) return null;
+    const line = lines[invoiceId] ?? buildLine(invoice);
+    const payeeKind = line.payee_kind ?? "supplier";
+    const selectedAccount = line.payee_kind === "ops" ? accounts.find((a) => a.id === line.payee_account_id) : undefined;
+    const payeeBankName = resolvePayeeBankName(line, selectedAccount, banks);
+    return (
+      <>
+        <TableCell className="align-middle border-l border-border bg-amber-50/80 text-center hover:bg-amber-50/80 dark:bg-amber-950/25">
+          <Select
+            value={payeeKind}
+            onValueChange={(v) => {
+              const kind = v as "supplier" | "ops";
+              updateLine(invoiceId, {
+                payee_kind: kind,
+                payee_account_id: null,
+                payee_bank_name: null,
+                payee_account_number: null,
+                payee_account_holder: null,
+                payment_type: kind === "ops" ? "virtual_account" : "direct",
+              });
+            }}
+          >
+            <SelectTrigger className="h-9 w-[96px] bg-white">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="supplier">매입처</SelectItem>
+              <SelectItem value="ops">옵스</SelectItem>
+            </SelectContent>
+          </Select>
+        </TableCell>
+        <TableCell className="align-middle bg-amber-50/80 hover:bg-amber-50/80 dark:bg-amber-950/25">
+          {payeeKind === "ops" ? (
+            <div className="flex h-9 items-center justify-center rounded-md border bg-white px-2 text-sm">
+              {VIRTUAL_ACCOUNT_BANK}
+            </div>
+          ) : (
+            <BankSelect
+              banks={banks}
+              showAdd={false}
+              className="h-9 w-full min-w-[120px] bg-white"
+              value={payeeBankName}
+              onChange={(bankName) =>
+                updateLine(invoiceId, {
+                  payee_kind: "supplier",
+                  payee_bank_name: bankName,
+                  payee_account_number: null,
+                  payee_account_holder: null,
+                  payee_account_id: null,
+                  payment_type: "direct",
+                })
+              }
+            />
+          )}
+        </TableCell>
+        <TableCell className="align-middle bg-amber-50/80 hover:bg-amber-50/80 dark:bg-amber-950/25">
+          {payeeKind === "ops" ? (
+            <VirtualAccountPicker
+              value={line.payee_account_id}
+              accounts={virtualAccounts}
+              onPick={(id) =>
+                updateLine(invoiceId, {
+                  payee_kind: "ops",
+                  payee_account_id: id,
+                  payee_bank_name: null,
+                  payee_account_number: null,
+                  payee_account_holder: null,
+                  payment_type: "virtual_account",
+                })
+              }
+            />
+          ) : (
+            <Input
+              className="h-9 bg-white text-sm tabular-nums"
+              placeholder="계좌번호"
+              value={formatAccountNumber(payeeBankName, line.payee_account_number)}
+              disabled={!payeeBankName}
+              onChange={(e) =>
+                updateLine(invoiceId, {
+                  payee_kind: "supplier",
+                  payee_account_number: e.target.value.replace(/\D/g, ""),
+                  payment_type: "direct",
+                })
+              }
+            />
+          )}
+        </TableCell>
+        <TableCell className="align-middle bg-amber-50/80 hover:bg-amber-50/80 dark:bg-amber-950/25">
+          {payeeKind === "ops" ? (
+            <div className="flex h-9 items-center justify-center rounded-md border bg-white px-2 text-sm">
+              관세법인한주
+            </div>
+          ) : (
+            <Input
+              className="h-9 bg-white text-sm"
+              placeholder="예금주명"
+              value={line.payee_account_holder ?? ""}
+              disabled={!payeeBankName}
+              onChange={(e) =>
+                updateLine(invoiceId, {
+                  payee_kind: "supplier",
+                  payee_account_holder: e.target.value,
+                  payment_type: "direct",
+                })
+              }
+            />
+          )}
+        </TableCell>
+      </>
+    );
+  }
+
+  const unbilledPayeeSection = (
+    <div className="scroll-mt-28 space-y-3 rounded-2xl border border-red-200 bg-red-50/80 dark:border-red-900 dark:bg-red-950/30 p-4">
+      <div>
+        <h3 className="text-sm font-semibold text-red-950 dark:text-red-100">
+          미청구 내역 {unbilledInvoiceStats.count}건
+        </h3>
+        <p className="text-sm text-muted-foreground mt-1">
+          청구서는 제출했지만 매출 청구일자가 확정되지 않은 건입니다.
+        </p>
+      </div>
+      <div className="rounded-xl border border-red-200/80 bg-red-50/50 dark:bg-red-950/20">
+        <Table className={COMPOSE_TABLE_FREEZE} containerClassName={`${COMPOSE_TABLE_SCROLL} rounded-xl`}>
+          <TableHeader className={`${COMPOSE_TH_STICKY} [&_th]:bg-red-100 dark:[&_th]:bg-red-950`}>
+            <TableRow className="bg-red-100 hover:bg-red-100 dark:bg-red-950 dark:hover:bg-red-950">
+              <TableHead rowSpan={2} className="w-12 text-center align-middle whitespace-nowrap">
+                {unbilledInvoices.length > 0 ? (
+                  <Checkbox
+                    checked={unbilledInvoices.every((inv) => selectedUnbilledIds.has(inv.id))}
+                    onCheckedChange={(v) => toggleSelectAllUnbilled(v === true)}
+                    aria-label="미청구 내역 전체 선택"
+                  />
+                ) : null}
+              </TableHead>
+              <TableHead rowSpan={2} className="w-10 text-center align-middle whitespace-nowrap">연번</TableHead>
+              <TableHead rowSpan={2} className="text-center align-middle whitespace-nowrap">작성일</TableHead>
+              <TableHead rowSpan={2} className="text-center align-middle whitespace-nowrap">공급자</TableHead>
+              <TableHead rowSpan={2} className="text-center align-middle min-w-[110px] whitespace-nowrap">공급가액</TableHead>
+              <TableHead rowSpan={2} className="text-center align-middle min-w-[100px] whitespace-nowrap">세액</TableHead>
+              <TableHead rowSpan={2} className="text-center align-middle min-w-[120px] whitespace-nowrap">총합계(대납비용 포함)</TableHead>
+              <TableHead colSpan={4} className="border-l border-border bg-amber-100 text-center font-semibold whitespace-nowrap dark:bg-amber-950">
+                지급처
+              </TableHead>
+            </TableRow>
+            <TableRow className="bg-red-100 hover:bg-red-100 dark:bg-red-950 dark:hover:bg-red-950">
+              <TableHead className="min-w-[120px] border-l border-border bg-amber-100 text-center font-semibold whitespace-nowrap dark:bg-amber-950">구분</TableHead>
+              <TableHead className="min-w-[150px] bg-amber-100 font-semibold text-center whitespace-nowrap dark:bg-amber-950">은행</TableHead>
+              <TableHead className="min-w-[200px] bg-amber-100 font-semibold text-center whitespace-nowrap dark:bg-amber-950">계좌번호</TableHead>
+              <TableHead className="min-w-[180px] bg-amber-100 font-semibold text-center whitespace-nowrap dark:bg-amber-950">예금주명</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {unbilledInvoiceStats.count === 0 && (
+              <TableRow>
+                <TableCell colSpan={11} className="py-6 text-center text-sm text-muted-foreground whitespace-nowrap">
+                  미청구 건이 없습니다.
+                </TableCell>
+              </TableRow>
+            )}
+            {scheduledUnbilledRows.map((row, idx) => {
+              const wfAmount = row.purchaseInvoiceId ? Number(invoiceWfAmounts[row.purchaseInvoiceId] || 0) : 0;
+              return (
+                <TableRow key={`payee-scheduled-${row.id}`} className="h-[68px] bg-red-50/70 dark:bg-red-950/25">
+                  <TableCell className="text-center whitespace-nowrap" />
+                  <TableCell className="text-center text-muted-foreground whitespace-nowrap">{idx + 1}</TableCell>
+                  <TableCell className="text-center tabular-nums whitespace-nowrap">{formatIssueDate(row.issueDate)}</TableCell>
+                  <TableCell className="font-medium text-center whitespace-nowrap">
+                    <div className="truncate" title={row.supplierName}>{row.supplierName}</div>
+                    <div className="truncate text-xs text-muted-foreground">{formatBusinessNo(row.supplierBusinessNo) || "-"}</div>
+                  </TableCell>
+                  <TableCell className="text-center tabular-nums whitespace-nowrap">{formatKRW(row.supply)}</TableCell>
+                  <TableCell className="text-center tabular-nums whitespace-nowrap">{formatKRW(row.vat)}</TableCell>
+                  <TableCell className="text-center tabular-nums font-semibold whitespace-nowrap">{formatKRW(row.total + wfAmount)}</TableCell>
+                  <TableCell colSpan={4} className="border-l border-border text-center text-sm text-muted-foreground">발행예정</TableCell>
+                </TableRow>
+              );
+            })}
+            {unbilledInvoices.map((inv, idx) => (
+              <TableRow
+                key={`payee-unbilled-${inv.id}`}
+                className={`h-[68px] bg-red-50/70 dark:bg-red-950/25 ${selectedUnbilledIds.has(inv.id) ? "bg-red-100/90 dark:bg-red-900/40" : ""}`}
+              >
+                <TableCell className="text-center whitespace-nowrap">
+                  <Checkbox
+                    checked={selectedUnbilledIds.has(inv.id)}
+                    onCheckedChange={(v) => toggleUnbilledInvoice(inv.id, v === true)}
+                    aria-label={`${inv.supplier_name} 미청구 내역 선택`}
+                  />
+                </TableCell>
+                <TableCell className="text-center text-muted-foreground whitespace-nowrap">
+                  {scheduledUnbilledRows.length + idx + 1}
+                </TableCell>
+                <TableCell className="text-center tabular-nums whitespace-nowrap">{formatIssueDate(inv.issue_date)}</TableCell>
+                <TableCell className="font-medium text-center whitespace-nowrap">
+                  <div className="truncate" title={inv.supplier_name}>{inv.supplier_name}</div>
+                  <div className="truncate text-xs text-muted-foreground">{formatBusinessNo(inv.supplier_business_no) || "-"}</div>
+                </TableCell>
+                <TableCell className="text-center tabular-nums whitespace-nowrap">{formatKRW(inv.supply_amount)}</TableCell>
+                <TableCell className="text-center tabular-nums whitespace-nowrap">{formatKRW(inv.vat_amount)}</TableCell>
+                <TableCell className="text-center tabular-nums font-semibold whitespace-nowrap">
+                  {formatKRW(invoicePurchaseGrandTotal(inv, invoiceWfAmounts))}
+                </TableCell>
+                {unbilledPayeeCells(inv.id)}
+              </TableRow>
+            ))}
+          </TableBody>
+          {unbilledInvoiceStats.count > 0 && (
+            <TableFooter className="bg-muted">
+              <TableRow className="h-11 bg-muted hover:bg-muted border-t-2">
+                <TableCell colSpan={4} className="text-center whitespace-nowrap">합계 · {unbilledInvoiceStats.count}건</TableCell>
+                <TableCell className="text-center tabular-nums whitespace-nowrap">{formatKRW(unbilledInvoiceStats.supply)}</TableCell>
+                <TableCell className="text-center tabular-nums whitespace-nowrap">{formatKRW(unbilledInvoiceStats.vat)}</TableCell>
+                <TableCell className="text-center tabular-nums whitespace-nowrap">{formatKRW(unbilledInvoiceStats.total)}</TableCell>
+                <TableCell colSpan={4} />
+              </TableRow>
+            </TableFooter>
+          )}
+        </Table>
+      </div>
+    </div>
+  );
+
+  const unbilledConfirmSection = (
+    <div className="scroll-mt-28 space-y-3 rounded-2xl border border-red-200 bg-red-50/80 dark:border-red-900 dark:bg-red-950/30 p-4">
+      <div>
+        <h3 className="text-sm font-semibold text-red-950 dark:text-red-100">
+          미청구 내역 {unbilledInvoiceStats.count}건
+        </h3>
+        <p className="text-sm text-muted-foreground mt-1">
+          아래 작성일자를 넣거나, 선택한 뒤 청구에서 반영할 수 있습니다.
+        </p>
+      </div>
+      <div className="rounded-xl border border-red-200/80 bg-red-50/50 dark:bg-red-950/20">
+        <Table className={COMPOSE_TABLE_FREEZE} containerClassName={`${COMPOSE_TABLE_SCROLL} rounded-xl`}>
+          <TableHeader className={`${COMPOSE_TH_STICKY} [&_th]:bg-red-100 dark:[&_th]:bg-red-950`}>
+            <TableRow className="bg-red-100 hover:bg-red-100 dark:bg-red-950 dark:hover:bg-red-950">
+              <TableHead className="w-10 text-center whitespace-nowrap">
+                {unbilledInvoices.length > 0 ? (
+                  <Checkbox
+                    checked={unbilledInvoices.every((inv) => selectedUnbilledIds.has(inv.id))}
+                    onCheckedChange={(v) => toggleSelectAllUnbilled(v === true)}
+                    aria-label="미청구 내역 전체 선택"
+                  />
+                ) : null}
+              </TableHead>
+              <TableHead className="w-14 text-center whitespace-nowrap">연번</TableHead>
+              <TableHead className="text-center whitespace-nowrap">작성일자</TableHead>
+              <TableHead className="text-center whitespace-nowrap">공급자</TableHead>
+              <TableHead className="text-center whitespace-nowrap">공급가액</TableHead>
+              <TableHead className="text-center whitespace-nowrap">세액</TableHead>
+              <TableHead className="text-center whitespace-nowrap">매입 총합계</TableHead>
+              <TableHead className="min-w-[14rem] text-center whitespace-nowrap">입금처</TableHead>
+              <TableHead className="min-w-[14rem] border-l border-border bg-amber-100 text-center font-semibold whitespace-nowrap dark:bg-amber-950">
+                매출 세금계산서 작성일자
+              </TableHead>
+              <TableHead className="min-w-[12rem] bg-amber-100 text-center font-semibold whitespace-nowrap dark:bg-amber-950">
+                계산서 합계금액
+              </TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {unbilledInvoiceStats.count === 0 && (
+              <TableRow>
+                <TableCell colSpan={10} className="py-6 text-center text-sm text-muted-foreground whitespace-nowrap">
+                  미청구 건이 없습니다.
+                </TableCell>
+              </TableRow>
+            )}
+            {scheduledUnbilledRows.map((row, idx) => {
+              const wfAmount = row.purchaseInvoiceId ? Number(invoiceWfAmounts[row.purchaseInvoiceId] || 0) : 0;
+              return (
+                <TableRow key={`confirm-scheduled-${row.id}`} className="h-[60px] bg-red-50/70 dark:bg-red-950/25">
+                  <TableCell className="text-center whitespace-nowrap" />
+                  <TableCell className="text-center text-muted-foreground whitespace-nowrap">{idx + 1}</TableCell>
+                  <TableCell className="text-center tabular-nums whitespace-nowrap">{formatIssueDate(row.issueDate)}</TableCell>
+                  <TableCell className="font-medium text-center whitespace-nowrap">
+                    <div className="truncate" title={row.supplierName}>{row.supplierName}</div>
+                    <div className="truncate text-xs text-muted-foreground">{formatBusinessNo(row.supplierBusinessNo) || "-"}</div>
+                  </TableCell>
+                  <TableCell className="text-center tabular-nums whitespace-nowrap">{formatKRW(row.supply)}</TableCell>
+                  <TableCell className="text-center tabular-nums whitespace-nowrap">{formatKRW(row.vat)}</TableCell>
+                  <TableCell className="text-center tabular-nums font-semibold whitespace-nowrap">{formatKRW(row.total + wfAmount)}</TableCell>
+                  <TableCell className="text-center text-sm text-muted-foreground">-</TableCell>
+                  <TableCell className="border-l border-border bg-amber-50/80 text-center font-medium text-red-800 dark:bg-amber-950/25 dark:text-red-200">
+                    발행예정
+                  </TableCell>
+                  <TableCell className="bg-amber-50/80 text-center dark:bg-amber-950/25">-</TableCell>
+                </TableRow>
+              );
+            })}
+            {unbilledInvoices.map((inv, idx) => {
+              const line = lines[inv.id];
+              const account = accounts.find((a) => a.id === line?.payee_account_id);
+              const dateValue = unbilledSalesDates[inv.id] ?? "";
+              const amountValue = plannedSalesForInvoice(inv);
+              return (
+                <TableRow
+                  key={`confirm-unbilled-${inv.id}`}
+                  className={`h-[60px] bg-red-50/70 dark:bg-red-950/25 ${selectedUnbilledIds.has(inv.id) ? "bg-red-100/90 dark:bg-red-900/40" : ""}`}
+                >
+                  <TableCell className="text-center whitespace-nowrap">
+                    <Checkbox
+                      checked={selectedUnbilledIds.has(inv.id)}
+                      onCheckedChange={(v) => toggleUnbilledInvoice(inv.id, v === true)}
+                      aria-label={`${inv.supplier_name} 미청구 내역 선택`}
+                    />
+                  </TableCell>
+                  <TableCell className="text-center text-muted-foreground whitespace-nowrap">
+                    {scheduledUnbilledRows.length + idx + 1}
+                  </TableCell>
+                  <TableCell className="text-center tabular-nums whitespace-nowrap">{formatIssueDate(inv.issue_date)}</TableCell>
+                  <TableCell className="font-medium text-center whitespace-nowrap">
+                    <div className="truncate" title={inv.supplier_name}>{inv.supplier_name}</div>
+                    <div className="truncate text-xs text-muted-foreground">{formatBusinessNo(inv.supplier_business_no) || "-"}</div>
+                  </TableCell>
+                  <TableCell className="text-center tabular-nums whitespace-nowrap">{formatKRW(inv.supply_amount)}</TableCell>
+                  <TableCell className="text-center tabular-nums whitespace-nowrap">{formatKRW(inv.vat_amount)}</TableCell>
+                  <TableCell className="text-center tabular-nums font-semibold whitespace-nowrap">
+                    {formatKRW(invoicePurchaseGrandTotal(inv, invoiceWfAmounts))}
+                  </TableCell>
+                  <TableCell className="text-center text-sm">
+                    {line ? formatPayeeLineForDisplay(line, account) : "-"}
+                  </TableCell>
+                  <TableCell className="border-l border-border bg-amber-50/80 px-2 dark:bg-amber-950/25">
+                    <Input
+                      type="text"
+                      inputMode="numeric"
+                      placeholder="년-월-일"
+                      className="h-9 mx-auto w-[140px] bg-background text-center tabular-nums"
+                      value={dateValue === SALES_INVOICE_ISSUE_SCHEDULED ? "발행예정" : dateValue}
+                      onChange={(e) => {
+                        const next = fullDateFromTyping(e.target.value);
+                        setUnbilledSalesDates((prev) => ({ ...prev, [inv.id]: next }));
+                      }}
+                      onBlur={(e) => {
+                        const typed = e.target.value;
+                        void commitUnbilledSalesDate(
+                          inv.id,
+                          typed === "발행예정" ? SALES_INVOICE_ISSUE_SCHEDULED : typed,
+                        );
+                      }}
+                    />
+                  </TableCell>
+                  <TableCell className="bg-amber-50/80 px-2 dark:bg-amber-950/25">
+                    <Input
+                      inputMode="numeric"
+                      className="h-9 mx-auto w-[140px] bg-background text-right font-semibold tabular-nums"
+                      placeholder="금액"
+                      value={formatAmountInput(amountValue)}
+                      onChange={(e) => {
+                        const raw = e.target.value.replace(/[^\d.]/g, "");
+                        setPlannedSalesAmounts((prev) => ({ ...prev, [inv.id]: raw }));
+                      }}
+                      onBlur={(e) => void updatePlannedSalesAmount(inv.id, e.target.value.replace(/[^\d.]/g, ""))}
+                    />
+                  </TableCell>
+                </TableRow>
+              );
+            })}
+          </TableBody>
+          {unbilledInvoiceStats.count > 0 && (
+            <TableFooter className="bg-muted">
+              <TableRow className="h-11 bg-muted hover:bg-muted border-t-2">
+                <TableCell colSpan={4} className="text-center whitespace-nowrap">합계 · {unbilledInvoiceStats.count}건</TableCell>
+                <TableCell className="text-center tabular-nums whitespace-nowrap">{formatKRW(unbilledInvoiceStats.supply)}</TableCell>
+                <TableCell className="text-center tabular-nums whitespace-nowrap">{formatKRW(unbilledInvoiceStats.vat)}</TableCell>
+                <TableCell className="text-center tabular-nums whitespace-nowrap">{formatKRW(unbilledInvoiceStats.total)}</TableCell>
+                <TableCell colSpan={3} />
+              </TableRow>
+            </TableFooter>
+          )}
+        </Table>
+      </div>
+    </div>
   );
 
   if (!draftHydrated) {
@@ -4292,6 +4702,7 @@ function BillingComposePage() {
               </div>
             </>
           )}
+          {unbilledPayeeSection}
           </div>
           <div className="shrink-0 bg-background pb-8 pt-3">
           <StepMoveBar
@@ -4462,6 +4873,8 @@ function BillingComposePage() {
                 </Table>
               </div>
 
+              {unbilledConfirmSection}
+
               <div className="rounded-2xl border border-amber-200 bg-amber-100 p-5 dark:border-amber-900 dark:bg-amber-950">
               <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
                 <div className="text-sm font-semibold whitespace-nowrap">청구</div>
@@ -4524,12 +4937,13 @@ function BillingComposePage() {
                 <Button
                   type="button"
                   className="h-10"
-                  disabled={salesBillingIds.size === 0}
+                  disabled={salesBillingIds.size === 0 && selectedUnbilledIds.size === 0}
                   onClick={() => void handleApplySalesBilling()}
                 >
                   <Check className="size-4" />
                   반영
-                  {salesBillingIds.size > 0 && ` (${salesBillingIds.size}건)`}
+                  {salesBillingIds.size + selectedUnbilledIds.size > 0 &&
+                    ` (${salesBillingIds.size + selectedUnbilledIds.size}건)`}
                 </Button>
               </div>
               </div>
