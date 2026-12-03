@@ -100,9 +100,18 @@ export function missingOcrFireInsuranceFields(inv: OcrInvoiceItem): OcrFireRequi
   return missing;
 }
 
+/** 빈 장·잡음. 필수 항목이 거의 없으면 계산서가 아니라 스캔 공백으로 본다. */
+export function isSparseOcrInvoice(inv: OcrInvoiceItem): boolean {
+  if (isOcrFireInsurance(inv)) {
+    return missingOcrFireInsuranceFields(inv).length >= 2 && fireInsuranceAmount(inv) === null;
+  }
+  return missingOcrRequiredFields(inv).length >= 5;
+}
+
 export function collectOcrRequiredFieldIssues(invoices: OcrInvoiceItem[]): OcrRequiredFieldIssue[] {
   const issues: OcrRequiredFieldIssue[] = [];
   invoices.forEach((inv, index) => {
+    if (isSparseOcrInvoice(inv)) return;
     if (isOcrFireInsurance(inv)) {
       if (isZeroAmountFireInsurance(inv)) return;
       const missing = missingOcrFireInsuranceFields(inv);

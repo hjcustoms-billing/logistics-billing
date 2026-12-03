@@ -6,17 +6,30 @@
  * 이미지로 보내면 정상적으로 읽힌다.
  *
  * 다만 케이엘넷 로지스빌(OZ Report)처럼 한글 폰트(바탕·굴림)를 파일에 넣지 않은 PDF는
- * 브라우저에서 이미지로 바꾸면 글자가 사라지고 도장만 남는다. 이런 파일은 빈 배열을 돌려
- * 원본 PDF를 AI에 그대로 보내게 한다.
+ * 브라우저에서 이미지로 바꾸면 글자가 사라지고 도장만 남는다. 이런 파일은 이미지 없이
+ * 글자만 뽑아 보낸다.
+ *
+ * 한 파일에 계산서가 여러 장인 경우(복합기 스캔 등)는 페이지를 나눠 OCR한다.
  */
-const MAX_PAGES = 8;
 const TARGET_LONG_SIDE = 2000;
+
+/** 한 번 OCR 요청에 넣는 페이지 수. 여러 장을 한꺼번에 보내면 상호·금액이 섞인다. */
+export const OCR_PAGES_PER_REQUEST = 1;
 
 function usesUnembeddedCidFonts(data: Uint8Array) {
   const latin = new TextDecoder("latin1").decode(data);
   const hasCid = /\/CIDFontType\d/.test(latin);
   const embedded = (latin.match(/\/FontFile(?:2|3)?\b/g) ?? []).length;
   return hasCid && embedded === 0;
+}
+
+function uint8ToBase64(data: Uint8Array) {
+  let binary = "";
+  const chunk = 0x8000;
+  for (let i = 0; i < data.length; i += chunk) {
+    binary += String.fromCharCode(...data.subarray(i, i + chunk));
+  }
+  return btoa(binary);
 }
 
 async function loadPdf(data: Uint8Array) {
@@ -30,52 +43,85 @@ async function loadPdf(data: Uint8Array) {
   });
 }
 
+export type PdfOcrDocument = {
+  pageCount: number;
+  skipRaster: boolean;
+  nativeBase64: string;
+  pageText: (pageNumber: number) => Promise<string>;
+  renderPage: (pageNumber: number) => Promise<string | null>;
+  destroy: () => Promise<void>;
+};
+
+export async function openPdfForOcr(file: File): Promise<PdfOcrDocument> {
+  const data = new Uint8Array(await file.arrayBuffer());
+  const skipRaster = usesUnembeddedCidFonts(data);
+  const loadingTask = await loadPdf(data);
+  const pdf = await loadingTask.promise;
+  return {
+    pageCount: pdf.numPages,
+    skipRaster,
+    nativeBase64: skipRaster ? uint8ToBase64(data) : "",
+    async pageText(pageNumber) {
+      const page = await pdf.getPage(pageNumber);
+      try {
+        const content = await page.getTextContent();
+        return content.items.map((item) => ("str" in item ? item.str : "")).join("").trim();
+      } finally {
+        page.cleanup();
+      }
+    },
+    async renderPage(pageNumber) {
+      if (skipRaster) return null;
+      const page = await pdf.getPage(pageNumber);
+      try {
+        const base = page.getViewport({ scale: 1 });
+        const scale = Math.min(3, TARGET_LONG_SIDE / Math.max(base.width, base.height));
+        const viewport = page.getViewport({ scale });
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.ceil(viewport.width);
+        canvas.height = Math.ceil(viewport.height);
+        const ctx = canvas.getContext("2d");
+        if (!ctx) throw new Error("PDF를 이미지로 바꿀 수 없습니다");
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        await page.render({ canvas, canvasContext: ctx, viewport }).promise;
+        const jpeg = canvas.toDataURL("image/jpeg", 0.9).split(",")[1] ?? "";
+        canvas.width = 0;
+        canvas.height = 0;
+        return jpeg || null;
+      } finally {
+        page.cleanup();
+      }
+    },
+    async destroy() {
+      await loadingTask.destroy();
+    },
+  };
+}
+
 /** 폰트가 없는 로지스빌 PDF에서도 CMap으로 한글 글자를 뽑는다 */
 export async function extractPdfText(file: File): Promise<string> {
-  const data = new Uint8Array(await file.arrayBuffer());
-  const loadingTask = await loadPdf(data);
+  const doc = await openPdfForOcr(file);
   try {
-    const pdf = await loadingTask.promise;
     const parts: string[] = [];
-    const count = Math.min(pdf.numPages, MAX_PAGES);
-    for (let i = 1; i <= count; i++) {
-      const page = await pdf.getPage(i);
-      const content = await page.getTextContent();
-      parts.push(content.items.map((item) => ("str" in item ? item.str : "")).join(""));
-      page.cleanup();
-    }
+    for (let i = 1; i <= doc.pageCount; i++) parts.push(await doc.pageText(i));
     return parts.join("\n").trim();
   } finally {
-    await loadingTask.destroy();
+    await doc.destroy();
   }
 }
 
 export async function renderPdfToImages(file: File): Promise<string[]> {
-  const data = new Uint8Array(await file.arrayBuffer());
-  if (usesUnembeddedCidFonts(data)) return [];
-  const loadingTask = await loadPdf(data);
-  const pages: string[] = [];
+  const doc = await openPdfForOcr(file);
   try {
-    const pdf = await loadingTask.promise;
-    const count = Math.min(pdf.numPages, MAX_PAGES);
-    for (let i = 1; i <= count; i++) {
-      const page = await pdf.getPage(i);
-      const base = page.getViewport({ scale: 1 });
-      const scale = Math.min(3, TARGET_LONG_SIDE / Math.max(base.width, base.height));
-      const viewport = page.getViewport({ scale });
-      const canvas = document.createElement("canvas");
-      canvas.width = Math.ceil(viewport.width);
-      canvas.height = Math.ceil(viewport.height);
-      const ctx = canvas.getContext("2d");
-      if (!ctx) throw new Error("PDF를 이미지로 바꿀 수 없습니다");
-      ctx.fillStyle = "#ffffff";
-      ctx.fillRect(0, 0, canvas.width, canvas.height);
-      await page.render({ canvas, canvasContext: ctx, viewport }).promise;
-      pages.push(canvas.toDataURL("image/jpeg", 0.9).split(",")[1] ?? "");
-      page.cleanup();
+    if (doc.skipRaster) return [];
+    const pages: string[] = [];
+    for (let i = 1; i <= doc.pageCount; i++) {
+      const jpeg = await doc.renderPage(i);
+      if (jpeg) pages.push(jpeg);
     }
+    return pages;
   } finally {
-    await loadingTask.destroy();
+    await doc.destroy();
   }
-  return pages.filter(Boolean);
 }

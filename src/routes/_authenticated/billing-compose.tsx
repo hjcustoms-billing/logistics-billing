@@ -51,12 +51,13 @@ import {
 import {
   collectOcrRequiredFieldIssues,
   describeOcrRequiredFieldIssue,
+  isSparseOcrInvoice,
   splitOcrDocuments,
   type OcrRequiredFieldIssue,
 } from "@/lib/ocr-required-fields";
 import type { OcrInvoiceItem } from "@/lib/ocr.functions";
 import { fillMissingPartyNames } from "@/lib/ocr-party-fill";
-import { extractPdfText, renderPdfToImages } from "@/lib/pdf-to-images";
+import { OCR_PAGES_PER_REQUEST, openPdfForOcr } from "@/lib/pdf-to-images";
 import {
   OCR_MAX_FILE_BYTES,
   collectDroppedFiles,
@@ -151,13 +152,13 @@ type OcrBatchContext = {
   approvalIndex: Map<string, string>;
 };
 type OcrFileResult =
-  | { status: "registered"; added: number; fireCount: number }
-  | { status: "fire_only"; fireCount: number }
+  | { status: "registered"; added: number; fireCount: number; issues?: OcrRequiredFieldIssue[]; quotaExceeded?: boolean }
+  | { status: "fire_only"; fireCount: number; issues?: OcrRequiredFieldIssue[]; quotaExceeded?: boolean }
   | { status: "empty" }
   | { status: "zero_fire_only"; skipped: number }
   | { status: "failed"; message: string; quotaExceeded: boolean }
-  | { status: "required"; issues: OcrRequiredFieldIssue[] }
-  | { status: "warning"; pending: OcrPendingSupplierWarning; fireCount: number };
+  | { status: "required"; issues: OcrRequiredFieldIssue[]; added: number; fireCount: number; quotaExceeded?: boolean }
+  | { status: "warning"; pending: OcrPendingSupplierWarning; fireCount: number; issues?: OcrRequiredFieldIssue[]; quotaExceeded?: boolean };
 
 type Company = { id: string; name: string; type: string; business_no: string | null; is_active?: boolean };
 type Account = ComposeBankAccount;
@@ -2187,44 +2188,105 @@ function BillingComposePage() {
     return msg || "알 수 없는 오류가 발생했습니다.";
   }
 
+  async function recognizeOcrInvoices(
+    file: File,
+    mimeType: string,
+    onChunk?: (done: number, total: number) => void,
+  ): Promise<{ invoices: OcrInvoiceItem[]; quotaExceeded: boolean; error?: string }> {
+    if (mimeType !== "application/pdf") {
+      onChunk?.(0, 1);
+      const res = await callOcr({
+        data: { fileName: file.name, mimeType, base64: await fileToBase64(file) },
+      });
+      if (!res.ok) {
+        return { invoices: [], quotaExceeded: Boolean(res.quotaExceeded), error: res.error };
+      }
+      return { invoices: res.data.invoices, quotaExceeded: false };
+    }
+
+    const doc = await openPdfForOcr(file);
+    const invoices: OcrInvoiceItem[] = [];
+    try {
+      const total = Math.max(1, Math.ceil(doc.pageCount / OCR_PAGES_PER_REQUEST));
+      for (let chunk = 0; chunk < total; chunk++) {
+        onChunk?.(chunk, total);
+        const start = chunk * OCR_PAGES_PER_REQUEST + 1;
+        const end = Math.min(doc.pageCount, start + OCR_PAGES_PER_REQUEST - 1);
+        const texts: string[] = [];
+        const images: string[] = [];
+        for (let page = start; page <= end; page++) {
+          try {
+            const text = await doc.pageText(page);
+            if (text) texts.push(text);
+          } catch (err) {
+            console.warn("[OCR] PDF 글자 추출 실패", err);
+          }
+          try {
+            const jpeg = await doc.renderPage(page);
+            if (jpeg) images.push(jpeg);
+          } catch (err) {
+            console.warn("[OCR] PDF 이미지 변환 실패", err);
+          }
+        }
+        const extractedText = texts.join("\n").trim() || undefined;
+        const pages = images.length > 0 ? images : undefined;
+        const useNativePdf = !pages && doc.skipRaster && doc.pageCount <= OCR_PAGES_PER_REQUEST;
+        const res = await callOcr({
+          data: {
+            fileName: doc.pageCount > 1 ? `${file.name} (${start}-${end}/${doc.pageCount})` : file.name,
+            mimeType: pages ? "image/jpeg" : mimeType,
+            base64: useNativePdf ? doc.nativeBase64 : "",
+            pages,
+            extractedText,
+          },
+        });
+        if (!res.ok) {
+          if (res.quotaExceeded) {
+            return { invoices, quotaExceeded: true, error: res.error };
+          }
+          if (invoices.length === 0 && doc.pageCount <= OCR_PAGES_PER_REQUEST) {
+            return { invoices: [], quotaExceeded: false, error: res.error };
+          }
+          continue;
+        }
+        invoices.push(...res.data.invoices);
+      }
+    } finally {
+      await doc.destroy();
+    }
+    return { invoices: dedupeOcrInvoices(invoices), quotaExceeded: false };
+  }
+
   async function processOcrFile(
     file: File,
     quiet: boolean,
     stats: OcrBatchContext,
+    onChunk?: (done: number, total: number) => void,
   ): Promise<OcrFileResult> {
     const mimeType = resolveOcrMimeType(file) ?? "application/pdf";
-    // PDF는 글자 정보가 깨진 경우(상호 등이 안 읽힘)가 있어 눈에 보이는 모양 그대로 이미지로 바꿔 보낸다.
-    // 폰트가 안 들어 있는 로지스빌 PDF는 이미지로 바꾸면 글자가 사라지므로 원본+추출 글자를 보낸다.
-    let pages: string[] | undefined;
-    let extractedText: string | undefined;
-    if (mimeType === "application/pdf") {
-      try {
-        extractedText = (await extractPdfText(file)).trim() || undefined;
-      } catch (err) {
-        console.warn("[OCR] PDF 글자 추출 실패", err);
-      }
-      try {
-        const rendered = await renderPdfToImages(file);
-        if (rendered.length > 0) pages = rendered;
-      } catch (err) {
-        console.warn("[OCR] PDF 이미지 변환 실패, 원본 PDF로 시도합니다", err);
-      }
-    }
-    const base64 = pages ? "" : await fileToBase64(file);
-    const res = await callOcr({ data: { fileName: file.name, mimeType, base64, pages, extractedText } });
-    if (!res.ok) {
-      const quotaExceeded = Boolean(res.quotaExceeded);
+    const recognized = await recognizeOcrInvoices(file, mimeType, onChunk);
+    if (recognized.error && recognized.invoices.length === 0) {
+      const quotaExceeded = recognized.quotaExceeded;
       const message = quotaExceeded
         ? "AI 요청 한도에 도달했습니다. 잠시 후 다시 시도해주세요."
-        : res.error;
+        : recognized.error;
       return { status: "failed", message, quotaExceeded };
     }
+    if (recognized.quotaExceeded && recognized.invoices.length === 0) {
+      return {
+        status: "failed",
+        message: "AI 요청 한도에 도달했습니다. 잠시 후 다시 시도해주세요.",
+        quotaExceeded: true,
+      };
+    }
     // 사업자번호는 읽었는데 상호만 못 읽은 경우 번호로 상호를 채운다
-    const ocrInvoices = await fillMissingPartyNames(res.data.invoices);
+    const filled = await fillMissingPartyNames(recognized.invoices);
+    const ocrInvoices = filled.filter((inv) => !isSparseOcrInvoice(inv));
     const requiredIssues = collectOcrRequiredFieldIssues(ocrInvoices);
-    if (requiredIssues.length > 0) return { status: "required", issues: requiredIssues };
+    const issueIndexes = new Set(requiredIssues.map((issue) => issue.index));
+    const passing = ocrInvoices.filter((_, index) => !issueIndexes.has(index));
 
-    const { taxInvoices, fireInvoices, skippedZeroFire } = splitOcrDocuments(ocrInvoices);
+    const { taxInvoices, fireInvoices, skippedZeroFire } = splitOcrDocuments(passing);
     stats.zeroFireSkipped += skippedZeroFire;
     // 승인번호(발급번호)가 이미 목록에 있거나 앞서 읽은 파일과 같으면 경고 대상으로 모은다(등록은 막지 않음)
     for (const inv of taxInvoices) {
@@ -2245,7 +2307,19 @@ function BillingComposePage() {
     }
     const fireCount = fireInvoices.length > 0 ? registerFireInsuranceFromOcr(fireInvoices) : 0;
     if (taxInvoices.length === 0) {
-      if (fireCount > 0) return { status: "fire_only", fireCount };
+      if (requiredIssues.length > 0) {
+        return { status: "required", issues: requiredIssues, added: 0, fireCount, quotaExceeded: recognized.quotaExceeded };
+      }
+      if (fireCount > 0) {
+        return { status: "fire_only", fireCount, issues: requiredIssues, quotaExceeded: recognized.quotaExceeded };
+      }
+      if (recognized.quotaExceeded) {
+        return {
+          status: "failed",
+          message: "AI 요청 한도에 도달했습니다. 잠시 후 다시 시도해주세요.",
+          quotaExceeded: true,
+        };
+      }
       return skippedZeroFire > 0 ? { status: "zero_fire_only", skipped: skippedZeroFire } : { status: "empty" };
     }
     const rows = taxInvoices.map((inv) =>
@@ -2269,11 +2343,16 @@ function BillingComposePage() {
       return {
         status: "warning",
         fireCount,
+        issues: requiredIssues,
+        quotaExceeded: recognized.quotaExceeded,
         pending: { fileLabel: ocrFileLabel(file), file, warnings, rows, successMessage },
       };
     }
     const added = await registerInvoices(rows, successMessage, file, { quiet });
-    return { status: "registered", added, fireCount };
+    if (requiredIssues.length > 0) {
+      return { status: "required", issues: requiredIssues, added, fireCount, quotaExceeded: recognized.quotaExceeded };
+    }
+    return { status: "registered", added, fireCount, quotaExceeded: recognized.quotaExceeded };
   }
 
   async function handleOcrFiles(rawFiles: File[]) {
@@ -2315,10 +2394,16 @@ function BillingComposePage() {
     try {
       for (const [i, file] of files.entries()) {
         const label = ocrFileLabel(file);
-        if (batch) setOcrProgress({ done: i, total: files.length, current: label });
+        setOcrProgress({ done: i, total: files.length, current: label });
         let result: OcrFileResult;
         try {
-          result = await processOcrFile(file, batch, stats);
+          result = await processOcrFile(file, batch, stats, (pageDone, pageTotal) => {
+            setOcrProgress({
+              done: batch ? i : pageDone,
+              total: batch ? files.length : pageTotal,
+              current: pageTotal > 1 ? `${label} ${pageDone + 1}/${pageTotal}쪽` : label,
+            });
+          });
         } catch (err) {
           if (!batch) {
             toast.error("등록 실패", { description: registerErrorMessage(err) });
@@ -2332,10 +2417,14 @@ function BillingComposePage() {
           case "registered":
             invoiceCount += result.added;
             fireTotal += result.fireCount;
+            if (result.issues?.length) requiredErrors.push({ fileLabel: label, issues: result.issues });
+            if (result.quotaExceeded) quotaStoppedAt = i;
             break;
           case "fire_only":
             fireTotal += result.fireCount;
+            if (result.issues?.length) requiredErrors.push({ fileLabel: label, issues: result.issues });
             if (!batch) toast.success(`화재보험료 ${result.fireCount}건을 인식해 목록에 추가했습니다`);
+            if (result.quotaExceeded) quotaStoppedAt = i;
             break;
           case "zero_fire_only":
             if (!batch) toast.info(`보험료 0원인 화재보험료 ${result.skipped}건은 내역에 추가하지 않았습니다`);
@@ -2350,11 +2439,16 @@ function BillingComposePage() {
             if (result.quotaExceeded) quotaStoppedAt = i;
             break;
           case "required":
+            invoiceCount += result.added;
+            fireTotal += result.fireCount;
             requiredErrors.push({ fileLabel: label, issues: result.issues });
+            if (result.quotaExceeded) quotaStoppedAt = i;
             break;
           case "warning":
             fireTotal += result.fireCount;
             pendingWarnings.push(result.pending);
+            if (result.issues?.length) requiredErrors.push({ fileLabel: label, issues: result.issues });
+            if (result.quotaExceeded) quotaStoppedAt = i;
             break;
         }
         if (quotaStoppedAt !== null) break;
@@ -4554,9 +4648,7 @@ function BillingComposePage() {
                     ))}
                   </div>
                 )}
-                {ocrRequiredFieldErrors && ocrRequiredFieldErrors.length > 1 && (
-                  <p>위 파일들은 등록하지 않았습니다. 나머지 파일은 정상 처리되었습니다.</p>
-                )}
+                <p>위 건은 목록에 넣지 않았습니다. 같은 파일에서 읽힌 나머지 계산서는 등록됩니다.</p>
               </div>
             </AlertDialogDescription>
           </AlertDialogHeader>
@@ -5488,6 +5580,21 @@ function Row({
       </span>
     </div>
   );
+}
+
+function dedupeOcrInvoices(invoices: OcrInvoiceItem[]): OcrInvoiceItem[] {
+  const seen = new Set<string>();
+  const out: OcrInvoiceItem[] = [];
+  for (const inv of invoices) {
+    const approval = normalizeApprovalNo(inv.approval_no);
+    const key = approval
+      ? `a:${approval}`
+      : `c:${inv.supplier_name.trim()}|${inv.issue_date.trim()}|${inv.supply_amount ?? ""}|${inv.total_amount ?? ""}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(inv);
+  }
+  return out;
 }
 
 function fileToBase64(f: File): Promise<string> {

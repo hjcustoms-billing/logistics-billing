@@ -407,7 +407,8 @@ type OcrInvoiceItem = z.infer<typeof InvoiceItemSchema>;
 
 const OCR_PROMPT =
   "이 문서에 포함된 한국 매입 세금계산서와 화재보험료 영수증/납부확인서를 모두 찾아 각각 분리해 추출하세요. " +
-  "1장이면 invoices 배열에 1개, 여러 장이면 장마다 1개씩 넣으세요. " +
+  "1장이면 invoices 배열에 1개, 한 장에 여러 건이면 건마다 1개씩 넣으세요. " +
+  "서로 다른 계산서의 상호·사업자번호·금액·승인번호를 섞지 마세요. 빈 장·표지만 있으면 invoices는 빈 배열. " +
   "document_kind는 tax_invoice(전자세금계산서) 또는 fire_insurance(화재보험료 영수증·납입증명서·보세화물 화재보험 등) 중 하나로 넣으세요. " +
   "세금계산서: supplier_name·supplier_business_no는 **공급자**, recipient_name·recipient_business_no는 **공급받는자**, approval_no는 승인번호(발급번호)로, 하이픈 포함 숫자·문자 그대로 읽으세요. " +
   "화재보험료: supplier_name은 보험사/협회명, recipient_name은 납부자(관세법인한주 등), issue_date는 납부일/발행일, " +
@@ -492,28 +493,35 @@ async function parseTaxInvoice(input: unknown) {
   const data = OcrInputSchema.parse(input);
   const candidates = resolveOcrModels();
   const isPdf = data.mimeType === "application/pdf";
+  const hasPages = Boolean(data.pages?.length);
+  const hasFile = Boolean(data.base64);
+  if (!hasPages && !hasFile && !data.extractedText?.trim()) {
+    return { ok: false as const, error: "인식된 서류가 없습니다. 파일을 확인해 주세요." };
+  }
   const promptText = data.extractedText?.trim()
     ? `${OCR_PROMPT}\n\n아래는 PDF에서 추출한 글자입니다. 표 칸이 떨어져 있어도 이 글자를 우선해 공급자·공급받는자·금액·날짜·승인번호를 채우세요.\n${data.extractedText.trim()}`
     : OCR_PROMPT;
-  const userContent = data.pages?.length
+  const userContent = hasPages
     ? [
         { type: "text" as const, text: promptText },
-        ...data.pages.map((page) => ({ type: "image" as const, image: `data:image/jpeg;base64,${page}` })),
+        ...data.pages!.map((page) => ({ type: "image" as const, image: `data:image/jpeg;base64,${page}` })),
       ]
-    : isPdf
-      ? [
-          { type: "text" as const, text: promptText },
-          {
-            type: "file" as const,
-            data: `data:${data.mimeType};base64,${data.base64}`,
-            mediaType: data.mimeType,
-            filename: data.fileName,
-          },
-        ]
-      : [
-          { type: "text" as const, text: promptText },
-          { type: "image" as const, image: `data:${data.mimeType};base64,${data.base64}` },
-        ];
+    : hasFile
+      ? isPdf
+        ? [
+            { type: "text" as const, text: promptText },
+            {
+              type: "file" as const,
+              data: `data:${data.mimeType};base64,${data.base64}`,
+              mediaType: data.mimeType,
+              filename: data.fileName,
+            },
+          ]
+        : [
+            { type: "text" as const, text: promptText },
+            { type: "image" as const, image: `data:${data.mimeType};base64,${data.base64}` },
+          ]
+      : [{ type: "text" as const, text: promptText }];
 
   try {
     let output: { invoices: OcrInvoiceItem[] } | undefined;
