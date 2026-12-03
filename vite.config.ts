@@ -4,7 +4,18 @@
 //     componentTagger (dev-only), VITE_* env injection, @ path alias, React/TanStack dedupe,
 //     error logger plugins, and sandbox detection (port/host/strictPort).
 // You can pass additional config via defineConfig({ vite: { ... }, etc... }) if needed.
+import { cpSync, existsSync, mkdirSync } from "node:fs";
+import { resolve } from "node:path";
 import { defineConfig } from "@lovable.dev/vite-tanstack-config";
+
+function copyPdfjsWasm() {
+  const src = resolve("node_modules/pdfjs-dist/wasm");
+  const dest = resolve("public/pdfjs-wasm");
+  if (!existsSync(src)) return;
+  mkdirSync(dest, { recursive: true });
+  cpSync(src, dest, { recursive: true });
+}
+copyPdfjsWasm();
 
 export default defineConfig({
   // 카드척척과 같은 origin(localhost:8080)이면 localStorage/세션이 섞임 → 물류비 전용 포트

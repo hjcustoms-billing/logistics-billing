@@ -2358,7 +2358,7 @@ function BillingComposePage() {
         const start = chunk * OCR_PAGES_PER_REQUEST + 1;
         const end = Math.min(doc.pageCount, start + OCR_PAGES_PER_REQUEST - 1);
         const texts: string[] = [];
-        const images: string[] = [];
+        const images: { base64: string; mime: "image/jpeg" | "image/png" }[] = [];
         for (let page = start; page <= end; page++) {
           try {
             const text = await doc.pageText(page);
@@ -2368,44 +2368,50 @@ function BillingComposePage() {
           }
           if (!doc.skipRaster) {
             try {
-              const jpeg = await doc.renderPage(page);
-              if (jpeg) images.push(jpeg);
+              const image = await doc.renderPage(page);
+              if (image) images.push(image);
             } catch (err) {
               console.warn("[OCR] PDF 이미지 변환 실패", err);
             }
           }
         }
         const extractedText = texts.join("\n").trim() || undefined;
-        const pages = images.length > 0 ? images : undefined;
+        const pages = images.length > 0 ? images.map((image) => image.base64) : undefined;
+        const pageMime = images[0]?.mime;
         let base64 = "";
-        if (!pages) {
+        const needPdf = !pages || doc.isScan || doc.skipRaster;
+        if (needPdf) {
           try {
             base64 = await doc.pagePdfBase64(start, end);
           } catch (err) {
             console.warn("[OCR] PDF 쪽 분리 실패", err);
-            if (doc.skipRaster && start === 1 && end === doc.pageCount) base64 = doc.nativeBase64;
+            if ((doc.skipRaster || doc.isScan) && start === 1 && end === doc.pageCount) base64 = doc.nativeBase64;
           }
         }
         const chunkName = doc.pageCount > 1 ? `${file.name} (${start}-${end}/${doc.pageCount})` : file.name;
+        const scanned = doc.isScan || (!extractedText && !pages);
         let res = await callOcr({
           data: {
             fileName: chunkName,
-            mimeType: pages ? "image/jpeg" : mimeType,
+            mimeType: pages ? (pageMime ?? "image/jpeg") : mimeType,
             base64,
             pages,
+            pageMime,
+            scanned,
             extractedText,
           },
         });
-        // 캐논 CCITT 스캔은 이미지 변환이 빈 장이 될 수 있어, 원본 PDF로 한 번 더 읽는다
-        if (pages && (!res.ok || res.data.invoices.length === 0) && !res.quotaExceeded) {
+        // 스캔본은 이미지 변환이 빈 장이 될 수 있어, 원본 PDF로 한 번 더 읽는다
+        if ((pages || scanned) && (!res.ok || res.data.invoices.length === 0) && !res.quotaExceeded) {
           try {
-            const pdfBase64 = base64 || (await doc.pagePdfBase64(start, end));
+            const pdfBase64 = base64 || (await doc.pagePdfBase64(start, end)) || doc.nativeBase64;
             if (pdfBase64) {
               const retry = await callOcr({
                 data: {
                   fileName: chunkName,
                   mimeType: "application/pdf",
                   base64: pdfBase64,
+                  scanned: true,
                   extractedText,
                 },
               });

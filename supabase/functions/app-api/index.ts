@@ -365,6 +365,8 @@ const OcrInputSchema = z.object({
   mimeType: z.string(),
   base64: z.string(),
   pages: z.array(z.string()).max(8).optional(),
+  pageMime: z.enum(["image/jpeg", "image/png"]).optional(),
+  scanned: z.boolean().optional(),
   extractedText: z.string().max(30000).optional(),
 });
 
@@ -408,7 +410,9 @@ type OcrInvoiceItem = z.infer<typeof InvoiceItemSchema>;
 const OCR_PROMPT =
   "이 문서에 포함된 한국 매입 세금계산서와 화재보험료 영수증/납부확인서를 모두 찾아 각각 분리해 추출하세요. " +
   "1장이면 invoices 배열에 1개, 한 장에 여러 건이면 건마다 1개씩 넣으세요. " +
-  "서로 다른 계산서의 상호·사업자번호·금액·승인번호를 섞지 마세요. 빈 장·표지만 있으면 invoices는 빈 배열. " +
+  "서로 다른 계산서의 상호·사업자번호·금액·승인번호를 섞지 마세요. " +
+  "정말로 아무 글자·숫자도 없는 흰 장만 있을 때만 invoices는 빈 배열. " +
+  "복합기 스캔·흑백·기울어진 인쇄본·사진 촬영본이어도 세금계산서 양식(공급자/공급받는자/공급가액)이 보이면 반드시 추출하세요. 전자 원본이 아닌 스캔본도 tax_invoice입니다. " +
   "document_kind는 tax_invoice(전자세금계산서) 또는 fire_insurance(화재보험료 영수증·납입증명서·보세화물 화재보험 등) 중 하나로 넣으세요. " +
   "세금계산서: supplier_name·supplier_business_no는 **공급자**, recipient_name·recipient_business_no는 **공급받는자**, approval_no는 승인번호(발급번호)로, 하이픈 포함 숫자·문자 그대로 읽으세요. " +
   "화재보험료: supplier_name은 보험사/협회명, recipient_name은 납부자(관세법인한주 등), issue_date는 납부일/발행일, " +
@@ -419,10 +423,16 @@ const OCR_PROMPT =
   "합계금액(total_amount)만 잘려도 세금계산서는 오류가 아닙니다. " +
   "금액은 위쪽 자릿수 칸보다 아래 품목 행·합계금액 칸의 쉼표 숫자를 우선 읽고, 공급가액+세액=합계금액인지 확인하세요.";
 
+const OCR_SCAN_PROMPT =
+  "이 파일은 복합기 스캔본입니다. 글자 레이어가 없고 그림만 있습니다. " +
+  "흑백·노이즈·기울어짐·작은 글씨가 있어도 화면에 보이는 상호·사업자번호·작성일자·공급가액·세액·합계·승인번호를 읽으세요. " +
+  "디에스브이(DSV) 등 인쇄된 전자세금계산서 스캔도 세금계산서입니다. 스캔이라는 이유로 빈 배열을 반환하지 마세요.";
+
 const OCR_SYSTEM =
   "당신은 한국 세금계산서·화재보험료 영수증 OCR 추출기입니다. 문서에 여러 건이 있으면 모두 invoices 배열에 넣으세요. " +
   "화재보험료 영수증은 document_kind=fire_insurance, 전자세금계산서는 tax_invoice로 구분하세요. " +
   "세금계산서의 supplier는 왼쪽(공급자) 칸에서만 읽으세요. " +
+  "복합기 스캔본·흑백 팩스 이미지도 정상 서류로 읽고, 양식이 보이면 빈 결과로 포기하지 마세요. " +
   "안 보이거나 훼손된 필수 항목은 추측하지 말고 null/빈 값으로 두세요. 합계금액이 잘려도 문제 없습니다. " +
   "지정된 JSON 스키마로만 응답하세요.";
 
@@ -493,36 +503,42 @@ function formatOcrError(err: unknown) {
 async function parseTaxInvoice(input: unknown) {
   const data = OcrInputSchema.parse(input);
   const candidates = resolveOcrModels();
-  const isPdf = data.mimeType === "application/pdf";
   const hasPages = Boolean(data.pages?.length);
   const hasFile = Boolean(data.base64);
+  const scanned = data.scanned === true || (!data.extractedText?.trim() && (hasPages || hasFile));
   if (!hasPages && !hasFile && !data.extractedText?.trim()) {
     return { ok: false as const, error: "인식된 서류가 없습니다. 파일을 확인해 주세요." };
   }
-  const promptText = data.extractedText?.trim()
-    ? `${OCR_PROMPT}\n\n아래는 PDF에서 추출한 글자입니다. 표 칸이 떨어져 있어도 이 글자를 우선해 공급자·공급받는자·금액·날짜·승인번호를 채우세요.\n${data.extractedText.trim()}`
-    : OCR_PROMPT;
-  const userContent = hasPages
-    ? [
-        { type: "text" as const, text: promptText },
-        ...data.pages!.map((page) => ({ type: "image" as const, image: `data:image/jpeg;base64,${page}` })),
-      ]
-    : hasFile
-      ? isPdf
-        ? [
-            { type: "text" as const, text: promptText },
-            {
-              type: "file" as const,
-              data: `data:${data.mimeType};base64,${data.base64}`,
-              mediaType: data.mimeType,
-              filename: data.fileName,
-            },
-          ]
-        : [
-            { type: "text" as const, text: promptText },
-            { type: "image" as const, image: `data:${data.mimeType};base64,${data.base64}` },
-          ]
-      : [{ type: "text" as const, text: promptText }];
+  const promptText = [
+    OCR_PROMPT,
+    scanned ? OCR_SCAN_PROMPT : "",
+    data.extractedText?.trim()
+      ? `아래는 PDF에서 추출한 글자입니다. 표 칸이 떨어져 있어도 이 글자를 우선해 공급자·공급받는자·금액·날짜·승인번호를 채우세요.\n${data.extractedText.trim()}`
+      : "",
+  ]
+    .filter(Boolean)
+    .join("\n\n");
+  const pageMime = data.pageMime === "image/png" ? "image/png" : "image/jpeg";
+  const userContent: Array<
+    | { type: "text"; text: string }
+    | { type: "image"; image: string }
+    | { type: "file"; data: string; mediaType: string; filename: string }
+  > = [{ type: "text", text: promptText }];
+  if (hasPages) {
+    for (const page of data.pages!) {
+      userContent.push({ type: "image", image: `data:${pageMime};base64,${page}` });
+    }
+  }
+  if (hasFile && (data.mimeType === "application/pdf" || hasPages)) {
+    userContent.push({
+      type: "file",
+      data: `data:application/pdf;base64,${data.base64}`,
+      mediaType: "application/pdf",
+      filename: data.fileName,
+    });
+  } else if (hasFile && !hasPages) {
+    userContent.push({ type: "image", image: `data:${data.mimeType};base64,${data.base64}` });
+  }
 
   try {
     let output: { invoices: OcrInvoiceItem[] } | undefined;
