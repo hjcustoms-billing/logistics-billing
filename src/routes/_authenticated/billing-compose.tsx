@@ -1825,7 +1825,7 @@ function BillingComposePage() {
       setSalesBillingDateText("");
       setSalesBillingAmount(String(Math.max(0, Math.round(scheduledSuggestedTotal))));
       if (!options?.quiet) {
-        toast.info("당월 이후 달은 청구일자로 넣을 수 없어 발행예정으로 넣었습니다");
+        toast.info("당월 이후 달은 매출 세금계산서 작성일자로 넣을 수 없어 발행예정으로 넣었습니다");
       }
     }
     const hasExplicitSelection = salesBillingIds.size > 0;
@@ -1839,13 +1839,13 @@ function BillingComposePage() {
     }
     const issueDate = scheduled ? SALES_INVOICE_ISSUE_SCHEDULED : dateValue;
     if (!scheduled && !dateValue) {
-      if (!options?.quiet) toast.error("청구일자를 선택하거나 발행예정을 선택하세요");
+      if (!options?.quiet) toast.error("매출 세금계산서 작성일자를 선택하거나 발행예정을 선택하세요");
       return;
     }
     const amount = amountText.trim() === "" ? null : Number(amountText.replace(/,/g, ""));
     if (!scheduled) {
       if (amount == null || Number.isNaN(amount) || amount <= 0) {
-        if (!options?.quiet) toast.error("청구금액을 입력하세요");
+        if (!options?.quiet) toast.error("계산서 합계금액을 입력하세요");
         return;
       }
     }
@@ -1937,7 +1937,7 @@ function BillingComposePage() {
     if (!options?.quiet) {
       const unbilledNote = unbilledTargets.length > 0 ? ` · 당월 외 ${unbilledTargets.length}건 포함` : "";
       toast.success(
-        `${combinedCount}건에 청구일·청구금액을 적용했습니다${unbilledNote}${scheduled ? " (발행예정: 매입 총합계 자동 입력)" : ""}`,
+        `${combinedCount}건에 매출 세금계산서 작성일자·계산서 합계금액을 적용했습니다${unbilledNote}${scheduled ? " (발행예정: 매입 총합계 자동 입력)" : ""}`,
       );
     }
   }
@@ -1956,7 +1956,7 @@ function BillingComposePage() {
   /** "반영" 버튼: 체크한 건에 입력한 청구일자·청구금액을 적용 */
   async function handleApplySalesBilling() {
     if (salesBillingIds.size === 0) {
-      toast.error("청구일자를 반영할 건을 먼저 체크하세요");
+      toast.error("매출 세금계산서 작성일자를 반영할 건을 먼저 체크하세요");
       return;
     }
     const dateValue = salesBillingScheduled ? "" : fullDateFinal(salesBillingDateText);
@@ -3011,7 +3011,7 @@ function BillingComposePage() {
     mutationFn: async () => {
       if (!shipperId) throw new Error("화주를 선택하세요");
       if (!canGoToConfirmStep) throw new Error("지급처를 모두 선택하세요");
-      if (!allSalesLinesComplete) throw new Error("모든 항목에 청구일·청구금액을 지정하세요");
+      if (!allSalesLinesComplete) throw new Error("모든 항목에 매출 세금계산서 작성일자·계산서 합계금액을 지정하세요");
 
       const trimmedTeam = teamName.trim();
       const trimmedMemo = memo.trim();
@@ -3191,7 +3191,7 @@ function BillingComposePage() {
         notes.push("팀명은 비고에 저장되었습니다 (team_name 컬럼 추가 필요)");
       }
       if (salesFieldsSkipped) {
-        notes.push(`청구일·청구금액은 DB에 저장되지 않았습니다. ${BILLING_SALES_COLUMNS_SETUP_HINT}`);
+        notes.push(`매출 세금계산서 작성일자·계산서 합계금액은 DB에 저장되지 않았습니다. ${BILLING_SALES_COLUMNS_SETUP_HINT}`);
       }
       if (notes.length > 0) {
         toast.success("청구서가 제출되었습니다", { description: notes.join(" · ") });
@@ -4353,11 +4353,11 @@ function BillingComposePage() {
                       <TableHead className="min-w-[14rem] bg-card text-center align-middle whitespace-nowrap border-l border-muted border-b border-border">
                         입금처
                       </TableHead>
-                      <TableHead className="min-w-[10rem] w-[14%] border-l border-border bg-amber-100 text-center font-semibold align-middle whitespace-nowrap border-b border-border dark:bg-amber-950">
-                        청구일자
+                      <TableHead className="min-w-[14rem] w-[16%] border-l border-border bg-amber-100 text-center font-semibold align-middle whitespace-nowrap border-b border-border dark:bg-amber-950">
+                        매출 세금계산서 작성일자
                       </TableHead>
                       <TableHead className="min-w-[12rem] w-[16%] bg-amber-100 text-center font-semibold align-middle whitespace-nowrap border-b border-border dark:bg-amber-950">
-                        청구금액
+                        계산서 합계금액
                       </TableHead>
                     </TableRow>
                   </TableHeader>
@@ -4472,9 +4472,9 @@ function BillingComposePage() {
 
               <div className="rounded-2xl border bg-card p-5">
               <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
-                <div className="text-sm font-semibold whitespace-nowrap">매출 청구</div>
+                <div className="text-sm font-semibold whitespace-nowrap">청구</div>
                 <div className="flex items-center gap-2">
-                  <Label className="text-sm font-medium whitespace-nowrap">청구일자</Label>
+                  <Label className="text-sm font-medium whitespace-nowrap">매출 세금계산서 작성일자</Label>
                   <Input
                     type="date"
                     className="h-10 w-[160px] bg-background tabular-nums"
@@ -4507,7 +4507,7 @@ function BillingComposePage() {
                   </Button>
                 </div>
                 <div className="flex items-center gap-2">
-                  <Label className="text-sm font-medium whitespace-nowrap">청구금액</Label>
+                  <Label className="text-sm font-medium whitespace-nowrap">계산서 합계금액</Label>
                   <Input
                     ref={salesBillingAmountRef}
                     inputMode="numeric"
@@ -4541,13 +4541,13 @@ function BillingComposePage() {
                   <div className="text-sm font-semibold">마진 (전체 합산)</div>
                   {!marginReady && (
                     <p className="text-xs text-muted-foreground">
-                      청구일자가 지정되지 않은 건이 {salesPendingCount}건 있습니다. 모든 건의 청구일자를 지정하면 마진이 표시됩니다.
+                      매출 세금계산서 작성일자가 지정되지 않은 건이 {salesPendingCount}건 있습니다. 모든 건의 작성일자를 지정하면 마진이 표시됩니다.
                     </p>
                   )}
                 </div>
                 <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
                   <MarginStat
-                    label="청구금액 합계"
+                    label="계산서 합계금액"
                     value={marginReady ? `${formatKRW(salesBillingTotal)}원` : "-"}
                   />
                   <MarginStat
@@ -4600,7 +4600,7 @@ function BillingComposePage() {
                   {saveBilling.isPending ? "제출 중..." : "청구서 제출"}
                 </Button>
                 {!canSubmit && canGoToConfirmStep && (
-                  <p className="text-xs text-destructive">모든 항목에 청구일·청구금액을 지정하세요</p>
+                  <p className="text-xs text-destructive">모든 항목에 매출 세금계산서 작성일자·계산서 합계금액을 지정하세요</p>
                 )}
               </div>
             }
