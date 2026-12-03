@@ -4114,6 +4114,9 @@ function BillingComposePage() {
                 작성일자
               </TableHead>
               <TableHead className="min-w-[10rem] bg-amber-100 px-2 py-2 text-center font-semibold whitespace-nowrap dark:bg-amber-950">
+                화주명
+              </TableHead>
+              <TableHead className="min-w-[10rem] bg-amber-100 px-2 py-2 text-center font-semibold whitespace-nowrap dark:bg-amber-950">
                 합계 금액
               </TableHead>
             </TableRow>
@@ -4121,7 +4124,7 @@ function BillingComposePage() {
           <TableBody>
             {unbilledInvoiceStats.count === 0 && (
               <TableRow>
-                <TableCell colSpan={10} className="py-6 text-center text-sm text-muted-foreground whitespace-nowrap">
+                <TableCell colSpan={11} className="py-6 text-center text-sm text-muted-foreground whitespace-nowrap">
                   미청구 건이 없습니다.
                 </TableCell>
               </TableRow>
@@ -4167,6 +4170,9 @@ function BillingComposePage() {
                       inputClassName="h-9 w-[120px] bg-background text-center tabular-nums"
                       buttonClassName="h-9 w-9 bg-background"
                     />
+                  </TableCell>
+                  <TableCell className="bg-amber-50/80 text-center whitespace-nowrap dark:bg-amber-950/25">
+                    {row.shipperName || shipperName || "-"}
                   </TableCell>
                   <TableCell className="bg-amber-50/80 px-2 dark:bg-amber-950/25">
                     <Input
@@ -4248,6 +4254,9 @@ function BillingComposePage() {
                       buttonClassName="h-9 w-9 bg-background"
                     />
                   </TableCell>
+                  <TableCell className="bg-amber-50/80 text-center whitespace-nowrap dark:bg-amber-950/25">
+                    {shipperName || "-"}
+                  </TableCell>
                   <TableCell className="bg-amber-50/80 px-2 dark:bg-amber-950/25">
                     <Input
                       inputMode="numeric"
@@ -4283,7 +4292,7 @@ function BillingComposePage() {
                 <TableCell className="text-center tabular-nums whitespace-nowrap">{formatKRW(unbilledInvoiceStats.supply)}</TableCell>
                 <TableCell className="text-center tabular-nums whitespace-nowrap">{formatKRW(unbilledInvoiceStats.vat)}</TableCell>
                 <TableCell className="text-center tabular-nums whitespace-nowrap">{formatKRW(unbilledInvoiceStats.total)}</TableCell>
-                <TableCell colSpan={3} />
+                <TableCell colSpan={4} />
               </TableRow>
             </TableFooter>
           )}
@@ -5342,6 +5351,9 @@ function BillingComposePage() {
                       <TableHead className="min-w-[10rem] w-[14%] border-l border-border bg-amber-100 px-2 py-2 text-center font-semibold align-middle whitespace-nowrap border-b border-border dark:bg-amber-950">
                         작성일자
                       </TableHead>
+                      <TableHead className="min-w-[10rem] bg-amber-100 px-2 py-2 text-center font-semibold align-middle whitespace-nowrap border-b border-border dark:bg-amber-950">
+                        화주명
+                      </TableHead>
                       <TableHead className="min-w-[10rem] w-[16%] bg-amber-100 px-2 py-2 text-center font-semibold align-middle whitespace-nowrap border-b border-border dark:bg-amber-950">
                         합계 금액
                       </TableHead>
@@ -5495,6 +5507,14 @@ function BillingComposePage() {
                                         </TableCell>
                                         <TableCell
                                           className={cn(
+                                            "align-middle min-w-[10rem] px-2 bg-amber-50/80 text-center whitespace-nowrap hover:bg-amber-50/80 dark:bg-amber-950/25",
+                                            splitIndex > 0 && "border-t border-border",
+                                          )}
+                                        >
+                                          {shipperName || "-"}
+                                        </TableCell>
+                                        <TableCell
+                                          className={cn(
                                             "align-middle min-w-[12rem] w-[16%] px-4 bg-amber-50/80 text-center tabular-nums whitespace-nowrap hover:bg-amber-50/80 dark:bg-amber-950/25",
                                             splitIndex > 0 && "border-t border-border",
                                           )}
@@ -5521,6 +5541,12 @@ function BillingComposePage() {
                                         </TableCell>
                                         <TableCell
                                           rowSpan={group?.rowSpan}
+                                          className="align-middle min-w-[10rem] px-2 bg-amber-50/80 text-center whitespace-nowrap hover:bg-amber-50/80 dark:bg-amber-950/25"
+                                        >
+                                          {shipperName || "-"}
+                                        </TableCell>
+                                        <TableCell
+                                          rowSpan={group?.rowSpan}
                                           className="align-middle min-w-[12rem] w-[16%] px-4 bg-amber-50/80 text-center tabular-nums whitespace-nowrap hover:bg-amber-50/80 dark:bg-amber-950/25"
                                         >
                                           {done && !scheduled && amount > 0 ? formatKRW(amount) : "-"}
@@ -5543,6 +5569,7 @@ function BillingComposePage() {
                         <TableCell className="text-center tabular-nums whitespace-nowrap">{formatKRW(billingListTotals.supply)}</TableCell>
                         <TableCell className="text-center tabular-nums whitespace-nowrap">{formatKRW(billingListTotals.vat)}</TableCell>
                         <TableCell className="text-center tabular-nums whitespace-nowrap">{formatKRW(billingListTotals.total)}</TableCell>
+                        <TableCell />
                         <TableCell />
                         <TableCell />
                         <TableCell className="text-center tabular-nums whitespace-nowrap">{formatKRW(selectedSalesBillingTotal)}</TableCell>
