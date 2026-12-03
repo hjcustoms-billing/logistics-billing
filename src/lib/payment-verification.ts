@@ -149,7 +149,7 @@ export function buildPaymentLines(
     if (!line.transfer) continue;
     const key = `${line.billingMonth}|${normalizeAccount(line.transfer.account_number)}|${line.amount}`;
     if ((seen.get(key) ?? 0) > 1) {
-      line.issues.push({ level: "warn", message: "같은 청구월에 동일 계좌·금액이 중복됩니다" });
+      line.issues.push({ level: "warn", message: "같은 대상 월에 동일 계좌·금액이 중복됩니다" });
     }
   }
 

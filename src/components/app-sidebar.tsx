@@ -63,7 +63,7 @@ const ADMIN_ITEMS: Item[] = [
 const ADMIN_SETTINGS_ITEMS: Item[] = [
   { to: "/banks", label: "은행 관리", icon: Banknote },
   { to: "/admin/users", label: "사용자 관리", icon: Users },
-  { to: "/admin/billing-cutoffs", label: "청구월 마감", icon: CalendarClock },
+  { to: "/admin/billing-cutoffs", label: "대상 월 마감", icon: CalendarClock },
   { to: "/admin/feedback", label: "사용 의견", icon: MessageSquare },
 ];
 

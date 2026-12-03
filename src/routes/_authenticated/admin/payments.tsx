@@ -173,7 +173,7 @@ function AdminPaymentsPage() {
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="all">전체 청구월</SelectItem>
+              <SelectItem value="all">전체 대상 월</SelectItem>
               {months.map((ym) => (
                 <SelectItem key={ym} value={ym}>
                   {formatYearMonth(ym)}

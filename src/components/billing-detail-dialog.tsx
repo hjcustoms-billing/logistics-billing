@@ -72,7 +72,7 @@ export function BillingDetailDialog({
             <div className="billing-print-heading mb-4 hidden print:block">
               <h1 className="text-xl font-bold tracking-tight">물류비용 청구서</h1>
               <p className="mt-2 text-sm">
-                청구월 {formatYearMonth(detail.billing_month) || detail.billing_month}
+                대상 월 {formatYearMonth(detail.billing_month) || detail.billing_month}
                 {" · "}
                 화주 {detail.shipper?.name ?? "-"}
                 {" · "}
@@ -83,7 +83,7 @@ export function BillingDetailDialog({
             </div>
 
             <div className="grid grid-cols-2 md:grid-cols-4 gap-4 text-sm print:hidden">
-              <Info label="청구월" value={detail.billing_month} />
+              <Info label="대상 월" value={detail.billing_month} />
               <Info label="화주" value={detail.shipper?.name ?? "-"} />
               <Info label="팀" value={teamNameFromBilling(detail) || "-"} />
               <Info label="담당자" value={detail.manager_name || "-"} />

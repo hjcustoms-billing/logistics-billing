@@ -155,13 +155,13 @@ function AdminBillingCutoffsPage() {
 
   return (
     <div className="space-y-6">
-      <PageHeader title="청구월 마감" description="마감된 청구월은 청구서 작성 Step 1에서 선택지에서 숨김 처리됩니다." />
+      <PageHeader title="대상 월 마감" description="마감된 대상 월은 청구서 작성 Step 1에서 선택지에서 숨김 처리됩니다." />
 
       <div className="rounded-2xl border bg-card overflow-hidden">
         <Table>
           <TableHeader>
             <TableRow>
-              <TableHead className="w-[120px]">청구년월</TableHead>
+              <TableHead className="w-[120px]">대상 월</TableHead>
               <TableHead className="w-[140px]">청구마감일</TableHead>
               <TableHead className="w-[110px]">마감 여부</TableHead>
               <TableHead className="w-[110px]" />
@@ -277,9 +277,9 @@ function AdminBillingCutoffsPage() {
                       onClick={() => {
                         const ym = newRow.billing_month.trim();
                         if (!/^\d{4}-\d{2}$/.test(ym)) {
-                          return toast.error("청구년월은 YYYYMM 6자리로 입력하세요");
+                          return toast.error("대상 월은 YYYYMM 6자리로 입력하세요");
                         }
-                        if (drafts[ym]) return toast.error("이미 존재하는 청구년월입니다");
+                        if (drafts[ym]) return toast.error("이미 존재하는 대상 월입니다");
                         const row: RowDraft = { ...newRow, billing_month: ym };
                         upsertMut.mutate(row);
                         setNewRow({ billing_month: "", cutoff_date: "", is_closed: "NO" });

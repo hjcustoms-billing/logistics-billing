@@ -145,7 +145,7 @@ function BillingsPage() {
         <Table>
           <TableHeader>
             <TableRow>
-              <TableHead>청구월</TableHead>
+              <TableHead>대상 월</TableHead>
               <TableHead>화주</TableHead>
               <TableHead className="text-right">매입 합계</TableHead>
               <TableHead>매출 청구</TableHead>

@@ -38,7 +38,7 @@ const TRANSFER_HEADERS = [
 ];
 
 const SUMMARY_HEADERS = [
-  "청구월",
+  "대상 월",
   "팀",
   "담당자",
   "화주",
