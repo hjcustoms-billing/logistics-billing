@@ -537,6 +537,29 @@ function lineSalesParts(line: ComposeLine | undefined): SalesSplit[] {
   return [];
 }
 
+/** 청구 표 합계 금액 칸에 실제로 보이는 값만 합친다. 미지정·발행예정은 넣지 않는다. */
+function displayedSalesAmount(
+  entry: SelectedEntry,
+  group: BillingTableRow["billingGroup"],
+  lineMap: Record<string, ComposeLine>,
+  wfAmounts: Record<string, number>,
+) {
+  const parts = group ? [] : lineSalesParts(lineMap[entry.id]);
+  if (parts.length > 0) {
+    return parts.reduce((sum, part) => {
+      if (isSalesIssueScheduled(part.issue_date)) return sum;
+      return sum + Number(part.amount || 0);
+    }, 0);
+  }
+  const targets = group ? group.entries : [entry];
+  const done = group
+    ? isGroupSalesComplete(group.entries, lineMap, wfAmounts)
+    : isMergedSalesLineComplete(entry, lineMap, wfAmounts);
+  const date = lineMap[entry.id]?.sales_issue_date ?? "";
+  if (!done || isSalesIssueScheduled(date)) return 0;
+  return targets.reduce((sum, item) => sum + Number(mergedSalesAmount(item, lineMap, wfAmounts) || 0), 0);
+}
+
 function withSalesParts(base: ComposeLine, parts: SalesSplit[]): ComposeLine {
   if (parts.length === 0) {
     return { ...base, sales_issue_date: null, sales_amount: null, sales_splits: null };
@@ -1445,16 +1468,12 @@ function BillingComposePage() {
     [billingTableRows],
   );
 
-  const selectedSalesBillingTotal = useMemo(() => {
-    const targets =
-      salesBillingIds.size > 0
-        ? payeeStepEntries.filter((entry) => salesBillingIds.has(entry.id))
-        : payeeStepEntries;
-    return targets.reduce(
-      (sum, entry) => sum + Number(mergedSalesAmount(entry, lines, invoiceWfAmounts) || 0),
-      0,
-    );
-  }, [payeeStepEntries, salesBillingIds, lines, invoiceWfAmounts]);
+  const displayedSalesBillingTotal = useMemo(() => {
+    return billingTableRows.reduce((sum, row) => {
+      if (row.billingGroup && !row.billingGroup.isFirst) return sum;
+      return sum + displayedSalesAmount(row.entry, row.billingGroup, lines, invoiceWfAmounts);
+    }, 0);
+  }, [billingTableRows, lines, invoiceWfAmounts]);
   const confirmSelectionRows = useMemo(() => {
     const rows: { id: string; kind: "current" | "unbilled"; issueDate: string; supplier: string; purchaseTotal: number }[] = [];
     for (const entry of payeeStepEntries) {
@@ -5522,7 +5541,7 @@ function BillingComposePage() {
                         <TableCell />
                         <TableCell />
                         <TableCell />
-                        <TableCell className="text-center tabular-nums whitespace-nowrap">{formatKRW(selectedSalesBillingTotal)}</TableCell>
+                        <TableCell className="text-center tabular-nums whitespace-nowrap">{formatKRW(displayedSalesBillingTotal)}</TableCell>
                       </TableRow>
                     </TableFooter>
                   )}
