@@ -9,9 +9,11 @@
  * - 케이엘넷 로지스빌(OZ Report): 한글 폰트(바탕·굴림)를 파일에 넣지 않음
  * - 캐논 복합기 스캔: 글자가 CCITT 이미지 마스크라 pdf.js가 빈 양식만 그림
  *
+ * 1비트 CCITT 스캔(캐논 등)은 pdf.js wasm이 있어야 그림이 나온다. wasmUrl을 넘긴다.
+ *
  * 한 파일에 계산서가 여러 장인 경우(복합기 스캔 등)는 페이지를 나눠 OCR한다.
  */
-const TARGET_LONG_SIDE = 2000;
+const TARGET_LONG_SIDE = 2800;
 
 /** 한 번 OCR 요청에 넣는 페이지 수. 여러 장을 한꺼번에 보내면 상호·금액이 섞인다. */
 export const OCR_PAGES_PER_REQUEST = 1;
@@ -50,10 +52,13 @@ async function loadPdf(data: Uint8Array) {
   const pdfjs = await import("pdfjs-dist");
   const workerUrl = (await import("pdfjs-dist/build/pdf.worker.min.mjs?url")).default;
   pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
+  const cdn = `https://cdn.jsdelivr.net/npm/pdfjs-dist@${pdfjs.version}`;
   return pdfjs.getDocument({
     data,
-    cMapUrl: `https://cdn.jsdelivr.net/npm/pdfjs-dist@${pdfjs.version}/cmaps/`,
+    cMapUrl: `${cdn}/cmaps/`,
     cMapPacked: true,
+    // CCITT·JBIG2 스캔 디코드에 필요. 없으면 빈 장만 그려져 OCR이 실패한다
+    wasmUrl: `${cdn}/wasm/`,
   });
 }
 
@@ -105,17 +110,18 @@ export async function openPdfForOcr(file: File): Promise<PdfOcrDocument> {
       const page = await pdf.getPage(pageNumber);
       try {
         const base = page.getViewport({ scale: 1 });
-        const scale = Math.min(3, TARGET_LONG_SIDE / Math.max(base.width, base.height));
+        const scale = Math.min(4, TARGET_LONG_SIDE / Math.max(base.width, base.height));
         const viewport = page.getViewport({ scale });
         const canvas = document.createElement("canvas");
         canvas.width = Math.ceil(viewport.width);
         canvas.height = Math.ceil(viewport.height);
         const ctx = canvas.getContext("2d");
         if (!ctx) throw new Error("PDF를 이미지로 바꿀 수 없습니다");
+        ctx.imageSmoothingEnabled = false;
         ctx.fillStyle = "#ffffff";
         ctx.fillRect(0, 0, canvas.width, canvas.height);
         await page.render({ canvas, canvasContext: ctx, viewport }).promise;
-        const jpeg = canvas.toDataURL("image/jpeg", 0.9).split(",")[1] ?? "";
+        const jpeg = canvas.toDataURL("image/jpeg", 0.92).split(",")[1] ?? "";
         canvas.width = 0;
         canvas.height = 0;
         return jpeg || null;

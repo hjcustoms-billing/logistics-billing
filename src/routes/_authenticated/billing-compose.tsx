@@ -2386,15 +2386,36 @@ function BillingComposePage() {
             if (doc.skipRaster && start === 1 && end === doc.pageCount) base64 = doc.nativeBase64;
           }
         }
-        const res = await callOcr({
+        const chunkName = doc.pageCount > 1 ? `${file.name} (${start}-${end}/${doc.pageCount})` : file.name;
+        let res = await callOcr({
           data: {
-            fileName: doc.pageCount > 1 ? `${file.name} (${start}-${end}/${doc.pageCount})` : file.name,
+            fileName: chunkName,
             mimeType: pages ? "image/jpeg" : mimeType,
             base64,
             pages,
             extractedText,
           },
         });
+        // 캐논 CCITT 스캔은 이미지 변환이 빈 장이 될 수 있어, 원본 PDF로 한 번 더 읽는다
+        if (pages && (!res.ok || res.data.invoices.length === 0) && !res.quotaExceeded) {
+          try {
+            const pdfBase64 = base64 || (await doc.pagePdfBase64(start, end));
+            if (pdfBase64) {
+              const retry = await callOcr({
+                data: {
+                  fileName: chunkName,
+                  mimeType: "application/pdf",
+                  base64: pdfBase64,
+                  extractedText,
+                },
+              });
+              if (retry.ok && retry.data.invoices.length > 0) res = retry;
+              else if (!res.ok && !retry.ok) res = retry;
+            }
+          } catch (err) {
+            console.warn("[OCR] PDF 원본 재시도 실패", err);
+          }
+        }
         if (!res.ok) {
           if (res.quotaExceeded) {
             return { invoices, quotaExceeded: true, error: res.error };
