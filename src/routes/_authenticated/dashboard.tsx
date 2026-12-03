@@ -173,7 +173,7 @@ function Dashboard() {
           </li>
           <li>
             <span className="font-medium text-foreground">4. 청구</span>
-            {" — "}같은 작성일로 묶을 건을 체크하고, 매출 세금계산서 작성일자와 계산서 합계금액을 입력한 뒤 반영을 누릅니다. 계산서 합계금액은 통관료와 그 밖의 매출을 제외한 비용에 마진을 더한 금액으로 기재합니다.
+            {" — "}같은 작성일로 묶을 건을 체크하고, 매출 세금계산서 작성일자와 계산서 합계금액을 입력한 뒤 반영을 누릅니다. 계산서 합계금액은 발행한 매출 세금계산서의 세액을 포함한 총 합계금액을 기재합니다.
           </li>
           <li>
             <span className="font-medium text-foreground">5. 제출</span>
