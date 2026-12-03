@@ -27,8 +27,9 @@ import {
   type BillingListRow,
 } from "@/lib/billing-queries";
 import { paymentTransferSummary } from "@/lib/payment-transfer-excel";
+import { downloadInvoiceZipSources, fetchInvoiceZipSourcesForBillings } from "@/lib/invoice-files";
 import { isAdminProfile, useMyProfile } from "@/lib/user-admin-queries";
-import { CheckCircle2, Download, FileSpreadsheet, Undo2 } from "lucide-react";
+import { CheckCircle2, Download, FileSpreadsheet, Paperclip, Undo2 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
@@ -107,6 +108,7 @@ function AdminBillingsPage() {
   const [rejectComment, setRejectComment] = useState("");
   const [exportingId, setExportingId] = useState<string | null>(null);
   const [bulkExporting, setBulkExporting] = useState(false);
+  const [invoiceZipDownloading, setInvoiceZipDownloading] = useState(false);
 
   useEffect(() => {
     if (!profileLoading && myProfile && !isAdmin) {
@@ -266,6 +268,31 @@ function AdminBillingsPage() {
     }
   }
 
+  async function handleInvoiceZipExport() {
+    if (filtered.length === 0) return;
+    setInvoiceZipDownloading(true);
+    try {
+      const sources = await fetchInvoiceZipSourcesForBillings(filtered);
+      const result = await downloadInvoiceZipSources(
+        sources,
+        `매입계산서_${billingMonth}_${labelOf(BILLING_STATUSES, statusFilter)}.zip`,
+      );
+      if (result.failed > 0) {
+        toast.warning(`매입계산서 ${result.downloaded}건 다운로드 · ${result.failed}건 실패`, {
+          description: result.failures.slice(0, 3).join(" · "),
+        });
+      } else {
+        toast.success(`매입계산서 ${result.downloaded}건을 ZIP으로 받았습니다`);
+      }
+    } catch (e) {
+      toast.error("매입계산서 일괄 다운로드 실패", {
+        description: e instanceof Error ? e.message : String(e),
+      });
+    } finally {
+      setInvoiceZipDownloading(false);
+    }
+  }
+
   async function handleErpExport() {
     setBulkExporting(true);
     try {
@@ -324,6 +351,20 @@ function AdminBillingsPage() {
           <TabsTrigger value="paid">지급완료 ({counts.paid})</TabsTrigger>
         </TabsList>
       </Tabs>
+
+      <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between rounded-2xl border bg-card p-4">
+        <div>
+          <div className="text-sm font-semibold">매입계산서 원본</div>
+          <p className="text-sm text-muted-foreground mt-1">
+            {formatYearMonth(billingMonth)} {labelOf(BILLING_STATUSES, statusFilter)} {filtered.length}건에
+            첨부된 매입계산서를 ZIP으로 받습니다
+          </p>
+        </div>
+        <Button onClick={() => void handleInvoiceZipExport()} disabled={invoiceZipDownloading || filtered.length === 0}>
+          <Paperclip className="size-4" />
+          {invoiceZipDownloading ? "받는 중..." : "매입계산서 일괄 다운로드"}
+        </Button>
+      </div>
 
       {statusFilter === "pending_payment" && (
         <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between rounded-2xl border bg-card p-4">

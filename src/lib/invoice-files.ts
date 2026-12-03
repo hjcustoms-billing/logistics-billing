@@ -145,6 +145,127 @@ export async function openInvoiceFile(path: string) {
   window.open(data.signedUrl, "_blank", "noopener,noreferrer");
 }
 
+export type BillingInvoiceZipSource = {
+  billingId: string;
+  billingMonth: string;
+  managerName: string;
+  shipperName: string;
+  files: BillingInvoiceFileRef[];
+};
+
+function oneName(value: { name: string } | { name: string }[] | null | undefined) {
+  if (!value) return "";
+  return Array.isArray(value) ? value[0]?.name ?? "" : value.name;
+}
+
+function oneInvoice(
+  value:
+    | { issue_date?: string | null; supplier_name?: string | null; total_amount?: number | null; source_file_url?: string | null }
+    | { issue_date?: string | null; supplier_name?: string | null; total_amount?: number | null; source_file_url?: string | null }[]
+    | null
+    | undefined,
+) {
+  if (!value) return null;
+  return Array.isArray(value) ? value[0] ?? null : value;
+}
+
+/** 여러 청구서의 매입계산서 원본 경로를 모은다 */
+export async function fetchInvoiceZipSourcesForBillings(
+  billings: Array<{
+    id: string;
+    billing_month: string;
+    manager_name?: string | null;
+    shipper?: { name: string } | null;
+  }>,
+): Promise<BillingInvoiceZipSource[]> {
+  if (billings.length === 0) return [];
+  const { data, error } = await supabase
+    .from("billing_items")
+    .select(
+      "billing_id,total_amount,supplier:companies!billing_items_supplier_id_fkey(name),invoice:purchase_invoices!billing_items_purchase_invoice_id_fkey(issue_date,supplier_name,total_amount,source_file_url)",
+    )
+    .in(
+      "billing_id",
+      billings.map((row) => row.id),
+    );
+  if (error) throw error;
+
+  const byBilling = new Map<string, BillingInvoiceFileRef[]>();
+  const seenByBilling = new Map<string, Set<string>>();
+  for (const row of (data ?? []) as {
+    billing_id: string;
+    total_amount: number;
+    supplier: { name: string } | { name: string }[] | null;
+    invoice: {
+      issue_date?: string | null;
+      supplier_name?: string | null;
+      total_amount?: number | null;
+      source_file_url?: string | null;
+    } | null;
+  }[]) {
+    const invoice = oneInvoice(row.invoice);
+    const path = invoice?.source_file_url?.trim().replace(/^\/+/, "") || "";
+    if (!path) continue;
+    const seen = seenByBilling.get(row.billing_id) ?? new Set<string>();
+    if (seen.has(path)) continue;
+    seen.add(path);
+    seenByBilling.set(row.billing_id, seen);
+    const files = byBilling.get(row.billing_id) ?? [];
+    files.push({
+      path,
+      supplierName: oneName(row.supplier) || invoice?.supplier_name || "공급자",
+      issueDate: invoice?.issue_date ?? "",
+      totalAmount: Number(invoice?.total_amount ?? row.total_amount ?? 0),
+    });
+    byBilling.set(row.billing_id, files);
+  }
+
+  return billings.map((billing) => ({
+    billingId: billing.id,
+    billingMonth: billing.billing_month,
+    managerName: billing.manager_name?.trim() || "담당자",
+    shipperName: billing.shipper?.name?.trim() || "화주",
+    files: byBilling.get(billing.id) ?? [],
+  }));
+}
+
+function uniqueZipName(usedNames: Set<string>, base: string, ext: string) {
+  let entryName = `${base}.${ext}`;
+  let suffix = 2;
+  while (usedNames.has(entryName)) {
+    entryName = `${base}_${suffix}.${ext}`;
+    suffix += 1;
+  }
+  usedNames.add(entryName);
+  return entryName;
+}
+
+async function addInvoiceFilesToZip(
+  zip: JSZip,
+  files: BillingInvoiceFileRef[],
+  usedNames: Set<string>,
+  folder: string,
+) {
+  const failures: string[] = [];
+  for (let index = 0; index < files.length; index++) {
+    const file = files[index];
+    try {
+      const blob = await downloadInvoiceBlob(file.path);
+      const ext = extensionFromPath(file.path);
+      const base = [
+        String(index + 1).padStart(2, "0"),
+        sanitizeZipPart(file.supplierName),
+        file.issueDate || "날짜없음",
+      ].join("_");
+      const name = uniqueZipName(usedNames, folder ? `${folder}/${base}` : base, ext);
+      zip.file(name, blob);
+    } catch (error) {
+      failures.push(`${file.supplierName}: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+  return failures;
+}
+
 function triggerBlobDownload(blob: Blob, filename: string) {
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement("a");
@@ -156,51 +277,59 @@ function triggerBlobDownload(blob: Blob, filename: string) {
   URL.revokeObjectURL(url);
 }
 
-/** 청구서에 올린 OCR 원본을 ZIP으로 일괄 다운로드 */
-export async function downloadBillingInvoiceFilesZip(detail: BillingDetail, filename?: string) {
-  const files = collectBillingInvoiceFiles(detail);
-  if (files.length === 0) throw new Error("이 청구서에 저장된 OCR 원본이 없습니다");
+/** 여러 청구서의 매입계산서 원본을 ZIP으로 받는다. 청구서가 여러 건이면 담당자_화주 폴더로 나눈다. */
+export async function downloadInvoiceZipSources(
+  sources: BillingInvoiceZipSource[],
+  filename: string,
+) {
+  const withFiles = sources.filter((source) => source.files.length > 0);
+  if (withFiles.length === 0) throw new Error("첨부된 매입계산서가 없습니다");
 
   const zip = new JSZip();
   const usedNames = new Set<string>();
   const failures: string[] = [];
+  const useFolders = withFiles.length > 1;
+  const usedFolders = new Set<string>();
 
-  for (let index = 0; index < files.length; index++) {
-    const file = files[index];
-    try {
-      const blob = await downloadInvoiceBlob(file.path);
-      const ext = extensionFromPath(file.path);
-      const base = [
-        String(index + 1).padStart(2, "0"),
-        sanitizeZipPart(file.supplierName),
-        file.issueDate || "날짜없음",
-      ].join("_");
-      let entryName = `${base}.${ext}`;
+  for (const source of withFiles) {
+    let folder = "";
+    if (useFolders) {
+      const baseFolder = sanitizeZipPart(`${source.managerName}_${source.shipperName}`);
+      folder = baseFolder;
       let suffix = 2;
-      while (usedNames.has(entryName)) {
-        entryName = `${base}_${suffix}.${ext}`;
+      while (usedFolders.has(folder)) {
+        folder = `${baseFolder}_${suffix}`;
         suffix += 1;
       }
-      usedNames.add(entryName);
-      zip.file(entryName, blob);
-    } catch (error) {
-      failures.push(
-        `${file.supplierName}: ${error instanceof Error ? error.message : String(error)}`,
-      );
+      usedFolders.add(folder);
     }
+    failures.push(...(await addInvoiceFilesToZip(zip, source.files, usedNames, folder)));
   }
 
   const entries = Object.keys(zip.files).filter((name) => !zip.files[name].dir);
   if (entries.length === 0) {
-    throw new Error(
-      failures[0] || "원본 파일을 받지 못했습니다. 권한 또는 저장 경로를 확인해 주세요.",
-    );
+    throw new Error(failures[0] || "매입계산서 파일을 받지 못했습니다. 권한 또는 저장 경로를 확인해 주세요.");
   }
 
   const zipBlob = await zip.generateAsync({ type: "blob" });
-  const shipper = sanitizeZipPart(detail.shipper?.name || "화주");
-  const defaultName = `OCR원본_${detail.billing_month}_${shipper}.zip`;
-  triggerBlobDownload(zipBlob, filename ?? defaultName);
-
+  triggerBlobDownload(zipBlob, filename);
   return { downloaded: entries.length, failed: failures.length, failures };
+}
+
+/** 한 청구서에 올린 매입계산서 원본을 ZIP으로 받는다 */
+export async function downloadBillingInvoiceFilesZip(detail: BillingDetail, filename?: string) {
+  const files = collectBillingInvoiceFiles(detail);
+  const shipper = sanitizeZipPart(detail.shipper?.name || "화주");
+  return downloadInvoiceZipSources(
+    [
+      {
+        billingId: detail.id,
+        billingMonth: detail.billing_month,
+        managerName: detail.manager_name || "담당자",
+        shipperName: detail.shipper?.name || "화주",
+        files,
+      },
+    ],
+    filename ?? `매입계산서_${detail.billing_month}_${shipper}.zip`,
+  );
 }

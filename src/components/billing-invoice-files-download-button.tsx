@@ -30,10 +30,10 @@ export function BillingInvoiceFilesDownloadButton({
               description: result.failures.slice(0, 3).join(" · "),
             });
           } else {
-            toast.success(`OCR 원본 ${result.downloaded}건을 ZIP으로 받았습니다`);
+            toast.success(`매입계산서 ${result.downloaded}건을 ZIP으로 받았습니다`);
           }
         } catch (e) {
-          toast.error("원본 일괄 다운로드 실패", {
+          toast.error("매입계산서 일괄 다운로드 실패", {
             description: e instanceof Error ? e.message : String(e),
           });
         } finally {
@@ -42,7 +42,7 @@ export function BillingInvoiceFilesDownloadButton({
       }}
     >
       <Paperclip className="size-4" />
-      {downloading ? "원본 받는 중..." : count > 0 ? `OCR 원본 ZIP (${count})` : "OCR 원본 없음"}
+      {downloading ? "받는 중..." : count > 0 ? `매입계산서 ZIP (${count})` : "매입계산서 없음"}
     </Button>
   );
 }
