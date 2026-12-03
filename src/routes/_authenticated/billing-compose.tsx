@@ -5414,7 +5414,6 @@ function BillingComposePage() {
                             const scheduled = isSalesIssueScheduled(date);
                             const parts = group ? [] : lineSalesParts(lines[entry.id]);
                             if (parts.length > 0) {
-                              const issuedTotal = issuedSalesSplitTotal(parts);
                               return (
                                 <>
                                   <TableCell className="align-middle min-w-[10rem] w-[14%] px-2 py-1.5 border-l border-border bg-amber-50/80 text-center tabular-nums whitespace-nowrap hover:bg-amber-50/80 dark:bg-amber-950/25">
@@ -5451,8 +5450,12 @@ function BillingComposePage() {
                                       );
                                     })}
                                   </TableCell>
-                                  <TableCell className="align-middle min-w-[12rem] w-[16%] px-4 bg-amber-50/80 text-center tabular-nums whitespace-nowrap hover:bg-amber-50/80 dark:bg-amber-950/25">
-                                    {issuedTotal > 0 ? formatKRW(issuedTotal) : "-"}
+                                  <TableCell className="align-middle min-w-[12rem] w-[16%] px-4 py-1.5 bg-amber-50/80 text-center tabular-nums whitespace-nowrap hover:bg-amber-50/80 dark:bg-amber-950/25">
+                                    {parts.map((split, i) => (
+                                      <div key={i} className="leading-6">
+                                        {split.amount != null && split.amount > 0 ? formatKRW(split.amount) : "-"}
+                                      </div>
+                                    ))}
                                   </TableCell>
                                 </>
                               );
