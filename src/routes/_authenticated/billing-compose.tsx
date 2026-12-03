@@ -4282,9 +4282,9 @@ function BillingComposePage() {
     <Tabs
       value={step}
       onValueChange={changeStep}
-      className="-my-5 flex h-svh flex-col overflow-hidden"
+      className="-my-6 flex h-svh flex-col overflow-hidden"
     >
-        <div className="shrink-0 border-b bg-background pb-3 pt-5">
+        <div className="shrink-0 border-b bg-background pb-3 pt-6">
           <PageHeader title="물류비용 청구서 작성" />
           <div className="space-y-3">
           <TabsList className="w-full h-auto p-2 grid grid-cols-3 gap-1 bg-muted/60">
