@@ -2206,6 +2206,7 @@ function BillingComposePage() {
 
     const doc = await openPdfForOcr(file);
     const invoices: OcrInvoiceItem[] = [];
+    let lastError: string | undefined;
     try {
       const total = Math.max(1, Math.ceil(doc.pageCount / OCR_PAGES_PER_REQUEST));
       for (let chunk = 0; chunk < total; chunk++) {
@@ -2221,21 +2222,31 @@ function BillingComposePage() {
           } catch (err) {
             console.warn("[OCR] PDF 글자 추출 실패", err);
           }
-          try {
-            const jpeg = await doc.renderPage(page);
-            if (jpeg) images.push(jpeg);
-          } catch (err) {
-            console.warn("[OCR] PDF 이미지 변환 실패", err);
+          if (!doc.skipRaster) {
+            try {
+              const jpeg = await doc.renderPage(page);
+              if (jpeg) images.push(jpeg);
+            } catch (err) {
+              console.warn("[OCR] PDF 이미지 변환 실패", err);
+            }
           }
         }
         const extractedText = texts.join("\n").trim() || undefined;
         const pages = images.length > 0 ? images : undefined;
-        const useNativePdf = !pages && doc.skipRaster && doc.pageCount <= OCR_PAGES_PER_REQUEST;
+        let base64 = "";
+        if (!pages) {
+          try {
+            base64 = await doc.pagePdfBase64(start, end);
+          } catch (err) {
+            console.warn("[OCR] PDF 쪽 분리 실패", err);
+            if (doc.skipRaster && start === 1 && end === doc.pageCount) base64 = doc.nativeBase64;
+          }
+        }
         const res = await callOcr({
           data: {
             fileName: doc.pageCount > 1 ? `${file.name} (${start}-${end}/${doc.pageCount})` : file.name,
             mimeType: pages ? "image/jpeg" : mimeType,
-            base64: useNativePdf ? doc.nativeBase64 : "",
+            base64,
             pages,
             extractedText,
           },
@@ -2244,15 +2255,20 @@ function BillingComposePage() {
           if (res.quotaExceeded) {
             return { invoices, quotaExceeded: true, error: res.error };
           }
-          if (invoices.length === 0 && doc.pageCount <= OCR_PAGES_PER_REQUEST) {
-            return { invoices: [], quotaExceeded: false, error: res.error };
-          }
+          lastError = res.error;
           continue;
         }
         invoices.push(...res.data.invoices);
       }
     } finally {
       await doc.destroy();
+    }
+    if (invoices.length === 0) {
+      return {
+        invoices: [],
+        quotaExceeded: false,
+        error: lastError || "여러 쪽을 읽었지만 계산서를 찾지 못했습니다. 파일을 확인해 주세요.",
+      };
     }
     return { invoices: dedupeOcrInvoices(invoices), quotaExceeded: false };
   }

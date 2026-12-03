@@ -5,9 +5,9 @@
  * PDF 그대로 AI에 보내면 글자(상호 등)가 읽히지 않는다. 눈에 보이는 모양 그대로
  * 이미지로 보내면 정상적으로 읽힌다.
  *
- * 다만 케이엘넷 로지스빌(OZ Report)처럼 한글 폰트(바탕·굴림)를 파일에 넣지 않은 PDF는
- * 브라우저에서 이미지로 바꾸면 글자가 사라지고 도장만 남는다. 이런 파일은 이미지 없이
- * 글자만 뽑아 보낸다.
+ * 다만 아래 경우는 이미지로 바꾸면 글자가 사라지므로 원본 PDF를 쪽 단위로 보낸다.
+ * - 케이엘넷 로지스빌(OZ Report): 한글 폰트(바탕·굴림)를 파일에 넣지 않음
+ * - 캐논 복합기 스캔: 글자가 CCITT 이미지 마스크라 pdf.js가 빈 양식만 그림
  *
  * 한 파일에 계산서가 여러 장인 경우(복합기 스캔 등)는 페이지를 나눠 OCR한다.
  */
@@ -16,11 +16,25 @@ const TARGET_LONG_SIDE = 2000;
 /** 한 번 OCR 요청에 넣는 페이지 수. 여러 장을 한꺼번에 보내면 상호·금액이 섞인다. */
 export const OCR_PAGES_PER_REQUEST = 1;
 
+function latin1(data: Uint8Array) {
+  return new TextDecoder("latin1").decode(data);
+}
+
 function usesUnembeddedCidFonts(data: Uint8Array) {
-  const latin = new TextDecoder("latin1").decode(data);
-  const hasCid = /\/CIDFontType\d/.test(latin);
-  const embedded = (latin.match(/\/FontFile(?:2|3)?\b/g) ?? []).length;
+  const text = latin1(data);
+  const hasCid = /\/CIDFontType\d/.test(text);
+  const embedded = (text.match(/\/FontFile(?:2|3)?\b/g) ?? []).length;
   return hasCid && embedded === 0;
+}
+
+/** 캐논 복합기 등. 글자가 ImageMask라 브라우저 렌더링하면 빈 표만 남는다. */
+function usesCcittImageMasks(data: Uint8Array) {
+  const text = latin1(data);
+  return /\/ImageMask\s*true/.test(text) && /CCITTFaxDecode/.test(text);
+}
+
+function shouldSkipRaster(data: Uint8Array) {
+  return usesUnembeddedCidFonts(data) || usesCcittImageMasks(data);
 }
 
 function uint8ToBase64(data: Uint8Array) {
@@ -49,14 +63,29 @@ export type PdfOcrDocument = {
   nativeBase64: string;
   pageText: (pageNumber: number) => Promise<string>;
   renderPage: (pageNumber: number) => Promise<string | null>;
+  pagePdfBase64: (fromPage: number, toPage: number) => Promise<string>;
   destroy: () => Promise<void>;
 };
 
 export async function openPdfForOcr(file: File): Promise<PdfOcrDocument> {
   const data = new Uint8Array(await file.arrayBuffer());
-  const skipRaster = usesUnembeddedCidFonts(data);
+  const skipRaster = shouldSkipRaster(data);
   const loadingTask = await loadPdf(data);
   const pdf = await loadingTask.promise;
+  let sourcePdf: import("pdf-lib").PDFDocument | null = null;
+
+  async function pagePdfBase64(fromPage: number, toPage: number) {
+    const { PDFDocument } = await import("pdf-lib");
+    if (!sourcePdf) sourcePdf = await PDFDocument.load(data, { ignoreEncryption: true });
+    if (fromPage === 1 && toPage === pdf.numPages) return uint8ToBase64(data);
+    const out = await PDFDocument.create();
+    const indices = [];
+    for (let i = fromPage - 1; i < toPage; i++) indices.push(i);
+    const copied = await out.copyPages(sourcePdf, indices);
+    for (const page of copied) out.addPage(page);
+    return uint8ToBase64(await out.save());
+  }
+
   return {
     pageCount: pdf.numPages,
     skipRaster,
@@ -93,7 +122,9 @@ export async function openPdfForOcr(file: File): Promise<PdfOcrDocument> {
         page.cleanup();
       }
     },
+    pagePdfBase64,
     async destroy() {
+      sourcePdf = null;
       await loadingTask.destroy();
     },
   };
