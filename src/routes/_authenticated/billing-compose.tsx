@@ -3279,8 +3279,8 @@ function BillingComposePage() {
         </div>
         <div className="rounded-xl border border-red-200/80 bg-red-50/50 dark:bg-red-950/20">
             <Table className={COMPOSE_TABLE_FREEZE} containerClassName={`${COMPOSE_TABLE_SCROLL} rounded-xl`}>
-            <TableHeader className={`${COMPOSE_TH_STICKY} [&_th]:bg-red-100/80 dark:[&_th]:bg-red-950/40`}>
-              <TableRow className="bg-red-100/80 dark:bg-red-950/40 hover:bg-red-100/80">
+            <TableHeader className={`${COMPOSE_TH_STICKY} [&_th]:bg-red-100 dark:[&_th]:bg-red-950`}>
+              <TableRow className="bg-red-100 hover:bg-red-100 dark:bg-red-950 dark:hover:bg-red-950">
                 <TableHead className="w-12 text-center whitespace-nowrap">
                   {unbilledInvoices.length > 0 ? (
                     <Checkbox
@@ -3446,7 +3446,7 @@ function BillingComposePage() {
       <Tabs value={step} onValueChange={changeStep}>
         <div
           ref={composeStickyRef}
-          className="sticky top-0 z-30 -mx-8 mb-6 space-y-3 border-b bg-background/95 px-8 py-3 backdrop-blur supports-[backdrop-filter]:bg-background/80"
+          className="sticky top-0 z-30 -mx-8 mb-6 space-y-3 border-b bg-background px-8 py-3"
         >
           <TabsList className="w-full h-auto p-2 grid grid-cols-3 gap-1 bg-muted/60">
             {STEPS.map((s) => (
@@ -4123,36 +4123,36 @@ function BillingComposePage() {
               </Dialog>
               <div className="rounded-2xl border bg-card">
                 <Table className={COMPOSE_TABLE_FREEZE} containerClassName={`${COMPOSE_TABLE_SCROLL} rounded-2xl`}>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead rowSpan={2} className="sticky z-20 top-[var(--compose-sticky-h,0px)] w-10 align-middle bg-card text-center whitespace-nowrap">
+                  <TableHeader className={`${COMPOSE_TH_STICKY} bg-card shadow-[0_1px_0_0_hsl(var(--border))]`}>
+                    <TableRow className="hover:bg-card">
+                      <TableHead rowSpan={2} className="w-10 align-middle bg-card text-center whitespace-nowrap">
                         <Checkbox
                           checked={allPayeeBulkSelected}
                           onCheckedChange={(v) => togglePayeeBulkAll(v === true)}
                           aria-label="전체 선택"
                         />
                       </TableHead>
-                      <TableHead rowSpan={2} className="sticky z-20 top-[var(--compose-sticky-h,0px)] w-10 text-center align-middle bg-card whitespace-nowrap">연번</TableHead>
-                      <TableHead rowSpan={2} className="sticky z-20 top-[var(--compose-sticky-h,0px)] text-center align-middle bg-card whitespace-nowrap">작성일</TableHead>
-                      <TableHead rowSpan={2} className="sticky z-20 top-[var(--compose-sticky-h,0px)] align-middle bg-card text-center whitespace-nowrap">공급자</TableHead>
-                      <TableHead rowSpan={2} className="sticky z-20 top-[var(--compose-sticky-h,0px)] align-middle text-center bg-card min-w-[110px] whitespace-nowrap">
+                      <TableHead rowSpan={2} className="w-10 text-center align-middle bg-card whitespace-nowrap">연번</TableHead>
+                      <TableHead rowSpan={2} className="text-center align-middle bg-card whitespace-nowrap">작성일</TableHead>
+                      <TableHead rowSpan={2} className="align-middle bg-card text-center whitespace-nowrap">공급자</TableHead>
+                      <TableHead rowSpan={2} className="align-middle text-center bg-card min-w-[110px] whitespace-nowrap">
                         공급가액
                       </TableHead>
-                      <TableHead rowSpan={2} className="sticky z-20 top-[var(--compose-sticky-h,0px)] align-middle text-center bg-card min-w-[100px] whitespace-nowrap">
+                      <TableHead rowSpan={2} className="align-middle text-center bg-card min-w-[100px] whitespace-nowrap">
                         세액
                       </TableHead>
-                      <TableHead rowSpan={2} className="sticky z-20 top-[var(--compose-sticky-h,0px)] align-middle text-center bg-card min-w-[120px] whitespace-nowrap">
+                      <TableHead rowSpan={2} className="align-middle text-center bg-card min-w-[120px] whitespace-nowrap">
                         총합계(대납비용 포함)
                       </TableHead>
-                      <TableHead colSpan={4} className="sticky z-20 top-[var(--compose-sticky-h,0px)] border-l border-border bg-amber-100/80 text-center font-semibold shadow-[inset_0_-1px_0_0_hsl(var(--border))] whitespace-nowrap dark:bg-amber-950/40">
+                      <TableHead colSpan={4} className="border-l border-border bg-amber-100 text-center font-semibold shadow-[inset_0_-1px_0_0_hsl(var(--border))] whitespace-nowrap dark:bg-amber-950">
                         지급처
                       </TableHead>
                     </TableRow>
-                    <TableRow>
-                      <TableHead className="sticky z-20 top-[calc(var(--compose-sticky-h,0px)+2.5rem)] min-w-[120px] border-l border-border bg-amber-100/80 text-center font-semibold whitespace-nowrap dark:bg-amber-950/40">구분</TableHead>
-                      <TableHead className="sticky z-20 top-[calc(var(--compose-sticky-h,0px)+2.5rem)] min-w-[150px] bg-amber-100/80 font-semibold text-center whitespace-nowrap dark:bg-amber-950/40">은행</TableHead>
-                      <TableHead className="sticky z-20 top-[calc(var(--compose-sticky-h,0px)+2.5rem)] min-w-[200px] bg-amber-100/80 font-semibold text-center whitespace-nowrap dark:bg-amber-950/40">계좌번호</TableHead>
-                      <TableHead className="sticky z-20 top-[calc(var(--compose-sticky-h,0px)+2.5rem)] min-w-[180px] bg-amber-100/80 font-semibold text-center whitespace-nowrap dark:bg-amber-950/40">예금주명</TableHead>
+                    <TableRow className="hover:bg-card">
+                      <TableHead className="min-w-[120px] border-l border-border bg-amber-100 text-center font-semibold whitespace-nowrap dark:bg-amber-950">구분</TableHead>
+                      <TableHead className="min-w-[150px] bg-amber-100 font-semibold text-center whitespace-nowrap dark:bg-amber-950">은행</TableHead>
+                      <TableHead className="min-w-[200px] bg-amber-100 font-semibold text-center whitespace-nowrap dark:bg-amber-950">계좌번호</TableHead>
+                      <TableHead className="min-w-[180px] bg-amber-100 font-semibold text-center whitespace-nowrap dark:bg-amber-950">예금주명</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
@@ -4339,40 +4339,40 @@ function BillingComposePage() {
             <>
               <div className="rounded-2xl border bg-card">
                 <Table className={COMPOSE_TABLE_FREEZE} containerClassName={`${COMPOSE_TABLE_SCROLL} rounded-2xl`}>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead className="sticky z-20 top-[var(--compose-sticky-h,0px)] w-10 bg-card text-center align-middle whitespace-nowrap">
+                  <TableHeader className={`${COMPOSE_TH_STICKY} bg-card shadow-[0_1px_0_0_hsl(var(--border))]`}>
+                    <TableRow className="hover:bg-card">
+                      <TableHead className="w-10 bg-card text-center align-middle whitespace-nowrap">
                         <Checkbox
                           checked={allSalesBillingSelected}
                           onCheckedChange={(v) => toggleSalesBillingAll(v === true)}
                           aria-label="전체 선택"
                         />
                       </TableHead>
-                      <TableHead className="sticky z-20 top-[var(--compose-sticky-h,0px)] w-14 bg-card text-center align-middle whitespace-nowrap border-b border-border">
+                      <TableHead className="w-14 bg-card text-center align-middle whitespace-nowrap border-b border-border">
                         연번
                       </TableHead>
-                      <TableHead className="sticky z-20 top-[var(--compose-sticky-h,0px)] bg-card text-center align-middle whitespace-nowrap border-b border-border">
+                      <TableHead className="bg-card text-center align-middle whitespace-nowrap border-b border-border">
                         작성일자
                       </TableHead>
-                      <TableHead className="sticky z-20 top-[var(--compose-sticky-h,0px)] bg-card text-center align-middle whitespace-nowrap border-b border-border">
+                      <TableHead className="bg-card text-center align-middle whitespace-nowrap border-b border-border">
                         공급자
                       </TableHead>
-                      <TableHead className="sticky z-20 top-[var(--compose-sticky-h,0px)] bg-card text-center align-middle whitespace-nowrap border-b border-border">
+                      <TableHead className="bg-card text-center align-middle whitespace-nowrap border-b border-border">
                         공급가액
                       </TableHead>
-                      <TableHead className="sticky z-20 top-[var(--compose-sticky-h,0px)] bg-card text-center align-middle whitespace-nowrap border-b border-border">
+                      <TableHead className="bg-card text-center align-middle whitespace-nowrap border-b border-border">
                         세액
                       </TableHead>
-                      <TableHead className="sticky z-20 top-[var(--compose-sticky-h,0px)] bg-card text-center align-middle whitespace-nowrap border-b border-border">
+                      <TableHead className="bg-card text-center align-middle whitespace-nowrap border-b border-border">
                         매입 총합계
                       </TableHead>
-                      <TableHead className="sticky z-20 top-[var(--compose-sticky-h,0px)] min-w-[14rem] bg-card text-center align-middle whitespace-nowrap border-l border-muted border-b border-border">
+                      <TableHead className="min-w-[14rem] bg-card text-center align-middle whitespace-nowrap border-l border-muted border-b border-border">
                         입금처
                       </TableHead>
-                      <TableHead className="sticky z-20 top-[var(--compose-sticky-h,0px)] min-w-[10rem] w-[14%] border-l border-border bg-amber-100/80 text-center font-semibold align-middle whitespace-nowrap border-b border-border dark:bg-amber-950/40">
+                      <TableHead className="min-w-[10rem] w-[14%] border-l border-border bg-amber-100 text-center font-semibold align-middle whitespace-nowrap border-b border-border dark:bg-amber-950">
                         청구일자
                       </TableHead>
-                      <TableHead className="sticky z-20 top-[var(--compose-sticky-h,0px)] min-w-[12rem] w-[16%] bg-amber-100/80 text-center font-semibold align-middle whitespace-nowrap border-b border-border dark:bg-amber-950/40">
+                      <TableHead className="min-w-[12rem] w-[16%] bg-amber-100 text-center font-semibold align-middle whitespace-nowrap border-b border-border dark:bg-amber-950">
                         청구금액
                       </TableHead>
                     </TableRow>
