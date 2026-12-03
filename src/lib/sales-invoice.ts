@@ -11,9 +11,29 @@ export function isSalesIssueDateComplete(value: string | null | undefined): bool
   return /^\d{4}-\d{2}-\d{2}$/.test(value);
 }
 
-export function salesIssueDateForStorage(value: string | null | undefined): string | null {
+function localYearMonth(now = new Date()) {
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+}
+
+/** 청구일자로 고를 수 있는 마지막 날 (당월 말일) */
+export function maxSalesIssueDate(now = new Date()): string {
+  const last = new Date(now.getFullYear(), now.getMonth() + 1, 0);
+  return `${localYearMonth(now)}-${String(last.getDate()).padStart(2, "0")}`;
+}
+
+/** 당월보다 뒤 달의 청구일자는 아직 발행 전이므로 발행예정으로 본다 */
+export function isFutureMonthSalesDate(value: string | null | undefined, now = new Date()): boolean {
+  if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  return value.slice(0, 7) > localYearMonth(now);
+}
+
+export function normalizeSalesIssueDate(value: string | null | undefined, now = new Date()): string | null {
   if (!value) return null;
-  return value;
+  return isFutureMonthSalesDate(value, now) ? SALES_INVOICE_ISSUE_SCHEDULED : value;
+}
+
+export function salesIssueDateForStorage(value: string | null | undefined): string | null {
+  return normalizeSalesIssueDate(value);
 }
 
 export function formatSalesIssueDateDisplay(value: string | null | undefined): string {

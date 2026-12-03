@@ -22,6 +22,7 @@ import { formatIssueDate, formatKRW, formatYearMonth, localToday, previousMonthY
 import { listBillingMonthsFromPast } from "@/lib/billing-month-cutoffs";
 import { getBillingMonthCutoffs } from "@/lib/billing-month-cutoffs.functions";
 import { compareTeamName } from "@/lib/team-order";
+import { isFutureMonthSalesDate, maxSalesIssueDate } from "@/lib/sales-invoice";
 import {
   applySalesConfirmStatus,
   fetchPlannedSalesLines,
@@ -441,15 +442,24 @@ function SalesConfirmPage() {
                 id="confirm-sales-date"
                 type="date"
                 value={confirmSalesDate}
+                max={maxSalesIssueDate()}
                 onChange={(e) => setConfirmSalesDate(e.target.value)}
               />
-              <p className="text-xs text-muted-foreground">발행예정이던 항목에 이 날짜가 청구일자로 저장됩니다.</p>
+              {isFutureMonthSalesDate(confirmSalesDate) ? (
+                <p className="text-xs text-destructive">당월 이후 달은 청구일자로 넣을 수 없습니다. 발행예정으로 두세요.</p>
+              ) : (
+                <p className="text-xs text-muted-foreground">발행예정이던 항목에 이 날짜가 청구일자로 저장됩니다.</p>
+              )}
             </div>
           )}
           <AlertDialogFooter>
             <AlertDialogCancel>돌아가기</AlertDialogCancel>
             <AlertDialogAction
-              disabled={applyMut.isPending || (confirmNeedsSalesDate && !/^\d{4}-\d{2}-\d{2}$/.test(confirmSalesDate))}
+              disabled={
+                applyMut.isPending ||
+                (confirmNeedsSalesDate &&
+                  (!/^\d{4}-\d{2}-\d{2}$/.test(confirmSalesDate) || isFutureMonthSalesDate(confirmSalesDate)))
+              }
               onClick={() => {
                 if (!confirmTarget) return;
                 applyMut.mutate({

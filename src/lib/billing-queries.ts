@@ -13,7 +13,7 @@ import { downloadErpAccountingExcel, type ErpAccountingRow } from "@/lib/erp-acc
 import { payeeBankNameForTransfer } from "@/lib/bank-queries";
 import { downloadPaymentTransferExcel, type PaymentTransferRow } from "@/lib/payment-transfer-excel";
 import { labelOf, BILLING_STATUSES, localToday, paymentCompletesOn } from "@/lib/domain";
-import { isSalesIssueScheduled, SALES_INVOICE_ISSUE_SCHEDULED } from "@/lib/sales-invoice";
+import { isFutureMonthSalesDate, isSalesIssueScheduled, SALES_INVOICE_ISSUE_SCHEDULED } from "@/lib/sales-invoice";
 import { compareTeamName } from "@/lib/team-order";
 
 export type BillingListRow = {
@@ -972,7 +972,7 @@ export async function applySalesConfirmStatus(
     .in("id", ids);
   if (error) throw error;
   const date = salesIssueDate?.trim() ?? "";
-  if (status === "completed" && /^\d{4}-\d{2}-\d{2}$/.test(date)) {
+  if (status === "completed" && /^\d{4}-\d{2}-\d{2}$/.test(date) && !isFutureMonthSalesDate(date)) {
     const { error: dateError } = await supabase
       .from("billing_items")
       .update({ sales_invoice_issue_date: date } as never)

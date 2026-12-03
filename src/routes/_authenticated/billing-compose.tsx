@@ -29,7 +29,9 @@ import { closedBillingMonths, defaultComposeBillingMonth, isOpenMonthCostInvoice
 import { getBillingMonthCutoffs } from "@/lib/billing-month-cutoffs.functions";
 import {
   SALES_INVOICE_ISSUE_SCHEDULED,
+  isFutureMonthSalesDate,
   isSalesIssueDateComplete,
+  maxSalesIssueDate,
   salesIssueDateForStorage,
 } from "@/lib/sales-invoice";
 import { BankSelect } from "@/components/bank-select";
@@ -741,6 +743,22 @@ function BillingComposePage() {
       return changed ? next : prev;
     });
   }, [fireInsuranceItems]);
+
+  useEffect(() => {
+    setLines((prev) => {
+      let changed = false;
+      const next: Record<string, ComposeLine> = {};
+      for (const [id, line] of Object.entries(prev)) {
+        if (isFutureMonthSalesDate(line.sales_issue_date)) {
+          next[id] = { ...line, sales_issue_date: SALES_INVOICE_ISSUE_SCHEDULED };
+          changed = true;
+        } else {
+          next[id] = line;
+        }
+      }
+      return changed ? next : prev;
+    });
+  }, [lines]);
 
   const { data: invoiceUse = { used: new Set<string>(), approved: new Set<string>() } } = useQuery({
     queryKey: ["billing_items", "used_invoices"],
@@ -1784,9 +1802,21 @@ function BillingComposePage() {
     amount?: string;
     quiet?: boolean;
   }) {
-    const scheduled = options?.scheduled ?? salesBillingScheduled;
-    const dateValue = options?.date ?? salesBillingDate;
+    const requestedScheduled = options?.scheduled ?? salesBillingScheduled;
+    const requestedDate = options?.date ?? salesBillingDate;
+    const futureMonth = !requestedScheduled && isFutureMonthSalesDate(requestedDate);
+    const scheduled = requestedScheduled || futureMonth;
+    const dateValue = futureMonth ? "" : requestedDate;
     const amountText = options?.amount ?? salesBillingAmount;
+    if (futureMonth) {
+      setSalesBillingScheduled(true);
+      setSalesBillingDate("");
+      setSalesBillingDateText("");
+      setSalesBillingAmount(String(Math.max(0, Math.round(scheduledSuggestedTotal))));
+      if (!options?.quiet) {
+        toast.info("당월 이후 달은 청구일자로 넣을 수 없어 발행예정으로 넣었습니다");
+      }
+    }
     const hasExplicitSelection = salesBillingIds.size > 0;
     const currentTargets = hasExplicitSelection
       ? [...salesBillingIds]
@@ -4438,6 +4468,8 @@ function BillingComposePage() {
                     type="date"
                     className="h-10 w-[160px] bg-background tabular-nums"
                     value={salesBillingScheduled ? "" : (/^\d{4}-\d{2}-\d{2}$/.test(salesBillingDateText) ? salesBillingDateText : salesBillingDate)}
+                    max={maxSalesIssueDate()}
+                    title="당월 이후 달은 발행예정으로 넣습니다"
                     disabled={salesBillingScheduled}
                     onChange={(e) => {
                       const next = e.target.value;
