@@ -160,8 +160,8 @@ function Dashboard() {
         <h2 className="text-sm font-semibold">작성요령</h2>
         <ol className="mt-4 space-y-3 text-sm text-muted-foreground">
           <li>
-            <span className="font-medium text-foreground">1. 청구월·화주</span>
-            {" — "}상단에서 청구월과 화주를 고릅니다. 화주를 골라야 당월 매입이 나옵니다. 대시보드 미청구에서 「이번달에 청구하기」를 누르면 청구 확인으로 바로 갑니다.
+            <span className="font-medium text-foreground">1. 대상 월·화주</span>
+            {" — "}상단에서 대상 월과 화주를 고릅니다. 화주를 골라야 당월 매입이 나옵니다. 대시보드 미청구에서 「이번달에 청구하기」를 누르면 청구 확인으로 바로 갑니다.
           </li>
           <li>
             <span className="font-medium text-foreground">2. 비용 항목</span>

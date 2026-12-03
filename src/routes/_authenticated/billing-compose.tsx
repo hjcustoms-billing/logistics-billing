@@ -1391,7 +1391,7 @@ function BillingComposePage() {
       selectedInvoices.some((inv) => !isIssueDateInMonth(inv.issue_date, nextMonth))
     ) {
       toast.error(
-        `청구월(${formatYearMonth(nextMonth)})과 작성일이 다른 매입계산서가 포함되어 있습니다. 먼저 Step 1에서 항목을 조정하세요.`,
+        `대상 월(${formatYearMonth(nextMonth)})과 작성일이 다른 매입계산서가 포함되어 있습니다. 먼저 Step 1에서 항목을 조정하세요.`,
       );
       return;
     }
@@ -2263,7 +2263,7 @@ function BillingComposePage() {
   function rejectOutOfBillingMonthSelection() {
     if (selectedOutOfMonthInvoices.length === 0) return false;
     toast.error(
-      `청구월(${formatYearMonth(billingMonth)})과 작성일이 다른 매입계산서는 이 청구서에 포함할 수 없습니다. 당월 외 매입에서만 확인하세요.`,
+      `대상 월(${formatYearMonth(billingMonth)})과 작성일이 다른 매입계산서는 이 청구서에 포함할 수 없습니다. 당월 외 매입에서만 확인하세요.`,
     );
     return true;
   }
@@ -2849,18 +2849,18 @@ function BillingComposePage() {
     let matchedCount = 0;
 
     if (closedMonths.has(billingMonth)) {
-      setNoticeMessage(`${formatYearMonth(billingMonth)}은 마감된 청구월이라 매입계산서를 추가할 수 없습니다.`);
+      setNoticeMessage(`${formatYearMonth(billingMonth)}은 마감된 대상 월이라 매입계산서를 추가할 수 없습니다.`);
       return 0;
     }
     const outsideMonth = rows.filter((row) => !isIssueDateInMonth(row.issue_date || today, billingMonth));
     const inMonthRows = rows.filter((row) => isIssueDateInMonth(row.issue_date || today, billingMonth));
     if (inMonthRows.length === 0 && outsideMonth.length > 0) {
       setNoticeMessage(
-        `청구월(${formatYearMonth(billingMonth)})과 작성일이 다른 매입계산서는 첨부할 수 없습니다.`,
+        `대상 월(${formatYearMonth(billingMonth)})과 작성일이 다른 매입계산서는 첨부할 수 없습니다.`,
       );
       if (!options?.quiet) {
-        toast.error("청구월과 작성일이 같은 매입계산서만 첨부할 수 있습니다", {
-          description: `청구월 ${formatYearMonth(billingMonth)} · 제외 ${outsideMonth.length}건`,
+        toast.error("대상 월과 작성일이 같은 매입계산서만 첨부할 수 있습니다", {
+          description: `대상 월 ${formatYearMonth(billingMonth)} · 제외 ${outsideMonth.length}건`,
         });
       }
       return 0;
@@ -2946,7 +2946,7 @@ function BillingComposePage() {
     setSelectedIds((prev) => new Set([...prev, ...ids]));
     if (outsideMonth.length > 0) {
       setNoticeMessage(
-        `${outsideMonth.length}건은 청구월(${formatYearMonth(billingMonth)})과 작성일이 달라 첨부하지 않았습니다.`,
+        `${outsideMonth.length}건은 대상 월(${formatYearMonth(billingMonth)})과 작성일이 달라 첨부하지 않았습니다.`,
       );
     }
     const matchNote = matchedCount > 0 ? ` · 거래처 매칭 ${matchedCount}건` : "";
@@ -2983,10 +2983,10 @@ function BillingComposePage() {
       }
       const originalMonth = invoices.find((inv) => inv.id === input.id)?.issue_date.slice(0, 7) ?? "";
       if (closedMonths.has(originalMonth) || closedMonths.has(item.issue_date.slice(0, 7))) {
-        throw new Error("마감된 청구월의 매입계산서는 수정할 수 없습니다");
+        throw new Error("마감된 대상 월의 매입계산서는 수정할 수 없습니다");
       }
       if (!isIssueDateInMonth(item.issue_date, billingMonth)) {
-        throw new Error(`작성일이 청구월(${formatYearMonth(billingMonth)})인 매입계산서만 등록할 수 있습니다`);
+        throw new Error(`작성일이 대상 월(${formatYearMonth(billingMonth)})인 매입계산서만 등록할 수 있습니다`);
       }
       if (approvedInvoiceIds.has(input.id)) throw new Error("관리자가 승인한 매입계산서는 수정할 수 없습니다");
       if (usedInvoiceIds.has(input.id)) throw new Error("청구에 사용된 계산서는 수정할 수 없습니다");
@@ -4309,7 +4309,7 @@ function BillingComposePage() {
           </TabsList>
 
           <div className="flex flex-nowrap items-center gap-3 overflow-x-auto rounded-xl border bg-card px-4 py-3 text-sm">
-            <span className="shrink-0 text-sm text-muted-foreground">청구월</span>
+            <span className="shrink-0 text-sm text-muted-foreground">대상 월</span>
             <Select
               value={availableBillingMonths.includes(billingMonth) ? billingMonth : ""}
               onValueChange={handleBillingMonthChange}
@@ -4473,7 +4473,7 @@ function BillingComposePage() {
           </div>
           {availableBillingMonths.length === 0 && !billingMonthCutoffsLoading && (
             <p className="text-xs text-destructive">
-              마감으로 인해 선택 가능한 청구월이 없습니다. 관리자에게 문의하세요.
+              마감으로 인해 선택 가능한 대상 월이 없습니다. 관리자에게 문의하세요.
             </p>
           )}
         </div>
@@ -4560,7 +4560,7 @@ function BillingComposePage() {
                 <DialogHeader>
                   <DialogTitle>{draft?.id ? "매입계산서 수정" : "매입계산서 수기 입력"}</DialogTitle>
                   <DialogDescription>
-                    작성일이 청구월({formatYearMonth(billingMonth)})인 매입계산서만 등록할 수 있습니다.
+                    작성일이 대상 월({formatYearMonth(billingMonth)})인 매입계산서만 등록할 수 있습니다.
                   </DialogDescription>
                 </DialogHeader>
                 {draft && (!!draft.id || isAdmin) && (
@@ -6740,7 +6740,7 @@ function ManualInvoiceForm({
           return;
         }
         if (!isIssueDateInMonth(issueDate, billingMonth)) {
-          toast.error(`작성일이 청구월(${formatYearMonth(billingMonth)})인 매입계산서만 등록할 수 있습니다`);
+          toast.error(`작성일이 대상 월(${formatYearMonth(billingMonth)})인 매입계산서만 등록할 수 있습니다`);
           return;
         }
         if (!itemName.trim()) {
