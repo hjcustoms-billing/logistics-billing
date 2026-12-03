@@ -362,7 +362,8 @@ function isMergedSalesLineComplete(
   if (!line || !isSalesLineComplete(line)) return false;
   if (entry.kind === "invoice" && Number(wfAmounts[entry.id] || 0) > 0) {
     const wfLine = lineMap[wfEntryIdForInvoice(entry.id)];
-    return !!wfLine && isSalesLineComplete(wfLine);
+    // W/F 행은 매입 행의 청구일만 따르고 청구금액은 매입 행에 합산되어 있다
+    return !!wfLine && isSalesIssueDateComplete(wfLine.sales_issue_date);
   }
   return true;
 }
@@ -755,6 +756,13 @@ function BillingComposePage() {
         } else {
           next[id] = line;
         }
+      }
+      for (const [id, line] of Object.entries(next)) {
+        if (!isWfCostEntryId(id) || line.sales_issue_date) continue;
+        const invoiceDate = next[id.slice(WF_COST_ID_PREFIX.length)]?.sales_issue_date;
+        if (!invoiceDate) continue;
+        next[id] = { ...line, sales_issue_date: invoiceDate, sales_amount: line.sales_amount ?? 0 };
+        changed = true;
       }
       return changed ? next : prev;
     });
@@ -1337,7 +1345,10 @@ function BillingComposePage() {
     setShipperSearch("");
   }
 
-  const canSubmit = canGoToConfirmStep && !!shipperId && lineList.every(isSalesLineComplete);
+  const allSalesLinesComplete = payeeStepEntries.every((entry) =>
+    isMergedSalesLineComplete(entry, lines, invoiceWfAmounts),
+  );
+  const canSubmit = canGoToConfirmStep && !!shipperId && allSalesLinesComplete;
   const salesCompleteCount = useMemo(
     () => payeeStepEntries.filter((entry) => isMergedSalesLineComplete(entry, lines, invoiceWfAmounts)).length,
     [payeeStepEntries, lines, invoiceWfAmounts],
@@ -1777,13 +1788,13 @@ function BillingComposePage() {
     wfSalesAmount?: number,
   ) {
     const wfId = wfEntryIdForInvoice(invoiceId);
-    const wfAmt = wfSalesAmount ?? Number(invoiceWfAmounts[invoiceId] || 0);
-    if (wfAmt <= 0) return;
+    const wfCost = Number(invoiceWfAmounts[invoiceId] || 0);
+    if (wfCost <= 0) return;
     const wfEntry = entries.find((e) => e.id === wfId);
     const wfBase =
       next[wfId] ?? (wfEntry?.kind === "wf_cost" ? buildLineFromWfCost(wfEntry.item) : null);
     if (!wfBase) return;
-    next[wfId] = { ...wfBase, sales_issue_date: issueDate, sales_amount: wfAmt };
+    next[wfId] = { ...wfBase, sales_issue_date: issueDate, sales_amount: wfSalesAmount ?? wfCost };
   }
 
   function selectAllConfirmTargets(checked: boolean) {
@@ -3000,7 +3011,7 @@ function BillingComposePage() {
     mutationFn: async () => {
       if (!shipperId) throw new Error("화주를 선택하세요");
       if (!canGoToConfirmStep) throw new Error("지급처를 모두 선택하세요");
-      if (!lineList.every(isSalesLineComplete)) throw new Error("모든 항목에 청구일·청구금액을 지정하세요");
+      if (!allSalesLinesComplete) throw new Error("모든 항목에 청구일·청구금액을 지정하세요");
 
       const trimmedTeam = teamName.trim();
       const trimmedMemo = memo.trim();
