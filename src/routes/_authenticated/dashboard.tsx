@@ -143,35 +143,63 @@ function Dashboard() {
       </section>
 
       <section className="mt-8 rounded-2xl border bg-card p-6">
-        <h2 className="text-sm font-semibold">작성요령</h2>
-        <ol className="mt-4 space-y-3 text-sm text-muted-foreground">
-          <li>
-            <span className="font-medium text-foreground">1. 대상 월·화주</span>
-            {" — "}대상 월을 선택합니다. 거래처명, 사업자등록번호를 검색하여 화주를 선택합니다.
+        <h2 className="text-sm font-semibold">물류비용 청구서 작성 요령</h2>
+        <ol className="mt-4 space-y-5 text-sm text-muted-foreground">
+          <li className="space-y-2">
+            <div className="font-medium text-foreground">1. 대상 월·화주 선택</div>
+            <ul className="list-disc space-y-1 pl-5">
+              <li>대상 월을 선택합니다.</li>
+              <li>거래처명 또는 사업자등록번호를 검색하여 해당 화주를 선택합니다.</li>
+            </ul>
           </li>
-          <li>
-            <span className="font-medium text-foreground">2. 비용 항목</span>
-            {" — "}OCR·폴더를 선택 또는 끌어다놓기로 올리고, 대납비용(W/F)이 있는 경우만 수기로 입력합니다.
+          <li className="space-y-2">
+            <div className="font-medium text-foreground">2. 비용 항목 입력</div>
+            <ul className="list-disc space-y-1 pl-5">
+              <li>OCR 또는 폴더를 선택하거나 파일을 끌어다 놓아 비용 증빙을 업로드합니다.</li>
+              <li>대납비용(W/F)이 발생한 경우에만 해당 금액을 수기로 입력합니다.</li>
+            </ul>
           </li>
-          <li>
-            <span className="font-medium text-foreground">3. 지급처 선택</span>
-            {" — "}건별로 지급처를 입력합니다. 대납하지 않은 경우, 구분을 매입처로 선택하여 은행 계좌번호를 입력합니다. 대납한 경우, 구분을 옵스로 선택하여 대납한 가상계좌를 입력합니다. 예금주명을 클릭하여 등록된 매입처·옵스 계좌를 검색합니다. 계좌가 같은 경우, 선택 후 일괄 적용하여 지급처를 입력합니다.
+          <li className="space-y-2">
+            <div className="font-medium text-foreground">3. 지급처 선택</div>
+            <ul className="list-disc space-y-1 pl-5">
+              <li>각 비용 건별로 지급처를 입력합니다.</li>
+              <li>대납하지 않은 경우: 구분을 ‘매입처’로 선택한 후 은행 계좌번호를 입력합니다.</li>
+              <li>대납한 경우: 구분을 ‘옵스’로 선택한 후 대납한 가상계좌를 입력합니다.</li>
+              <li>예금주명을 클릭하면 등록된 매입처 및 옵스 계좌를 검색할 수 있습니다.</li>
+              <li>동일한 계좌를 사용하는 경우, 해당 계좌를 선택한 후 ‘일괄 적용’을 통해 여러 건의 지급처를 한 번에 입력할 수 있습니다.</li>
+            </ul>
           </li>
-          <li>
-            <span className="font-medium text-foreground">4. 청구 확인</span>
-            {" — "}작성일자는 매입 계산서를 받아 한주가 화주로 발행한 매출 세금계산서의 일자를 기재합니다. 합계 금액은 화주로 발행한 매출 세금계산서의 세액까지 포함한 총 합계금액을 기재합니다. 같은 매출로 묶을 매입을 체크한 뒤 작성일자·발행금액을 반영합니다. 매입 1건을 다건으로 매출 발행한 경우에는 반영 후 다시 선택해 작성일자를 추가 반영합니다. 아직 매출 세금계산서를 발행하지 않은 경우, 발행예정으로 선택합니다.
+          <li className="space-y-2">
+            <div className="font-medium text-foreground">4. 청구 확인</div>
+            <ul className="list-disc space-y-1 pl-5">
+              <li>작성일자: 매입 세금계산서를 수취한 후, 한주가 해당 화주에게 발행한 매출 세금계산서의 작성일자를 입력합니다.</li>
+              <li>합계 금액: 화주에게 발행한 매출 세금계산서의 부가세를 포함한 총 금액을 입력합니다.</li>
+              <li>동일한 매출로 묶을 매입 건을 선택한 후 작성일자와 발행금액을 반영합니다.</li>
+              <li>매입 1건에 대해 매출 세금계산서를 여러 건으로 나누어 발행한 경우, 최초 반영 후 해당 매입 건을 다시 선택하여 추가 작성일자를 반영합니다.</li>
+              <li>아직 매출 세금계산서를 발행하지 않은 경우에는 ‘발행예정’을 선택합니다.</li>
+            </ul>
           </li>
-          <li>
-            <span className="font-medium text-foreground">5. 제출</span>
-            {" — "}작성일자를 모두 선택한 뒤에 제출합니다.
+          <li className="space-y-2">
+            <div className="font-medium text-foreground">5. 제출</div>
+            <ul className="list-disc space-y-1 pl-5">
+              <li>작성일자를 모두 선택하고 입력 내용을 확인한 후 제출합니다.</li>
+            </ul>
           </li>
-          <li>
-            <span className="font-medium text-foreground">6. 미청구</span>
-            {" — "}청구를 하지 않아 발행예정으로 선택한 건입니다. 지난달 미청구된 매입을 확인하여 당월 청구한 계산서 작성일자와 합계금액을 기재합니다. 대시보드 미청구에서 「이번달에 청구하기」를 누르면 청구 확인으로 바로 갑니다.
+          <li className="space-y-2">
+            <div className="font-medium text-foreground">6. 미청구 관리</div>
+            <ul className="list-disc space-y-1 pl-5">
+              <li>미청구는 매출 세금계산서가 발행되지 않아 ‘발행예정’으로 선택한 매입 건입니다.</li>
+              <li>전월 미청구 건을 확인한 후, 당월에 청구한 매출 세금계산서의 작성일자와 합계 금액을 입력합니다.</li>
+              <li>대시보드의 ‘미청구’ 항목에서 ‘이번달에 청구하기’를 클릭하면 ‘청구 확인’ 화면으로 바로 이동합니다.</li>
+            </ul>
           </li>
-          <li>
-            <span className="font-medium text-foreground">7. 작성 내역</span>
-            {" — "}상태가 검토중인 청구서는 수정, 삭제할 수 있습니다. 검토완료 / 지급대기 / 지급완료 상태를 확인합니다. 경영지원팀에서 지급한 지급일자(익월 말일)를 확인합니다.
+          <li className="space-y-2">
+            <div className="font-medium text-foreground">7. 작성 내역 확인 및 수정</div>
+            <ul className="list-disc space-y-1 pl-5">
+              <li>검토중: 청구서 내용을 수정하거나 삭제할 수 있습니다.</li>
+              <li>검토완료 / 지급대기 / 지급완료: 각 단계별 청구 진행 상태를 확인할 수 있습니다.</li>
+              <li>지급완료 건에서는 경영지원팀의 지급일자(익월 말일)를 확인할 수 있습니다.</li>
+            </ul>
           </li>
         </ol>
       </section>
