@@ -211,6 +211,42 @@ function cutoffDateParts(ymd: string) {
   return { date: `${month}월 ${day}일(${weekday})`, remain };
 }
 
+function CutoffStitchBorder() {
+  return (
+    <svg className="cutoff-stitch" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden>
+      <rect
+        x="2.2"
+        y="3.2"
+        width="95.6"
+        height="93.6"
+        rx="10"
+        ry="16"
+        fill="none"
+        stroke="#e4453a"
+        strokeWidth="2.4"
+        strokeDasharray="7 11"
+        strokeLinecap="round"
+        vectorEffect="non-scaling-stroke"
+      />
+      <rect
+        x="2.2"
+        y="3.2"
+        width="95.6"
+        height="93.6"
+        rx="10"
+        ry="16"
+        fill="none"
+        stroke="#2f9e5a"
+        strokeWidth="2.4"
+        strokeDasharray="7 11"
+        strokeDashoffset="9"
+        strokeLinecap="round"
+        vectorEffect="non-scaling-stroke"
+      />
+    </svg>
+  );
+}
+
 function CutoffDateInline({ cutoffDate, festive }: { cutoffDate: string; festive: boolean }) {
   const parts = cutoffDate ? cutoffDateParts(cutoffDate) : null;
 
@@ -218,17 +254,20 @@ function CutoffDateInline({ cutoffDate, festive }: { cutoffDate: string; festive
     <div
       className={
         festive
-          ? "cutoff-garland relative shrink-0 rounded-xl px-4 py-2"
+          ? "relative shrink-0 rounded-2xl bg-white px-5 py-2.5 dark:bg-card"
           : "relative shrink-0 rounded-xl border border-border px-4 py-2"
       }
     >
-      <div className="flex items-baseline gap-3">
+      {festive ? <CutoffStitchBorder /> : null}
+      <div className="relative flex items-baseline gap-3">
         <span className="text-sm font-semibold tracking-tight">이번달 마감일자</span>
         <span className="font-display text-2xl font-semibold tracking-tight text-red-600 dark:text-red-400">
           {parts ? parts.date : "미지정"}
         </span>
       </div>
-      {parts ? <p className="mt-0.5 text-right text-sm font-medium text-muted-foreground">{parts.remain}</p> : null}
+      {parts ? (
+        <p className="relative mt-0.5 text-right text-sm font-medium text-muted-foreground">{parts.remain}</p>
+      ) : null}
     </div>
   );
 }
