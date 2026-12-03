@@ -5982,6 +5982,13 @@ function AccountHolderSearchField({
     return [...same, ...others];
   }, [recentItems, search, preferred]);
 
+  const openMenu = () => {
+    const width = anchorRef.current?.getBoundingClientRect().width ?? 0;
+    setMenuWidth(width);
+    setSearch("");
+    setOpen(true);
+  };
+
   return (
     <Popover
       open={open}
@@ -5990,7 +5997,7 @@ function AccountHolderSearchField({
         if (next) {
           const width = anchorRef.current?.getBoundingClientRect().width ?? 0;
           setMenuWidth(width);
-          setSearch(value);
+          setSearch("");
         } else {
           setSearch("");
         }
@@ -5999,17 +6006,13 @@ function AccountHolderSearchField({
       <PopoverAnchor asChild>
         <div ref={anchorRef} className="relative w-full">
           <Input
-            className={cn("h-9 bg-white pr-9 text-sm", variant === "ops" && "cursor-pointer", inputClassName)}
-            placeholder={variant === "ops" ? "가상계좌 예금주 검색" : "예금주명"}
+            className={cn("h-9 cursor-pointer bg-white pr-9 text-sm", inputClassName)}
+            placeholder={variant === "ops" ? "가상계좌 예금주 검색" : "매입처 예금주 검색"}
             value={value}
-            readOnly={variant === "ops"}
+            readOnly
             onChange={(e) => onChange(e.target.value)}
             onClick={() => {
-              if (variant !== "ops" || open) return;
-              const width = anchorRef.current?.getBoundingClientRect().width ?? 0;
-              setMenuWidth(width);
-              setSearch(value);
-              setOpen(true);
+              if (!open) openMenu();
             }}
           />
           <PopoverTrigger asChild>
@@ -6034,11 +6037,7 @@ function AccountHolderSearchField({
         style={{ width: Math.max(menuWidth || 0, 320) }}
       >
         <Command shouldFilter={false}>
-          <CommandInput
-            placeholder={variant === "ops" ? "상호·예금주·계좌 검색" : "예금주명으로 등록 계좌 검색"}
-            value={search}
-            onValueChange={setSearch}
-          />
+          <CommandInput placeholder="상호·예금주·계좌 검색" value={search} onValueChange={setSearch} />
           <CommandList>
             {filteredAccounts.length === 0 && (variant === "ops" || filteredRecent.length === 0) ? (
               <div className="px-4 py-6 text-center text-sm text-muted-foreground">
