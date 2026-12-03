@@ -20,7 +20,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Command, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
@@ -5895,30 +5895,9 @@ function AccountHolderSearchField({
 }) {
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState("");
-  const rootRef = useRef<HTMLDivElement>(null);
+  const [menuWidth, setMenuWidth] = useState(0);
+  const anchorRef = useRef<HTMLDivElement>(null);
   const preferred = preferredName?.trim().toLowerCase() ?? "";
-
-  useEffect(() => {
-    if (!open) return;
-    const onPointerDown = (event: PointerEvent) => {
-      if (!rootRef.current?.contains(event.target as Node)) {
-        setOpen(false);
-        setSearch("");
-      }
-    };
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        setOpen(false);
-        setSearch("");
-      }
-    };
-    document.addEventListener("pointerdown", onPointerDown);
-    document.addEventListener("keydown", onKey);
-    return () => {
-      document.removeEventListener("pointerdown", onPointerDown);
-      document.removeEventListener("keydown", onKey);
-    };
-  }, [open]);
 
   const filteredAccounts = useMemo(() => {
     const q = search.trim();
@@ -5962,32 +5941,48 @@ function AccountHolderSearchField({
   }, [recentItems, search, preferred]);
 
   return (
-    <div ref={rootRef} className="relative z-30 w-full">
-      <Input
-        className={cn("h-9 bg-white pr-9 text-sm", inputClassName)}
-        placeholder="예금주명"
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-      />
-      <Button
-        type="button"
-        variant="ghost"
-        size="icon"
-        className="absolute right-0.5 top-1/2 z-10 h-8 w-8 -translate-y-1/2 text-muted-foreground hover:text-foreground"
-        aria-label="등록된 계좌 검색"
-        aria-expanded={open}
-        onClick={() => {
-          setOpen((next) => {
-            const willOpen = !next;
-            setSearch(willOpen ? value : "");
-            return willOpen;
-          });
-        }}
+    <Popover
+      open={open}
+      onOpenChange={(next) => {
+        setOpen(next);
+        if (next) {
+          const width = anchorRef.current?.getBoundingClientRect().width ?? 0;
+          setMenuWidth(width);
+          setSearch(value);
+        } else {
+          setSearch("");
+        }
+      }}
+    >
+      <PopoverAnchor asChild>
+        <div ref={anchorRef} className="relative w-full">
+          <Input
+            className={cn("h-9 bg-white pr-9 text-sm", inputClassName)}
+            placeholder="예금주명"
+            value={value}
+            onChange={(e) => onChange(e.target.value)}
+          />
+          <PopoverTrigger asChild>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              className="absolute right-0.5 top-1/2 z-10 h-8 w-8 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+              aria-label="등록된 계좌 검색"
+            >
+              <Search className="size-4" />
+            </Button>
+          </PopoverTrigger>
+        </div>
+      </PopoverAnchor>
+      <PopoverContent
+        align="start"
+        side="bottom"
+        sideOffset={4}
+        collisionPadding={16}
+        className="z-[200] overflow-hidden p-0"
+        style={menuWidth ? { width: menuWidth } : undefined}
       >
-        <Search className="size-4" />
-      </Button>
-      {open ? (
-        <div className="absolute left-0 right-0 top-full z-50 mt-1 overflow-hidden rounded-md border bg-popover text-popover-foreground shadow-md">
         <Command shouldFilter={false}>
           <CommandInput placeholder="예금주명으로 등록 계좌 검색" value={search} onValueChange={setSearch} />
           <CommandList>
@@ -6092,9 +6087,8 @@ function AccountHolderSearchField({
             )}
           </CommandList>
         </Command>
-        </div>
-      ) : null}
-    </div>
+      </PopoverContent>
+    </Popover>
   );
 }
 
