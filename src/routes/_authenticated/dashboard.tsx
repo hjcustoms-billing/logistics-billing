@@ -67,7 +67,7 @@ function Dashboard() {
         action={<CutoffDateInline cutoffDate={cutoffDate} festive={month.endsWith("-12")} />}
       />
 
-      <section className="mb-8 rounded-2xl border border-red-200 bg-red-50/80 p-6 dark:border-red-900 dark:bg-red-950/30">
+      <section className="mb-5 rounded-2xl border border-red-200 bg-red-50/80 p-5 dark:border-red-900 dark:bg-red-950/30">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
           <div>
             <h2 className="text-sm font-semibold text-red-950 dark:text-red-100">화주별 미청구</h2>
@@ -129,7 +129,7 @@ function Dashboard() {
         )}
       </section>
 
-      <section className="mt-8 rounded-2xl border bg-card p-6">
+      <section className="rounded-2xl border bg-card p-5">
         <h2 className="text-sm font-semibold">물류비용 청구서 작성 요령</h2>
         <ol className="mt-4 space-y-5 text-sm text-muted-foreground">
           <li className="space-y-2">
