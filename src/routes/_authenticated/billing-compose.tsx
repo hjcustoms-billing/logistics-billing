@@ -577,7 +577,7 @@ type ComposeLine = {
 
 /** 엑셀 틀고정처럼 연번 머리글은 표 맨 위에 두고 1번 행부터 스크롤 */
 const COMPOSE_TABLE_FREEZE = "border-separate border-spacing-0";
-const COMPOSE_TABLE_SCROLL = "max-h-[calc(100dvh-12rem)] overflow-auto";
+const COMPOSE_TABLE_SCROLL = "h-full overflow-auto";
 const COMPOSE_TH_STICKY = "sticky top-0 z-20";
 
 const STEPS = [
@@ -596,7 +596,7 @@ function migrateComposeStep(step: string) {
 
 function StepMoveBar({ prev, next }: { prev?: React.ReactNode; next?: React.ReactNode }) {
   return (
-    <div className="flex items-center justify-between gap-3">
+    <div className="flex shrink-0 items-center justify-between gap-3">
       <div className="shrink-0">{prev}</div>
       <div className="shrink-0">{next}</div>
     </div>
@@ -3253,7 +3253,7 @@ function BillingComposePage() {
   }, [scheduledUnbilledRows, unbilledInvoices, invoiceWfAmounts]);
 
   const unbilledSection = (
-      <div ref={unbilledSectionRef} className="scroll-mt-28 space-y-3 rounded-2xl border border-red-200 bg-red-50/80 dark:border-red-900 dark:bg-red-950/30 p-4">
+      <div ref={unbilledSectionRef} className="max-h-[min(22rem,40vh)] shrink-0 space-y-3 overflow-auto scroll-mt-28 rounded-2xl border border-red-200 bg-red-50/80 p-4 dark:border-red-900 dark:bg-red-950/30">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
           <div>
             <h3 className="text-sm font-semibold text-red-950 dark:text-red-100">
@@ -3437,18 +3437,17 @@ function BillingComposePage() {
 
   if (!draftHydrated) {
     return (
-      <div>
-        <PageHeader title="물류비용 청구서 작성" />
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+        <PageHeader title="물류비용 청구서 작성" className="mb-0" />
       </div>
     );
   }
 
   return (
-    <div>
-      <PageHeader title="물류비용 청구서 작성" />
-
-      <Tabs value={step} onValueChange={changeStep}>
-        <div className="sticky top-0 z-30 -mx-8 mb-6 space-y-3 border-b bg-background px-8 py-3">
+    <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+      <Tabs value={step} onValueChange={changeStep} className="flex min-h-0 flex-1 flex-col overflow-hidden">
+        <div className="shrink-0 space-y-3 border-b bg-background pb-3">
+          <PageHeader title="물류비용 청구서 작성" className="mb-0" />
           <TabsList className="w-full h-auto p-2 grid grid-cols-3 gap-1 bg-muted/60">
             {STEPS.map((s) => (
               <TabsTrigger
@@ -3574,7 +3573,7 @@ function BillingComposePage() {
 
         <TabsContent
           value="1"
-          className={`space-y-4 mt-0 rounded-xl transition-shadow ${ocrDragActive ? "ring-2 ring-primary ring-offset-4 ring-offset-background" : ""}`}
+          className={`mt-3 flex min-h-0 flex-1 flex-col gap-4 overflow-hidden rounded-xl transition-shadow ${ocrDragActive ? "ring-2 ring-primary ring-offset-4 ring-offset-background" : ""}`}
           onDragOver={handleOcrDragOver}
           onDragLeave={handleOcrDragLeave}
           onDrop={(e) => void handleOcrDrop(e)}
@@ -3592,7 +3591,7 @@ function BillingComposePage() {
                 : "OCR 분석 중..."}
             </div>
           )}
-          <div className="flex flex-wrap items-center justify-end gap-2">
+          <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
             <Input
               className="h-9 w-72 mr-auto"
               placeholder="공급자·사업자번호·품목·승인번호·금액 검색"
@@ -3729,7 +3728,7 @@ function BillingComposePage() {
             </span>
           </div>
 
-          <div className="rounded-2xl border bg-card">
+          <div className="min-h-0 flex-1 overflow-hidden rounded-2xl border bg-card">
             <Table className={COMPOSE_TABLE_FREEZE} containerClassName={`${COMPOSE_TABLE_SCROLL} rounded-2xl`}>
               <TableHeader className={`${COMPOSE_TH_STICKY} bg-card shadow-[0_1px_0_0_hsl(var(--border))] [&_th]:bg-card`}>
                 <TableRow>
@@ -3928,7 +3927,7 @@ function BillingComposePage() {
           />
         </TabsContent>
 
-        <TabsContent value="2" className="space-y-4 mt-0">
+        <TabsContent value="2" className="mt-3 flex min-h-0 flex-1 flex-col gap-4 overflow-hidden">
           {accountsLoadError && (
             <p className="rounded-lg border border-destructive/40 bg-destructive/5 px-4 py-3 text-sm text-destructive">
               가상계좌 목록을 불러오지 못했습니다. {errorToMessage(accountsError)} 페이지를 새로고침하거나 계좌 관리에서
@@ -3936,12 +3935,12 @@ function BillingComposePage() {
             </p>
           )}
           {!canGoToPayeeStep ? (
-            <div className="rounded-2xl border border-dashed bg-muted/30 p-12 text-center">
+            <div className="flex min-h-0 flex-1 items-center justify-center rounded-2xl border border-dashed bg-muted/30 p-12 text-center">
               <p className="text-muted-foreground">—</p>
             </div>
           ) : (
             <>
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="flex shrink-0 flex-wrap items-center gap-2">
                 <Input
                   className="h-9 w-64"
                   placeholder="공급자 상호·사업자번호 검색"
@@ -4105,7 +4104,7 @@ function BillingComposePage() {
                   </DialogFooter>
                 </DialogContent>
               </Dialog>
-              <div className="rounded-2xl border bg-card">
+              <div className="min-h-0 flex-1 overflow-hidden rounded-2xl border bg-card">
                 <Table className={COMPOSE_TABLE_FREEZE} containerClassName={`${COMPOSE_TABLE_SCROLL} rounded-2xl`}>
                   <TableHeader className={`${COMPOSE_TH_STICKY} bg-card shadow-[0_1px_0_0_hsl(var(--border))]`}>
                     <TableRow className="hover:bg-card">
@@ -4314,14 +4313,14 @@ function BillingComposePage() {
           />
         </TabsContent>
 
-        <TabsContent value="3" className="space-y-4 mt-0">
+        <TabsContent value="3" className="mt-3 flex min-h-0 flex-1 flex-col gap-4 overflow-hidden">
           {confirmNeedsCostStep || confirmNeedsPayeeStep ? (
-            <div className="rounded-2xl border border-dashed bg-muted/30 p-12 text-center">
+            <div className="flex min-h-0 flex-1 items-center justify-center rounded-2xl border border-dashed bg-muted/30 p-12 text-center">
               <p className="text-muted-foreground">—</p>
             </div>
           ) : (
             <>
-              <div className="rounded-2xl border bg-card">
+              <div className="min-h-0 flex-1 overflow-hidden rounded-2xl border bg-card">
                 <Table className={COMPOSE_TABLE_FREEZE} containerClassName={`${COMPOSE_TABLE_SCROLL} rounded-2xl`}>
                   <TableHeader className={`${COMPOSE_TH_STICKY} bg-card shadow-[0_1px_0_0_hsl(var(--border))]`}>
                     <TableRow className="hover:bg-card">
@@ -4470,7 +4469,7 @@ function BillingComposePage() {
                 </Table>
               </div>
 
-              <div className="rounded-2xl border border-amber-200 bg-amber-100 p-5 dark:border-amber-900 dark:bg-amber-950">
+              <div className="shrink-0 rounded-2xl border border-amber-200 bg-amber-100 p-5 dark:border-amber-900 dark:bg-amber-950">
               <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
                 <div className="text-sm font-semibold whitespace-nowrap">청구</div>
                 <div className="flex items-center gap-2">
@@ -4536,7 +4535,7 @@ function BillingComposePage() {
               </div>
               </div>
 
-              <div className="rounded-2xl border bg-card p-5">
+              <div className="shrink-0 rounded-2xl border bg-card p-5">
                 <div className="mb-3 flex flex-wrap items-baseline gap-x-3 gap-y-1">
                   <div className="text-sm font-semibold">마진 (전체 합산)</div>
                   {!marginReady && (
@@ -4572,7 +4571,7 @@ function BillingComposePage() {
                 </div>
               </div>
 
-              <div className="rounded-2xl border bg-card p-5">
+              <div className="shrink-0 rounded-2xl border bg-card p-5">
                 <div className="flex flex-wrap items-center gap-3">
                   <Label className="text-sm font-medium whitespace-nowrap">특이사항</Label>
                   <Input
