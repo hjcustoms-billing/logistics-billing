@@ -33,14 +33,10 @@ function usesUnembeddedCidFonts(data: Uint8Array) {
   return hasCid && embedded === 0;
 }
 
-/** 캐논 복합기 등. 글자가 ImageMask라 브라우저 렌더링하면 빈 표만 남는다. */
-function usesCcittImageMasks(data: Uint8Array) {
-  const text = latin1(data);
-  return /\/ImageMask\s*true/.test(text) && /CCITTFaxDecode/.test(text);
-}
-
 function shouldSkipRaster(data: Uint8Array) {
-  return usesUnembeddedCidFonts(data) || usesCcittImageMasks(data);
+  // 로지스빌처럼 폰트가 없으면 그림으로 바꾸면 글자가 사라진다.
+  // 캐논 CCITT 스캔은 wasm으로 그리면 작성일자 칸이 보이므로 이미지로 보낸다.
+  return usesUnembeddedCidFonts(data);
 }
 
 /** 복합기 스캔·이미지 전용 PDF. 글자 레이어가 없거나 팩스/흑백 압축만 있다. */

@@ -407,6 +407,44 @@ const InvoiceItemSchema = z.object({
 const InvoicesResultSchema = z.object({ invoices: z.array(InvoiceItemSchema).default([]) });
 type OcrInvoiceItem = z.infer<typeof InvoiceItemSchema>;
 
+function expandOcrYear(year: number) {
+  return year < 100 ? 2000 + year : year;
+}
+
+function ocrIsoDate(year: number, month: number, day: number) {
+  const y = expandOcrYear(year);
+  if (y < 2000 || y > 2100 || month < 1 || month > 12 || day < 1 || day > 31) return "";
+  const parsed = new Date(y, month - 1, day);
+  if (parsed.getFullYear() !== y || parsed.getMonth() !== month - 1 || parsed.getDate() !== day) return "";
+  return `${y}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+}
+
+/** 작성일자 칸의 26년 10월 27일·0026-10-27을 2026-10-27로 맞춘다 */
+function normalizeOcrIssueDate(raw: string) {
+  const s = String(raw ?? "").trim();
+  if (!s) return "";
+  const korean = s.match(/(?:(\d{2,4})\s*년)?\s*(\d{1,2})\s*월\s*(\d{1,2})\s*일/);
+  if (korean?.[1]) {
+    const iso = ocrIsoDate(Number(korean[1]), Number(korean[2]), Number(korean[3]));
+    if (iso) return iso;
+  }
+  const dashed = s.match(/^(\d{2,4})[.\/-](\d{1,2})[.\/-](\d{1,2})$/);
+  if (dashed) {
+    const iso = ocrIsoDate(Number(dashed[1]), Number(dashed[2]), Number(dashed[3]));
+    if (iso) return iso;
+  }
+  const digits = s.replace(/\D/g, "");
+  if (digits.length === 8) {
+    const iso = ocrIsoDate(Number(digits.slice(0, 4)), Number(digits.slice(4, 6)), Number(digits.slice(6, 8)));
+    if (iso) return iso;
+  }
+  if (digits.length === 6) {
+    const iso = ocrIsoDate(Number(digits.slice(0, 2)), Number(digits.slice(2, 4)), Number(digits.slice(4, 6)));
+    if (iso) return iso;
+  }
+  return "";
+}
+
 const OCR_PROMPT =
   "이 문서에 포함된 한국 매입 세금계산서와 화재보험료 영수증/납부확인서를 모두 찾아 각각 분리해 추출하세요. " +
   "1장이면 invoices 배열에 1개, 한 장에 여러 건이면 건마다 1개씩 넣으세요. " +
@@ -417,7 +455,8 @@ const OCR_PROMPT =
   "세금계산서: supplier_name·supplier_business_no는 **공급자**, recipient_name·recipient_business_no는 **공급받는자**, approval_no는 승인번호(발급번호)로, 하이픈 포함 숫자·문자 그대로 읽으세요. " +
   "화재보험료: supplier_name은 보험사/협회명, recipient_name은 납부자(관세법인한주 등), issue_date는 납부일/발행일, " +
   "supply_amount·total_amount는 보험료(부가세 없으면 vat_amount=0), item_name은 품목·비고. " +
-  "사업자등록번호는 숫자 10자리(하이픈 없이). 금액은 숫자만. 날짜는 YYYY-MM-DD. " +
+  "사업자등록번호는 숫자 10자리(하이픈 없이). 금액은 숫자만. " +
+  "작성일자는 년·월·일 칸을 각각 읽고 YYYY-MM-DD로 넣으세요. 년 칸이 26이면 2026년입니다. 두 자리 연도(24~29)는 20xx로 풀고, 오늘 날짜나 스캔한 날짜로 바꾸지 마세요. " +
   "세금계산서 필요적 기재사항이 안 보이거나 훼손되면 추측하지 말고 빈 문자열/null. " +
   "영세율 세금계산서는 세액(vat_amount)이 0이거나 비어 있을 수 있으니 억지로 채우지 마세요. " +
   "합계금액(total_amount)만 잘려도 세금계산서는 오류가 아닙니다. " +
@@ -425,7 +464,7 @@ const OCR_PROMPT =
 
 const OCR_SCAN_PROMPT =
   "이 파일은 복합기 스캔본입니다. 글자 레이어가 없고 그림만 있습니다. " +
-  "흑백·노이즈·기울어짐·작은 글씨가 있어도 화면에 보이는 상호·사업자번호·작성일자·공급가액·세액·합계·승인번호를 읽으세요. " +
+  "흑백·노이즈·기울어짐·작은 글씨가 있어도 화면에 보이는 상호·사업자번호·작성일자(년 26 월 10 일 27 → 2026-10-27)·공급가액·세액·합계·승인번호를 읽으세요. " +
   "디에스브이(DSV) 등 인쇄된 전자세금계산서 스캔도 세금계산서입니다. 스캔이라는 이유로 빈 배열을 반환하지 마세요.";
 
 const OCR_SYSTEM =
@@ -587,14 +626,19 @@ async function parseTaxInvoice(input: unknown) {
       return { ok: false as const, error: "AI 요청 한도에 도달했습니다. 잠시 후 다시 시도해 주세요.", quotaExceeded: true };
     }
 
-    const invoices = (output.invoices ?? []).filter(
-      (inv) =>
-        inv.supplier_name.trim() ||
-        inv.recipient_name.trim() ||
-        (inv.supply_amount ?? 0) > 0 ||
-        (inv.total_amount ?? 0) > 0 ||
-        inv.issue_date.trim(),
-    );
+    const invoices = (output.invoices ?? [])
+      .map((inv) => ({
+        ...inv,
+        issue_date: normalizeOcrIssueDate(inv.issue_date) || inv.issue_date.trim(),
+      }))
+      .filter(
+        (inv) =>
+          inv.supplier_name.trim() ||
+          inv.recipient_name.trim() ||
+          (inv.supply_amount ?? 0) > 0 ||
+          (inv.total_amount ?? 0) > 0 ||
+          inv.issue_date.trim(),
+      );
     if (invoices.length === 0) return { ok: false as const, error: "인식된 서류가 없습니다. 파일을 확인해 주세요." };
     return { ok: true as const, data: { invoices } };
   } catch (err) {

@@ -61,6 +61,7 @@ import {
 } from "@/lib/ocr-required-fields";
 import type { OcrInvoiceItem } from "@/lib/ocr.functions";
 import { fillMissingPartyNames } from "@/lib/ocr-party-fill";
+import { normalizeOcrIssueDate } from "@/lib/ocr-issue-date";
 import { OCR_PAGES_PER_REQUEST, openPdfForOcr } from "@/lib/pdf-to-images";
 import {
   OCR_MAX_FILE_BYTES,
@@ -2467,7 +2468,11 @@ function BillingComposePage() {
       };
     }
     // 사업자번호는 읽었는데 상호만 못 읽은 경우 번호로 상호를 채운다
-    const filled = await fillMissingPartyNames(recognized.invoices);
+    const dated = recognized.invoices.map((inv) => ({
+      ...inv,
+      issue_date: normalizeOcrIssueDate(inv.issue_date) || inv.issue_date.trim(),
+    }));
+    const filled = await fillMissingPartyNames(dated);
     const ocrInvoices = filled.filter((inv) => !isSparseOcrInvoice(inv));
     const requiredIssues = collectOcrRequiredFieldIssues(ocrInvoices);
     const issueIndexes = new Set(requiredIssues.map((issue) => issue.index));
@@ -6736,7 +6741,7 @@ function normalizeInvoiceInput(
     approval_no: normalizeApprovalNo(inv.approval_no),
     supplier_name: inv.supplier_name?.trim() || "미확인",
     supplier_business_no: biz.length >= 3 ? biz : null,
-    issue_date: inv.issue_date?.trim() || today,
+    issue_date: normalizeOcrIssueDate(inv.issue_date) || inv.issue_date?.trim() || today,
     item_name: inv.item_name?.trim() || null,
     supply_amount: supply,
     vat_amount: vat,
