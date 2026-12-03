@@ -47,9 +47,9 @@ export function AppFeedbackDialog({
     >
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>프로그램에 대한 의견을 남겨 주세요</DialogTitle>
+          <DialogTitle>프로그램에 대한 의견을 남겨주세요!</DialogTitle>
           <DialogDescription>
-            불편했던 점이나 있으면 좋을 기능을 적어 주시면 개선에 반영하겠습니다. 건너뛰셔도 됩니다.
+            불편했던 점이나 추가하면 좋을 기능을 작성해주시면 개선에 반영하겠습니다.
           </DialogDescription>
         </DialogHeader>
         <Textarea
