@@ -215,27 +215,20 @@ function CutoffDateInline({ cutoffDate, festive }: { cutoffDate: string; festive
   const parts = cutoffDate ? cutoffDateParts(cutoffDate) : null;
 
   return (
-    <div className="relative shrink-0 rounded-xl border border-border px-4 py-2 pt-3">
-      {festive ? (
-        <>
-          <span className="absolute -top-2.5 left-3 text-[15px] leading-none" aria-hidden>
-            🦌
-          </span>
-          <span className="absolute -top-2.5 left-1/2 -translate-x-1/2 text-[15px] leading-none" aria-hidden>
-            🎄
-          </span>
-          <span className="absolute -top-2.5 right-3 text-[15px] leading-none" aria-hidden>
-            🎅
-          </span>
-        </>
-      ) : null}
+    <div
+      className={
+        festive
+          ? "cutoff-garland relative shrink-0 rounded-xl px-4 py-2"
+          : "relative shrink-0 rounded-xl border border-border px-4 py-2"
+      }
+    >
       <div className="flex items-baseline gap-3">
         <span className="text-sm font-semibold tracking-tight">이번달 마감일자</span>
-        <span className="font-display text-2xl font-semibold tracking-tight">
+        <span className="font-display text-2xl font-semibold tracking-tight text-red-600 dark:text-red-400">
           {parts ? parts.date : "미지정"}
         </span>
       </div>
-      {parts ? <p className="mt-0.5 text-right text-xs text-muted-foreground">{parts.remain}</p> : null}
+      {parts ? <p className="mt-0.5 text-right text-sm font-medium text-muted-foreground">{parts.remain}</p> : null}
     </div>
   );
 }

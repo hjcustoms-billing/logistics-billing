@@ -205,3 +205,19 @@
   }
 }
 
+.cutoff-garland {
+  border: 4px solid transparent;
+  background:
+    linear-gradient(var(--card), var(--card)) padding-box,
+    repeating-linear-gradient(
+      135deg,
+      #c0392b 0 8px,
+      #fff4cc 8px 11px,
+      #1e7a46 11px 19px,
+      #fff4cc 19px 22px,
+      #d4a017 22px 30px,
+      #fff4cc 30px 33px
+    )
+    border-box;
+}
+
