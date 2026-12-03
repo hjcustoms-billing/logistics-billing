@@ -5482,11 +5482,11 @@ function BillingComposePage() {
               <div className="rounded-2xl border border-amber-200 bg-amber-100 p-5 dark:border-amber-900 dark:bg-amber-950">
               <div className="space-y-3">
               <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
-                <div className="text-sm font-semibold whitespace-nowrap">청구</div>
+                <div className="text-lg font-semibold whitespace-nowrap">청구</div>
                 <div className="flex items-start gap-2">
                   <div className="flex flex-col gap-0.5 pt-1">
-                    <Label className="text-sm font-medium whitespace-nowrap">매출 세금계산서 작성일자</Label>
-                    <span className="max-w-[14rem] text-[11px] leading-snug text-muted-foreground break-keep">
+                    <Label className="text-sm font-medium whitespace-nowrap">작성일자</Label>
+                    <span className="text-[13px] leading-snug text-muted-foreground break-keep">
                       매입 계산서를 청구한 매출 세금계산서의 작성일자
                     </span>
                   </div>
@@ -5547,7 +5547,7 @@ function BillingComposePage() {
                   <div className="flex items-start gap-2">
                     <div className="flex flex-col gap-0.5 pt-1">
                       <Label className="text-sm font-medium whitespace-nowrap">발행금액</Label>
-                      <span className="max-w-[12rem] text-[11px] leading-snug text-muted-foreground break-keep">
+                      <span className="text-[13px] leading-snug text-muted-foreground whitespace-nowrap">
                         매출 세금계산서의 세액을 포함한 총 합계 금액
                       </span>
                     </div>
@@ -5583,9 +5583,9 @@ function BillingComposePage() {
               </div>
               {salesBillingExtraParts.map((row, index) => (
                 <div key={row.key} className="flex flex-wrap items-center gap-x-5 gap-y-3">
-                  <div className="text-sm font-semibold whitespace-nowrap invisible">청구</div>
+                  <div className="text-lg font-semibold whitespace-nowrap invisible">청구</div>
                   <div className="flex items-center gap-2">
-                    <Label className="text-sm font-medium whitespace-nowrap">매출 세금계산서 작성일자</Label>
+                    <Label className="text-sm font-medium whitespace-nowrap">작성일자</Label>
                     <SalesDatePicker
                       value={row.scheduled ? "" : row.date}
                       placeholder={row.scheduled ? "발행예정" : "년-월-일"}
