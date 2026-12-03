@@ -2750,7 +2750,7 @@ function BillingComposePage() {
         supplier_name: resolved.supplier_name,
         supplier_business_no: resolved.supplier_business_no,
         matched_company_id: resolved.matched_company_id,
-        owner_user_id: effectiveOwnerId || authUser?.id ?? null,
+        owner_user_id: (effectiveOwnerId || authUser?.id) ?? null,
         shipper_id: shipperId || null,
       };
       if (resolved.matched_company_id) matchedCount++;
