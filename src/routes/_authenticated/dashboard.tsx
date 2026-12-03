@@ -13,7 +13,7 @@ import { defaultComposeBillingMonth } from "@/lib/billing-month-cutoffs";
 import { getBillingMonthCutoffs } from "@/lib/billing-month-cutoffs.functions";
 import { fetchMyPendingScheduledSales } from "@/lib/billing-queries";
 import { isAdminProfile, useMyProfile } from "@/lib/user-admin-queries";
-import { PenLine } from "lucide-react";
+import { PenLine, Star, TreePine } from "lucide-react";
 import { appPath } from "@/lib/app-path";
 
 export const Route = createFileRoute("/_authenticated/dashboard")({
@@ -64,7 +64,7 @@ function Dashboard() {
     <div>
       <PageHeader
         title="대시보드"
-        action={<CutoffDateInline cutoffDate={cutoffDate} festive={month.endsWith("-12")} />}
+        action={<CutoffDateInline cutoffDate={cutoffDate} />}
       />
 
       <section className="mb-5 rounded-2xl border border-red-200 bg-red-50/80 p-5 dark:border-red-900 dark:bg-red-950/30">
@@ -199,75 +199,25 @@ function Dashboard() {
   );
 }
 
-function cutoffDateParts(ymd: string) {
+function cutoffDateLabel(ymd: string) {
   const [year, month, day] = ymd.split("-").map(Number);
   const weekday = ["일", "월", "화", "수", "목", "금", "토"][new Date(year, month - 1, day).getDay()];
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  const target = new Date(year, month - 1, day);
-  const daysLeft = Math.round((target.getTime() - today.getTime()) / 86_400_000);
-  const remain =
-    daysLeft > 0 ? `마감 ${daysLeft}일 전` : daysLeft === 0 ? "마감 당일" : `마감 ${Math.abs(daysLeft)}일 지남`;
-  return { date: `${month}월 ${day}일(${weekday})`, remain };
+  return `${month}월 ${day}일(${weekday})`;
 }
 
-function CutoffStitchBorder() {
+function CutoffDateInline({ cutoffDate }: { cutoffDate: string }) {
   return (
-    <svg className="cutoff-stitch" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden>
-      <rect
-        x="2.2"
-        y="3.2"
-        width="95.6"
-        height="93.6"
-        rx="10"
-        ry="16"
-        fill="none"
-        stroke="#e4453a"
-        strokeWidth="2.4"
-        strokeDasharray="7 11"
-        strokeLinecap="round"
-        vectorEffect="non-scaling-stroke"
-      />
-      <rect
-        x="2.2"
-        y="3.2"
-        width="95.6"
-        height="93.6"
-        rx="10"
-        ry="16"
-        fill="none"
-        stroke="#2f9e5a"
-        strokeWidth="2.4"
-        strokeDasharray="7 11"
-        strokeDashoffset="9"
-        strokeLinecap="round"
-        vectorEffect="non-scaling-stroke"
-      />
-    </svg>
-  );
-}
-
-function CutoffDateInline({ cutoffDate, festive }: { cutoffDate: string; festive: boolean }) {
-  const parts = cutoffDate ? cutoffDateParts(cutoffDate) : null;
-
-  return (
-    <div
-      className={
-        festive
-          ? "relative shrink-0 rounded-2xl bg-white px-5 py-2.5 dark:bg-card"
-          : "relative shrink-0 rounded-xl border border-border px-4 py-2"
-      }
-    >
-      {festive ? <CutoffStitchBorder /> : null}
-      <div className="relative flex items-baseline gap-3">
+    <div className="flex shrink-0 items-center gap-2.5 rounded-2xl border bg-card px-4 py-2">
+      <span className="relative mt-0.5 inline-flex text-emerald-700 dark:text-emerald-400" aria-hidden>
+        <TreePine className="size-5 fill-emerald-600/15" />
+        <Star className="absolute -top-1 left-1/2 size-2.5 -translate-x-1/2 fill-amber-400 text-amber-400" />
+      </span>
+      <div className="flex items-baseline gap-3">
         <span className="text-sm font-semibold tracking-tight">이번달 마감일자</span>
         <span className="font-display text-2xl font-semibold tracking-tight text-red-600 dark:text-red-400">
-          {parts ? parts.date : "미지정"}
+          {cutoffDate ? cutoffDateLabel(cutoffDate) : "미지정"}
         </span>
       </div>
-      {parts ? (
-        <p className="relative mt-0.5 text-right text-sm font-medium text-muted-foreground">{parts.remain}</p>
-      ) : null}
     </div>
   );
 }
