@@ -142,7 +142,10 @@ export function BillingDetailItemsTable({
 
   return (
     <div className="rounded-2xl border bg-card">
-      <Table className="border-separate border-spacing-0" containerClassName="overflow-visible rounded-2xl print:overflow-visible">
+      <Table
+        className="border-separate border-spacing-0 [&_td]:border-b [&_td]:border-black/[0.08] dark:[&_td]:border-white/15"
+        containerClassName="overflow-visible rounded-2xl print:overflow-visible"
+      >
         <TableHeader>
           <TableRow className="hover:bg-card">
             <TableHead className="w-14 bg-card text-center align-middle whitespace-nowrap border-b border-border">

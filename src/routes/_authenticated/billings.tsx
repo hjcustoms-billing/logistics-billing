@@ -155,7 +155,7 @@ function BillingsPage() {
               <TableHead className="w-32"></TableHead>
             </TableRow>
           </TableHeader>
-          <TableBody>
+          <TableBody className="[&_tr]:border-b [&_tr]:border-black/10 dark:[&_tr]:border-white/15 [&_tr:last-child]:border-b">
             {isLoading && (
               <TableRow>
                 <TableCell colSpan={8} className="text-center text-sm text-muted-foreground py-12">
@@ -308,7 +308,7 @@ function BillingRow({
 
   return (
     <TableRow
-      className="cursor-pointer"
+      className="cursor-pointer border-b border-black/10 dark:border-white/15"
       onClick={onOpen}
       title="클릭하여 작성 내역 보기"
     >
