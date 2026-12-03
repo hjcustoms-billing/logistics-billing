@@ -11,6 +11,11 @@ export function isSalesIssueDateComplete(value: string | null | undefined): bool
   return /^\d{4}-\d{2}-\d{2}$/.test(value);
 }
 
+/** 발행예정은 금액을 비워 두고, 실제 청구일자를 넣을 때만 계산서 합계금액이 필요하다 */
+export function isSalesAmountRequired(value: string | null | undefined): boolean {
+  return !!value && !isSalesIssueScheduled(value) && /^\d{4}-\d{2}-\d{2}$/.test(value);
+}
+
 function localYearMonth(now = new Date()) {
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
 }
