@@ -31,7 +31,6 @@ import {
   SALES_INVOICE_ISSUE_SCHEDULED,
   isFutureMonthSalesDate,
   isSalesIssueDateComplete,
-  maxSalesIssueDate,
   salesIssueDateForStorage,
 } from "@/lib/sales-invoice";
 import { BankSelect } from "@/components/bank-select";
@@ -4469,16 +4468,22 @@ function BillingComposePage() {
                 <div className="flex items-center gap-2">
                   <Label className="text-sm font-medium whitespace-nowrap">매출 세금계산서 작성일자</Label>
                   <Input
-                    type="date"
+                    type="text"
+                    inputMode="numeric"
+                    placeholder="년-월-일"
                     className="h-10 w-[160px] bg-background tabular-nums"
-                    value={salesBillingScheduled ? "" : (/^\d{4}-\d{2}-\d{2}$/.test(salesBillingDateText) ? salesBillingDateText : salesBillingDate)}
-                    max={maxSalesIssueDate()}
+                    value={salesBillingScheduled ? "" : (salesBillingDateText || salesBillingDate)}
                     title="당월 이후 달은 발행예정으로 넣습니다"
                     disabled={salesBillingScheduled}
                     onChange={(e) => {
-                      const next = e.target.value;
-                      setSalesBillingDate(next);
+                      const next = fullDateFromTyping(e.target.value);
                       setSalesBillingDateText(next);
+                      setSalesBillingDate(/^\d{4}-\d{2}-\d{2}$/.test(next) ? next : "");
+                    }}
+                    onBlur={() => {
+                      const next = fullDateFinal(salesBillingDateText);
+                      setSalesBillingDateText(next);
+                      setSalesBillingDate(/^\d{4}-\d{2}-\d{2}$/.test(next) ? next : "");
                     }}
                   />
                   <Button
