@@ -130,24 +130,24 @@ function Dashboard() {
       </section>
 
       <section className="rounded-2xl border bg-card p-5">
-        <h2 className="text-sm font-semibold">물류비용 청구서 작성 요령</h2>
+        <h2 className="font-display text-lg font-semibold tracking-tight">물류비용 청구서 작성 요령</h2>
         <ol className="mt-4 space-y-5 text-sm text-muted-foreground">
           <li className="space-y-2">
-            <div className="font-medium text-foreground">1. 대상 월·화주 선택</div>
+            <div className="text-base font-semibold text-foreground">1. 대상 월·화주 선택</div>
             <ul className="list-disc space-y-1 pl-5">
               <li>대상 월을 선택합니다.</li>
               <li>거래처명 또는 사업자등록번호를 검색하여 해당 화주를 선택합니다.</li>
             </ul>
           </li>
           <li className="space-y-2">
-            <div className="font-medium text-foreground">2. 비용 항목 입력</div>
+            <div className="text-base font-semibold text-foreground">2. 비용 항목 입력</div>
             <ul className="list-disc space-y-1 pl-5">
               <li>OCR 또는 폴더를 선택하거나 파일을 끌어다 놓아 매입 세금계산서를 업로드합니다.</li>
               <li>대납비용(W/F)이 발생한 경우에만 해당 금액을 수기로 입력합니다.</li>
             </ul>
           </li>
           <li className="space-y-2">
-            <div className="font-medium text-foreground">3. 지급처 선택</div>
+            <div className="text-base font-semibold text-foreground">3. 지급처 선택</div>
             <ul className="list-disc space-y-1 pl-5">
               <li>각 매입 건별로 지급처를 입력합니다.</li>
               <li>비용 대납하지 않은 경우: 구분을 ‘매입처’로 선택한 후 은행 계좌번호를 입력합니다.</li>
@@ -157,7 +157,7 @@ function Dashboard() {
             </ul>
           </li>
           <li className="space-y-2">
-            <div className="font-medium text-foreground">4. 청구 확인</div>
+            <div className="text-base font-semibold text-foreground">4. 청구 확인</div>
             <ul className="list-disc space-y-1 pl-5">
               <li>작성일자: 매입 세금계산서를 수취한 후, 한주가 해당 화주에게 발행한 매출 세금계산서의 작성일자를 입력합니다.</li>
               <li>합계 금액: 화주에게 발행한 매출 세금계산서의 세액을 포함한 총 금액을 입력합니다.</li>
@@ -167,13 +167,13 @@ function Dashboard() {
             </ul>
           </li>
           <li className="space-y-2">
-            <div className="font-medium text-foreground">5. 제출</div>
+            <div className="text-base font-semibold text-foreground">5. 제출</div>
             <ul className="list-disc space-y-1 pl-5">
               <li>작성일자를 모두 선택하고 입력 내용을 확인한 후 제출합니다.</li>
             </ul>
           </li>
           <li className="space-y-2">
-            <div className="font-medium text-foreground">6. 미청구 관리</div>
+            <div className="text-base font-semibold text-foreground">6. 미청구 관리</div>
             <ul className="list-disc space-y-1 pl-5">
               <li>미청구는 매출 세금계산서가 발행되지 않아 ‘발행예정’으로 선택한 매입 건입니다.</li>
               <li>전월 미청구 건을 확인한 후, 당월에 청구한 매출 세금계산서의 작성일자와 합계 금액을 입력합니다.</li>
@@ -181,7 +181,7 @@ function Dashboard() {
             </ul>
           </li>
           <li className="space-y-2">
-            <div className="font-medium text-foreground">7. 청구내역</div>
+            <div className="text-base font-semibold text-foreground">7. 청구내역</div>
             <ul className="list-disc space-y-1 pl-5">
               <li>제출한 청구서를 확인할 수 있습니다.</li>
               <li>검토중: 청구서 내용을 수정하거나 삭제할 수 있습니다.</li>
