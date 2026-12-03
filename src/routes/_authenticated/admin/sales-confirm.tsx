@@ -14,15 +14,15 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { SalesDatePicker } from "@/components/sales-date-picker";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { formatIssueDate, formatKRW, formatYearMonth, localToday, previousMonthYm } from "@/lib/domain";
 import { listBillingMonthsFromPast } from "@/lib/billing-month-cutoffs";
 import { getBillingMonthCutoffs } from "@/lib/billing-month-cutoffs.functions";
 import { compareTeamName } from "@/lib/team-order";
-import { isFutureMonthSalesDate, maxSalesIssueDate } from "@/lib/sales-invoice";
+import { isFutureMonthSalesDate } from "@/lib/sales-invoice";
 import {
   applySalesConfirmStatus,
   fetchPlannedSalesLines,
@@ -438,12 +438,12 @@ function SalesConfirmPage() {
           {confirmNeedsSalesDate && (
             <div className="space-y-1.5">
               <Label htmlFor="confirm-sales-date">청구일자</Label>
-              <Input
-                id="confirm-sales-date"
-                type="date"
+              <SalesDatePicker
                 value={confirmSalesDate}
-                max={maxSalesIssueDate()}
-                onChange={(e) => setConfirmSalesDate(e.target.value)}
+                onChange={setConfirmSalesDate}
+                onCommit={setConfirmSalesDate}
+                inputClassName="h-10"
+                buttonClassName="h-10 w-10"
               />
               {isFutureMonthSalesDate(confirmSalesDate) ? (
                 <p className="text-xs text-destructive">당월 이후 달은 청구일자로 넣을 수 없습니다. 발행예정으로 두세요.</p>

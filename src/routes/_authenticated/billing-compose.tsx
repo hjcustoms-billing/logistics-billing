@@ -36,6 +36,7 @@ import {
 import { BankSelect } from "@/components/bank-select";
 import { accountMatchesBank, fetchBanks, type Bank } from "@/lib/bank-queries";
 import { InvoiceFileNamePopover } from "@/components/invoice-file-name-popover";
+import { SalesDatePicker } from "@/components/sales-date-picker";
 import { Upload, FolderUp, Sparkles, ChevronRight, ChevronLeft, CheckCircle2, Check, Trash2, Building2, Landmark, Copy, ChevronsUpDown, PenLine } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -3857,23 +3858,18 @@ function BillingComposePage() {
                   <TableCell className="text-center tabular-nums font-semibold whitespace-nowrap">{formatKRW(row.total + wfAmount)}</TableCell>
                   <TableCell className="text-center text-sm text-muted-foreground">-</TableCell>
                   <TableCell className="border-l border-border bg-amber-50/80 px-2 dark:bg-amber-950/25">
-                    <Input
-                      type="text"
-                      inputMode="numeric"
-                      placeholder="년-월-일"
-                      className="h-9 mx-auto w-[140px] bg-background text-center tabular-nums"
+                    <SalesDatePicker
+                      className="justify-center"
                       value={dateValue === SALES_INVOICE_ISSUE_SCHEDULED ? "발행예정" : dateValue}
-                      onChange={(e) => {
-                        const next = fullDateFromTyping(e.target.value);
-                        setScheduledSalesDates((prev) => ({ ...prev, [row.id]: next }));
-                      }}
-                      onBlur={(e) => {
-                        const typed = e.target.value;
+                      onChange={(next) => setScheduledSalesDates((prev) => ({ ...prev, [row.id]: next }))}
+                      onCommit={(next) =>
                         void commitScheduledSalesDate(
                           row.id,
-                          typed === "발행예정" ? SALES_INVOICE_ISSUE_SCHEDULED : typed,
-                        );
-                      }}
+                          next === "발행예정" ? SALES_INVOICE_ISSUE_SCHEDULED : next,
+                        )
+                      }
+                      inputClassName="h-9 w-[120px] bg-background text-center tabular-nums"
+                      buttonClassName="h-9 w-9 bg-background"
                     />
                   </TableCell>
                   <TableCell className="bg-amber-50/80 px-2 dark:bg-amber-950/25">
@@ -3934,23 +3930,18 @@ function BillingComposePage() {
                     {line ? formatPayeeLineForDisplay(line, account) : "-"}
                   </TableCell>
                   <TableCell className="border-l border-border bg-amber-50/80 px-2 dark:bg-amber-950/25">
-                    <Input
-                      type="text"
-                      inputMode="numeric"
-                      placeholder="년-월-일"
-                      className="h-9 mx-auto w-[140px] bg-background text-center tabular-nums"
+                    <SalesDatePicker
+                      className="justify-center"
                       value={dateValue === SALES_INVOICE_ISSUE_SCHEDULED ? "발행예정" : dateValue}
-                      onChange={(e) => {
-                        const next = fullDateFromTyping(e.target.value);
-                        setUnbilledSalesDates((prev) => ({ ...prev, [inv.id]: next }));
-                      }}
-                      onBlur={(e) => {
-                        const typed = e.target.value;
+                      onChange={(next) => setUnbilledSalesDates((prev) => ({ ...prev, [inv.id]: next }))}
+                      onCommit={(next) =>
                         void commitUnbilledSalesDate(
                           inv.id,
-                          typed === "발행예정" ? SALES_INVOICE_ISSUE_SCHEDULED : typed,
-                        );
-                      }}
+                          next === "발행예정" ? SALES_INVOICE_ISSUE_SCHEDULED : next,
+                        )
+                      }
+                      inputClassName="h-9 w-[120px] bg-background text-center tabular-nums"
+                      buttonClassName="h-9 w-9 bg-background"
                     />
                   </TableCell>
                   <TableCell className="bg-amber-50/80 px-2 dark:bg-amber-950/25">
@@ -5054,24 +5045,21 @@ function BillingComposePage() {
                 <div className="text-sm font-semibold whitespace-nowrap">청구</div>
                 <div className="flex items-center gap-2">
                   <Label className="text-sm font-medium whitespace-nowrap">매출 세금계산서 작성일자</Label>
-                  <Input
-                    type="text"
-                    inputMode="numeric"
-                    placeholder="년-월-일"
-                    className="h-10 w-[160px] bg-background tabular-nums"
+                  <SalesDatePicker
                     value={salesBillingScheduled ? "" : (salesBillingDateText || salesBillingDate)}
-                    title="당월 이후 달은 발행예정으로 넣습니다"
-                    disabled={salesBillingScheduled}
-                    onChange={(e) => {
-                      const next = fullDateFromTyping(e.target.value);
+                    onChange={(next) => {
+                      setSalesBillingScheduled(false);
                       setSalesBillingDateText(next);
                       setSalesBillingDate(/^\d{4}-\d{2}-\d{2}$/.test(next) ? next : "");
                     }}
-                    onBlur={() => {
-                      const next = fullDateFinal(salesBillingDateText);
-                      setSalesBillingDateText(next);
-                      setSalesBillingDate(/^\d{4}-\d{2}-\d{2}$/.test(next) ? next : "");
+                    onCommit={(next) => {
+                      const final = /^\d{4}-\d{2}-\d{2}$/.test(next) ? next : fullDateFinal(next);
+                      if (/^\d{4}-\d{2}-\d{2}$/.test(final)) setSalesBillingScheduled(false);
+                      setSalesBillingDateText(final);
+                      setSalesBillingDate(/^\d{4}-\d{2}-\d{2}$/.test(final) ? final : "");
                     }}
+                    inputClassName="h-10 w-[160px] bg-background tabular-nums"
+                    buttonClassName="h-10 w-10 bg-background"
                   />
                   <Button
                     type="button"
