@@ -70,7 +70,8 @@ export type PdfOcrDocument = {
 export async function openPdfForOcr(file: File): Promise<PdfOcrDocument> {
   const data = new Uint8Array(await file.arrayBuffer());
   const skipRaster = shouldSkipRaster(data);
-  const loadingTask = await loadPdf(data);
+  // pdf.js는 넘긴 버퍼를 worker로 옮기며 비우므로, 쪽 분리·원본 전송용 원본은 따로 둔다
+  const loadingTask = await loadPdf(data.slice());
   const pdf = await loadingTask.promise;
   let sourcePdf: import("pdf-lib").PDFDocument | null = null;
 
