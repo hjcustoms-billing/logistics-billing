@@ -3214,7 +3214,7 @@ function BillingComposePage() {
       setTeamName("");
       setManagerName("");
       setDraft(null);
-      navigate({ to: "/billings" });
+      navigate({ to: "/billings", search: { feedback: "1" } });
     },
     onError: (e: unknown) => {
       const msg = errorToMessage(e);

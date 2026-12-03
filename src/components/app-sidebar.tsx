@@ -14,6 +14,7 @@ import {
   BadgeCheck,
   CalendarClock,
   Wallet,
+  MessageSquare,
 } from "lucide-react";
 import {
   Sidebar,
@@ -63,6 +64,7 @@ const ADMIN_SETTINGS_ITEMS: Item[] = [
   { to: "/banks", label: "은행 관리", icon: Banknote },
   { to: "/admin/users", label: "사용자 관리", icon: Users },
   { to: "/admin/billing-cutoffs", label: "청구월 마감", icon: CalendarClock },
+  { to: "/admin/feedback", label: "사용 의견", icon: MessageSquare },
 ];
 
 const ADMIN_SETTINGS_PATHS = ADMIN_SETTINGS_ITEMS.map((i) => i.to);

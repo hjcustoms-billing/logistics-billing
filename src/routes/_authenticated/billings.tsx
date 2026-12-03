@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { BillingDetailDialog } from "@/components/billing-detail-dialog";
+import { AppFeedbackDialog } from "@/components/app-feedback-dialog";
 import { fetchBillingDetailOwned, fetchBillingsListForUser, type BillingListRow } from "@/lib/billing-queries";
 import {
   AlertDialog,
@@ -35,15 +36,16 @@ import { toast } from "sonner";
 import { useEffect, useState } from "react";
 
 export const Route = createFileRoute("/_authenticated/billings")({
-  validateSearch: (search: Record<string, unknown>): { open?: string } => ({
+  validateSearch: (search: Record<string, unknown>): { open?: string; feedback?: string } => ({
     open: typeof search.open === "string" && search.open.length > 0 ? search.open : undefined,
+    feedback: search.feedback === "1" || search.feedback === 1 ? "1" : undefined,
   }),
   component: BillingsPage,
 });
 
 function BillingsPage() {
   const qc = useQueryClient();
-  const { open: openFromSearch } = Route.useSearch();
+  const { open: openFromSearch, feedback: feedbackFromSearch } = Route.useSearch();
   const [selectedId, setSelectedId] = useState<string | null>(openFromSearch ?? null);
   const [deleteTarget, setDeleteTarget] = useState<BillingListRow | null>(null);
   const [editTarget, setEditTarget] = useState<BillingListRow | null>(null);
@@ -116,7 +118,13 @@ function BillingsPage() {
 
   function closeDetail() {
     setSelectedId(null);
-    if (openFromSearch) void navigate({ to: "/billings", search: {} });
+    if (openFromSearch || feedbackFromSearch) {
+      void navigate({ to: "/billings", search: { feedback: feedbackFromSearch } });
+    }
+  }
+
+  function closeFeedback() {
+    void navigate({ to: "/billings", search: { open: openFromSearch } });
   }
 
   return (
@@ -181,6 +189,8 @@ function BillingsPage() {
         detail={detail}
         onClose={closeDetail}
       />
+
+      <AppFeedbackDialog open={feedbackFromSearch === "1"} onClose={closeFeedback} />
 
       <AlertDialog open={!!deleteTarget} onOpenChange={(open) => !open && setDeleteTarget(null)}>
         <AlertDialogContent>
