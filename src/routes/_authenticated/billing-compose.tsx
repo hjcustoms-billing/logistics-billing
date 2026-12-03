@@ -5465,6 +5465,16 @@ function BillingComposePage() {
                                           )}
                                         >
                                           <div className="flex items-center justify-center gap-0.5">
+                                            <Button
+                                              type="button"
+                                              variant="ghost"
+                                              size="icon"
+                                              className="size-6 text-muted-foreground hover:text-destructive"
+                                              aria-label={`${isSalesIssueScheduled(split.issue_date) ? "발행예정" : split.issue_date} 삭제`}
+                                              onClick={() => deleteSalesSplit(entry.id, splitIndex)}
+                                            >
+                                              <X className="size-3.5" />
+                                            </Button>
                                             <button
                                               type="button"
                                               className={cn(
@@ -5481,16 +5491,6 @@ function BillingComposePage() {
                                                 split.issue_date
                                               )}
                                             </button>
-                                            <Button
-                                              type="button"
-                                              variant="ghost"
-                                              size="icon"
-                                              className="size-6 text-muted-foreground hover:text-destructive"
-                                              aria-label={`${isSalesIssueScheduled(split.issue_date) ? "발행예정" : split.issue_date} 삭제`}
-                                              onClick={() => deleteSalesSplit(entry.id, splitIndex)}
-                                            >
-                                              <X className="size-3.5" />
-                                            </Button>
                                           </div>
                                         </TableCell>
                                         <TableCell
