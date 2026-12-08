@@ -21,7 +21,7 @@ import {
 import { teamNameFromBilling, type BillingDetail } from "@/lib/billing-queries";
 import { errorToMessage } from "@/lib/errors";
 import { collectTaxInvoiceFilesInDisplayOrder } from "@/lib/invoice-files";
-import { buildBillingPrintPdf, printPdfBytes } from "@/lib/print-billing-invoices";
+import { buildOriginalInvoicesPdf, printPdfBytes } from "@/lib/print-billing-invoices";
 import { printElement } from "@/lib/print-element";
 import { ClipboardCheck, Printer } from "lucide-react";
 import { type ReactNode, useCallback, useRef, useState } from "react";
@@ -59,22 +59,29 @@ export function BillingDetailDialog({
     if (!root || !detail) return;
     setPrinting(true);
     const invoiceCount = collectTaxInvoiceFilesInDisplayOrder(detail.items).length;
-    const toastId = toast.loading(
-      invoiceCount > 0 ? "청구서와 매입계산서 원본을 준비하는 중..." : "청구서를 준비하는 중...",
-    );
+    const toastId =
+      invoiceCount > 0 ? toast.loading("매입계산서 원본을 준비하는 중...") : undefined;
     try {
-      const packet = await buildBillingPrintPdf(detail, (done, total) => {
-        toast.loading(`매입계산서 원본을 붙이는 중... (${done}/${total})`, { id: toastId });
-      });
-      toast.dismiss(toastId);
-      if (packet.failed.length > 0) {
+      const packet =
+        invoiceCount > 0
+          ? await buildOriginalInvoicesPdf(detail.items, (done, total) => {
+              if (toastId == null) return;
+              toast.loading(`매입계산서 원본을 준비하는 중... (${done}/${total})`, { id: toastId });
+            })
+          : null;
+      if (toastId != null) toast.dismiss(toastId);
+      if (packet && packet.failed.length > 0) {
         toast.warning(`매입계산서 ${packet.prepared}건 준비 · ${packet.failed.length}건 실패`, {
           description: packet.failed.slice(0, 3).join(" · "),
         });
       }
-      printPdfBytes(packet.bytes, "청구서+매입계산서");
+      printElement(root, "물류비용 청구서", {
+        onAfterPrint: () => {
+          if (packet && packet.prepared > 0) printPdfBytes(packet.bytes, "매입계산서");
+        },
+      });
     } catch (error) {
-      toast.dismiss(toastId);
+      if (toastId != null) toast.dismiss(toastId);
       toast.error("매입계산서 원본을 인쇄에 넣지 못했습니다", {
         description: errorToMessage(error),
       });

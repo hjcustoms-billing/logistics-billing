@@ -3,6 +3,7 @@
 export type PrintElementOptions = {
   extraHtml?: string;
   objectUrls?: string[];
+  onAfterPrint?: () => void;
 };
 
 export function printElement(element: HTMLElement, title: string, options?: PrintElementOptions) {
@@ -92,15 +93,16 @@ ${styles}
   doc.close();
 
   let cleaned = false;
-  const cleanup = () => {
+  const cleanup = (continueToInvoices = false) => {
     if (cleaned) return;
     cleaned = true;
     iframe.remove();
     for (const url of options?.objectUrls ?? []) {
       URL.revokeObjectURL(url);
     }
+    if (continueToInvoices) options?.onAfterPrint?.();
   };
-  win.addEventListener("afterprint", cleanup);
+  win.addEventListener("afterprint", () => cleanup(true));
 
   let printed = false;
   const printWhenReady = () => {
@@ -108,7 +110,7 @@ ${styles}
     printed = true;
     win.focus();
     win.print();
-    window.setTimeout(cleanup, 120000);
+    window.setTimeout(() => cleanup(false), 120000);
   };
 
   const waitForAssets = async () => {
