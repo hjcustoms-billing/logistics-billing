@@ -262,18 +262,18 @@ export function BillingDetailItemsTable({
                               rowSpan={splitCount}
                               className="align-middle font-medium text-center"
                             >
-                              <div className="flex flex-wrap items-center justify-center gap-1 break-keep">
-                                {supplierNameOf(item)}
-                                <span className="print:hidden">
-                                  <InvoiceFileButton path={item.invoice?.source_file_url} iconOnly />
-                                </span>
-                                <span className="print:hidden">
-                                  <InvoiceFileButton
-                                    path={item.invoice?.wf_file_url}
-                                    iconOnly
-                                    label="인보이스/운임내역서"
-                                  />
-                                </span>
+                              <div className="flex items-center justify-center gap-0.5">
+                                <span className="min-w-0 [overflow-wrap:anywhere]">{supplierNameOf(item)}</span>
+                                {item.invoice?.source_file_url || item.invoice?.wf_file_url ? (
+                                  <span className="inline-flex shrink-0 items-center gap-0.5 print:hidden">
+                                    <InvoiceFileButton path={item.invoice?.source_file_url} iconOnly />
+                                    <InvoiceFileButton
+                                      path={item.invoice?.wf_file_url}
+                                      iconOnly
+                                      label="인보이스/운임내역서"
+                                    />
+                                  </span>
+                                ) : null}
                               </div>
                               <div className="text-xs font-normal text-muted-foreground">
                                 {supplierBizNoOf(item) || "-"}

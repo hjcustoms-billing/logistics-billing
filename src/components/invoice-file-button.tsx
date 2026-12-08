@@ -22,9 +22,9 @@ export function InvoiceFileButton({
   return (
     <Button
       type="button"
-      variant="outline"
+      variant={iconOnly ? "ghost" : "outline"}
       size={iconOnly ? "icon" : "sm"}
-      className={iconOnly ? "size-6" : "h-8 px-2"}
+      className={iconOnly ? "size-5 shrink-0" : "h-8 px-2"}
       disabled={opening}
       title={label === "OCR 원본" ? "OCR로 올린 매입계산서 원본 보기" : label}
       onClick={async () => {
