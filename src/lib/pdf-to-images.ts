@@ -104,10 +104,7 @@ export type PdfOcrDocument = {
   isScan: boolean;
   nativeBase64: string;
   pageText: (pageNumber: number) => Promise<string>;
-  renderPage: (
-    pageNumber: number,
-    opts?: { force?: boolean; longSide?: number },
-  ) => Promise<OcrPageImage | null>;
+  renderPage: (pageNumber: number) => Promise<OcrPageImage | null>;
   pagePdfBase64: (fromPage: number, toPage: number) => Promise<string>;
   destroy: () => Promise<void>;
 };
@@ -148,12 +145,12 @@ export async function openPdfForOcr(file: File): Promise<PdfOcrDocument> {
         page.cleanup();
       }
     },
-    async renderPage(pageNumber, opts) {
-      if (skipRaster && !opts?.force) return null;
+    async renderPage(pageNumber) {
+      if (skipRaster) return null;
       const page = await pdf.getPage(pageNumber);
       try {
         const base = page.getViewport({ scale: 1 });
-        const longSide = opts?.longSide ?? (scan ? TARGET_LONG_SIDE : 2400);
+        const longSide = scan ? TARGET_LONG_SIDE : 2400;
         const scale = Math.min(4, longSide / Math.max(base.width, base.height));
         const viewport = page.getViewport({ scale });
         const canvas = document.createElement("canvas");
@@ -164,12 +161,7 @@ export async function openPdfForOcr(file: File): Promise<PdfOcrDocument> {
         ctx.imageSmoothingEnabled = false;
         ctx.fillStyle = "#ffffff";
         ctx.fillRect(0, 0, canvas.width, canvas.height);
-        await page.render({
-          canvas,
-          canvasContext: ctx,
-          viewport,
-          ...(opts?.force ? { intent: "print" as const } : {}),
-        }).promise;
+        await page.render({ canvas, canvasContext: ctx, viewport }).promise;
         if (isMostlyBlankCanvas(ctx, canvas.width, canvas.height)) {
           canvas.width = 0;
           canvas.height = 0;
@@ -225,26 +217,3 @@ export async function renderPdfToImages(file: File): Promise<string[]> {
   }
 }
 
-const PRINT_LONG_SIDE = 1800;
-
-function base64ToObjectUrl(base64: string, mime: string) {
-  const binary = atob(base64);
-  const bytes = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
-  return URL.createObjectURL(new Blob([bytes], { type: mime }));
-}
-
-/** 인쇄용 PDF 페이지 이미지. 글자가 빠지는 PDF는 빈 배열을 돌려 원본 첨부로 넘긴다. */
-export async function renderPdfToPrintUrls(file: File): Promise<string[]> {
-  const doc = await openPdfForOcr(file);
-  try {
-    const pages: string[] = [];
-    for (let i = 1; i <= doc.pageCount; i++) {
-      const image = await doc.renderPage(i, { force: true, longSide: PRINT_LONG_SIDE });
-      if (image) pages.push(base64ToObjectUrl(image.base64, image.mime));
-    }
-    return pages;
-  } finally {
-    await doc.destroy();
-  }
-}

@@ -164,10 +164,13 @@ export function BillingDetailDialog({
         )}
 
         <DialogFooter className="print:hidden">
-          <Button type="button" variant="outline" onClick={() => void handlePrint()} disabled={loading || !detail || printing}>
-            <Printer className="size-4" />
-            {printing ? "준비 중..." : "인쇄"}
-          </Button>
+          <div className="flex flex-col items-center gap-0.5">
+            <Button type="button" variant="outline" onClick={() => void handlePrint()} disabled={loading || !detail || printing}>
+              <Printer className="size-4" />
+              {printing ? "준비 중..." : "인쇄"}
+            </Button>
+            <span className="text-[11px] leading-tight text-muted-foreground">청구서+매입계산서</span>
+          </div>
           {footer}
           <Button type="button" variant="outline" onClick={onClose}>
             닫기

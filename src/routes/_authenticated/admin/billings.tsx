@@ -14,7 +14,6 @@ import { BILLING_STATUSES, formatKRW, formatYearMonth, labelOf, previousMonthYm 
 import { listBillingMonthsFromPast } from "@/lib/billing-month-cutoffs";
 import { getBillingMonthCutoffs } from "@/lib/billing-month-cutoffs.functions";
 import {
-  exportBillingExcelById,
   exportErpAccountingExcel,
   exportPaymentTransferExcel,
   fetchBillingDetail,
@@ -31,7 +30,7 @@ import { downloadInvoiceZipSources, fetchInvoiceZipSourcesForBillings } from "@/
 import { isAdminProfile, useMyProfile } from "@/lib/user-admin-queries";
 import { compareTeamName } from "@/lib/team-order";
 import { cn } from "@/lib/utils";
-import { ArrowDown, ArrowUp, ArrowUpDown, CheckCircle2, Download, FileSpreadsheet, Paperclip, Undo2 } from "lucide-react";
+import { ArrowDown, ArrowUp, ArrowUpDown, CheckCircle2, FileSpreadsheet, Paperclip, Undo2 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
@@ -134,7 +133,6 @@ function AdminBillingsPage() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [rejecting, setRejecting] = useState(false);
   const [rejectComment, setRejectComment] = useState("");
-  const [exportingId, setExportingId] = useState<string | null>(null);
   const [bulkExporting, setBulkExporting] = useState(false);
   const [invoiceZipDownloading, setInvoiceZipDownloading] = useState(false);
   const [sortKey, setSortKey] = useState<SortKey>(() => readBillingsSort().key);
@@ -311,18 +309,6 @@ function AdminBillingsPage() {
     onError: (e: Error) => toast.error("상태 변경 실패", { description: e.message }),
   });
 
-  async function handleExport(id: string) {
-    setExportingId(id);
-    try {
-      await exportBillingExcelById(id);
-      toast.success("청구서 엑셀을 다운로드했습니다");
-    } catch (e) {
-      toast.error("엑셀 다운로드 실패", { description: e instanceof Error ? e.message : String(e) });
-    } finally {
-      setExportingId(null);
-    }
-  }
-
   async function handlePaymentTransferExport() {
     setBulkExporting(true);
     try {
@@ -474,20 +460,19 @@ function AdminBillingsPage() {
                 <SortableHead label="화주" column="shipper" sortKey={sortKey} sortDir={sortDir} onSort={toggleSort} />
                 <SortableHead label="제출일" column="submitted" sortKey={sortKey} sortDir={sortDir} onSort={toggleSort} />
                 <SortableHead label="상태" column="status" sortKey={sortKey} sortDir={sortDir} onSort={toggleSort} />
-                <TableHead className="w-28 text-center">다운로드</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {isFetching && (
                 <TableRow>
-                  <TableCell colSpan={6} className="py-12 text-center text-muted-foreground">
+                  <TableCell colSpan={5} className="py-12 text-center text-muted-foreground">
                     불러오는 중...
                   </TableCell>
                 </TableRow>
               )}
               {!isFetching && filtered.length === 0 && (
                 <TableRow>
-                  <TableCell colSpan={6} className="py-12 text-center text-muted-foreground">
+                  <TableCell colSpan={5} className="py-12 text-center text-muted-foreground">
                     {formatYearMonth(billingMonth)}{" "}
                     {statusFilter === "rejected"
                       ? "반려된 청구서가 없습니다"
@@ -503,9 +488,7 @@ function AdminBillingsPage() {
                 <BillingRow
                   key={b.id}
                   billing={b}
-                  exporting={exportingId === b.id}
                   onView={() => setSelectedId(b.id)}
-                  onExport={() => handleExport(b.id)}
                 />
               ))}
             </TableBody>
@@ -533,14 +516,6 @@ function AdminBillingsPage() {
         footer={
           <>
             <BillingInvoiceFilesDownloadButton detail={detail} />
-            <Button
-              variant="outline"
-              onClick={() => selectedId && handleExport(selectedId)}
-              disabled={exportingId === selectedId || !detail}
-            >
-              <Download className="size-4" />
-              {exportingId === selectedId ? "다운로드 중..." : "청구서 엑셀"}
-            </Button>
             {detail?.status === "review" && !rejecting && (
               <Button
                 variant="outline"
@@ -650,14 +625,10 @@ function SortableHead({
 
 function BillingRow({
   billing: b,
-  exporting,
   onView,
-  onExport,
 }: {
   billing: BillingListRow;
-  exporting: boolean;
   onView: () => void;
-  onExport: () => void;
 }) {
   return (
     <TableRow className="cursor-pointer" onClick={onView}>
@@ -670,20 +641,6 @@ function BillingRow({
         {b.status === "rejected" && b.review_comment && (
           <p className="mt-1 max-w-[240px] text-xs text-destructive">{b.review_comment}</p>
         )}
-      </TableCell>
-      <TableCell className="text-center">
-        <Button
-          variant="outline"
-          size="sm"
-          disabled={exporting}
-          onClick={(e) => {
-            e.stopPropagation();
-            onExport();
-          }}
-        >
-          <Download className="size-4" />
-          {exporting ? "받는 중" : "다운로드"}
-        </Button>
       </TableCell>
     </TableRow>
   );

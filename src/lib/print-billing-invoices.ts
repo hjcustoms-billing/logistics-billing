@@ -4,7 +4,6 @@ import {
   type BillingInvoiceFileRef,
 } from "@/lib/invoice-files";
 import type { BillingItemRow } from "@/lib/billing-queries";
-import { renderPdfToPrintUrls } from "@/lib/pdf-to-images";
 
 export type InvoicePrintAttachments = {
   extraHtml: string;
@@ -34,12 +33,43 @@ function escapeAttr(value: string) {
   return value.replaceAll("&", "&amp;").replaceAll('"', "&quot;").replaceAll("<", "&lt;");
 }
 
-function imagePageHtml(url: string, label: string) {
-  return `<section class="invoice-print-page"><img src="${escapeAttr(url)}" alt="${escapeAttr(label)}" /></section>`;
+function portraitClass(portrait: boolean) {
+  return portrait ? " invoice-print-portrait" : "";
 }
 
-function embedPageHtml(url: string) {
-  return `<section class="invoice-print-page invoice-print-embed"><embed src="${escapeAttr(url)}" type="application/pdf" /></section>`;
+function imagePageHtml(url: string, label: string, portrait: boolean) {
+  return `<section class="invoice-print-page${portraitClass(portrait)}"><img src="${escapeAttr(url)}" alt="${escapeAttr(label)}" /></section>`;
+}
+
+function embedPageHtml(url: string, portrait: boolean) {
+  return `<section class="invoice-print-page invoice-print-embed${portraitClass(portrait)}"><iframe src="${escapeAttr(url)}#toolbar=0&navpanes=0&scrollbar=0" title="매입계산서"></iframe></section>`;
+}
+
+function isPortraitImage(url: string) {
+  return new Promise<boolean>((resolve) => {
+    const img = new Image();
+    img.onload = () => resolve(img.naturalHeight > img.naturalWidth);
+    img.onerror = () => resolve(false);
+    img.src = url;
+  });
+}
+
+async function originalPdfPrintPages(blob: Blob) {
+  const { PDFDocument } = await import("pdf-lib");
+  const src = await PDFDocument.load(await blob.arrayBuffer(), { ignoreEncryption: true });
+  const urls: { url: string; portrait: boolean }[] = [];
+  for (let i = 0; i < src.getPageCount(); i++) {
+    const out = await PDFDocument.create();
+    const [page] = await out.copyPages(src, [i]);
+    out.addPage(page);
+    const { width, height } = page.getSize();
+    const bytes = await out.save();
+    urls.push({
+      url: URL.createObjectURL(new Blob([new Uint8Array(bytes)], { type: "application/pdf" })),
+      portrait: height > width,
+    });
+  }
+  return urls;
 }
 
 async function pagesForFile(file: BillingInvoiceFileRef) {
@@ -50,24 +80,28 @@ async function pagesForFile(file: BillingInvoiceFileRef) {
 
   if (mime.startsWith("image/")) {
     const url = URL.createObjectURL(typed);
-    return { html: imagePageHtml(url, label), urls: [url] };
+    const portrait = await isPortraitImage(url);
+    return { html: imagePageHtml(url, label, portrait), urls: [url] };
   }
 
   if (mime === "application/pdf" || extensionOf(file.path) === "pdf") {
-    const pdfFile = new File([typed], `${label}.pdf`, { type: "application/pdf" });
-    const rendered = await renderPdfToPrintUrls(pdfFile);
-    if (rendered.length > 0) {
-      return {
-        html: rendered.map((url) => imagePageHtml(url, label)).join(""),
-        urls: rendered,
-      };
+    try {
+      const pages = await originalPdfPrintPages(typed);
+      if (pages.length > 0) {
+        return {
+          html: pages.map((page) => embedPageHtml(page.url, page.portrait)).join(""),
+          urls: pages.map((page) => page.url),
+        };
+      }
+    } catch {
+      // 원본 PDF를 그대로 넣는다
     }
     const url = URL.createObjectURL(typed);
-    return { html: embedPageHtml(url), urls: [url] };
+    return { html: embedPageHtml(url, false), urls: [url] };
   }
 
   const url = URL.createObjectURL(typed);
-  return { html: imagePageHtml(url, label), urls: [url] };
+  return { html: imagePageHtml(url, label, false), urls: [url] };
 }
 
 export async function prepareInvoicePrintAttachments(

@@ -13,9 +13,12 @@ export function printElement(element: HTMLElement, title: string, options?: Prin
     position: "fixed",
     right: "0",
     bottom: "0",
-    width: "0",
-    height: "0",
+    width: "297mm",
+    height: "210mm",
     border: "0",
+    opacity: "0",
+    pointerEvents: "none",
+    zIndex: "-1",
   });
   document.body.appendChild(iframe);
 
@@ -44,6 +47,7 @@ export function printElement(element: HTMLElement, title: string, options?: Prin
 ${styles}
 <style>
   @page { size: A4 landscape; margin: 8mm; }
+  @page portrait { size: A4 portrait; margin: 8mm; }
   html, body {
     margin: 0;
     background: #fff !important;
@@ -76,11 +80,18 @@ ${styles}
     height: auto;
     object-fit: contain;
   }
+  .invoice-print-portrait { page: portrait; }
   .invoice-print-page embed,
-  .invoice-print-page iframe {
+  .invoice-print-page iframe,
+  .invoice-print-page object {
     width: 100%;
     height: 190mm;
     border: 0;
+  }
+  .invoice-print-portrait embed,
+  .invoice-print-portrait iframe,
+  .invoice-print-portrait object {
+    height: 277mm;
   }
 </style>
 </head>
@@ -134,10 +145,25 @@ ${styles}
             }),
       ),
     );
+    const embeds = Array.from(doc.querySelectorAll("embed, iframe, object"));
+    await Promise.all(
+      embeds.map(
+        (el) =>
+          new Promise<void>((resolve) => {
+            el.addEventListener("load", () => resolve(), { once: true });
+            el.addEventListener("error", () => resolve(), { once: true });
+            window.setTimeout(() => resolve(), 2500);
+          }),
+      ),
+    );
   };
 
-  void waitForAssets().then(() => window.setTimeout(printWhenReady, 50));
-  window.setTimeout(printWhenReady, options?.extraHtml ? 20000 : 1500);
+  void waitForAssets().then(() => window.setTimeout(printWhenReady, embedsDelay(options?.extraHtml)));
+  window.setTimeout(printWhenReady, options?.extraHtml ? 25000 : 1500);
+}
+
+function embedsDelay(extraHtml?: string) {
+  return extraHtml?.includes("invoice-print-embed") ? 400 : 50;
 }
 
 function escapeHtml(value: string) {
