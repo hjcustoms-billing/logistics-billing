@@ -40,7 +40,7 @@ import { BankSelect } from "@/components/bank-select";
 import { accountMatchesBank, fetchBanks, type Bank } from "@/lib/bank-queries";
 import { InvoiceFileNamePopover } from "@/components/invoice-file-name-popover";
 import { WfSupportingFileButton } from "@/components/wf-supporting-file-button";
-import { WfCostColumnLabel } from "@/components/wf-cost-column-label";
+import { WfCostAmount, WfCostColumnLabel, WF_COST_TEXT_CLASS } from "@/components/wf-cost-column-label";
 import { SalesDatePicker } from "@/components/sales-date-picker";
 import { Upload, FolderUp, Sparkles, ChevronRight, ChevronLeft, CheckCircle2, Check, Trash2, Building2, Landmark, Copy, ChevronsUpDown, PenLine, UserRound, Search, X } from "lucide-react";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
@@ -87,7 +87,6 @@ import {
 import { errorToMessage, BILLING_SALES_COLUMNS_SETUP_HINT } from "@/lib/errors";
 import { cn, createClientId } from "@/lib/utils";
 import {
-  formatWfCostAmount,
   hasWfSupportingFile,
   wfFileUrlFromOcrRaw,
   wfSupportingFileRequired,
@@ -3795,7 +3794,7 @@ function BillingComposePage() {
                   </TableCell>
                   <TableCell className="text-center whitespace-nowrap font-medium text-red-800 dark:text-red-200">발행예정</TableCell>
                   <TableCell className="text-center tabular-nums whitespace-nowrap">{formatKRW(row.supply)}</TableCell>
-                  <TableCell className="text-center tabular-nums whitespace-nowrap">{formatWfCostAmount(wfAmount)}</TableCell>
+                  <TableCell className="text-center tabular-nums whitespace-nowrap"><WfCostAmount amount={wfAmount} /></TableCell>
                   <TableCell className={vatMismatchClass(row.supply, row.vat, { base: "text-center tabular-nums" })}>
                     {formatKRW(row.vat)}
                   </TableCell>
@@ -3847,7 +3846,7 @@ function BillingComposePage() {
                   <TableCell className="text-center whitespace-nowrap">
                     <Input
                       inputMode="numeric"
-                      className="h-9 w-[108px] mx-auto text-center tabular-nums bg-background"
+                      className={cn("h-9 w-[108px] mx-auto text-center tabular-nums bg-background", WF_COST_TEXT_CLASS)}
                       placeholder="0"
                       value={formatAmountInput(invoiceWfAmounts[inv.id] ?? "")}
                       onChange={(e) => setInvoiceWfAmount(inv.id, e.target.value)}
@@ -3879,7 +3878,7 @@ function BillingComposePage() {
                     합계 · {unbilledInvoiceStats.count}건
                   </TableCell>
                   <TableCell className="text-center tabular-nums whitespace-nowrap">{formatKRW(unbilledInvoiceStats.supply)}</TableCell>
-                  <TableCell className="text-center tabular-nums whitespace-nowrap">{formatKRW(unbilledInvoiceStats.wfTotal)}</TableCell>
+                  <TableCell className={cn("text-center tabular-nums whitespace-nowrap", WF_COST_TEXT_CLASS)}>{formatKRW(unbilledInvoiceStats.wfTotal)}</TableCell>
                   <TableCell className="text-center tabular-nums whitespace-nowrap">{formatKRW(unbilledInvoiceStats.vat)}</TableCell>
                   <TableCell className="text-center tabular-nums whitespace-nowrap">{formatKRW(unbilledInvoiceStats.invoiceTotal)}</TableCell>
                   <TableCell className="text-center tabular-nums whitespace-nowrap">{formatKRW(unbilledInvoiceStats.total)}</TableCell>
@@ -4087,7 +4086,7 @@ function BillingComposePage() {
                     <div className="truncate text-xs text-muted-foreground">{formatBusinessNo(row.supplierBusinessNo) || "-"}</div>
                   </TableCell>
                   <TableCell className="text-center tabular-nums whitespace-nowrap">{formatKRW(row.supply)}</TableCell>
-                  <TableCell className="text-center tabular-nums whitespace-nowrap">{formatWfCostAmount(wfAmount)}</TableCell>
+                  <TableCell className="text-center tabular-nums whitespace-nowrap"><WfCostAmount amount={wfAmount} /></TableCell>
                   <TableCell className="text-center tabular-nums whitespace-nowrap">{formatKRW(row.vat)}</TableCell>
                   <TableCell className="text-center tabular-nums font-semibold whitespace-nowrap">{formatKRW(row.total + wfAmount)}</TableCell>
                   <TableCell colSpan={4} className="border-l border-border text-center text-sm text-muted-foreground">발행예정</TableCell>
@@ -4115,7 +4114,7 @@ function BillingComposePage() {
                   <div className="truncate text-xs text-muted-foreground">{formatBusinessNo(inv.supplier_business_no) || "-"}</div>
                 </TableCell>
                 <TableCell className="text-center tabular-nums whitespace-nowrap">{formatKRW(inv.supply_amount)}</TableCell>
-                <TableCell className="text-center tabular-nums whitespace-nowrap">{formatWfCostAmount(invoiceWfAmounts[inv.id])}</TableCell>
+                <TableCell className="text-center tabular-nums whitespace-nowrap"><WfCostAmount amount={invoiceWfAmounts[inv.id]} /></TableCell>
                 <TableCell className="text-center tabular-nums whitespace-nowrap">{formatKRW(inv.vat_amount)}</TableCell>
                 <TableCell className="text-center tabular-nums font-semibold whitespace-nowrap">
                   {formatKRW(invoicePurchaseGrandTotal(inv, invoiceWfAmounts))}
@@ -4129,7 +4128,7 @@ function BillingComposePage() {
               <TableRow className="h-11 bg-muted hover:bg-muted border-t-2">
                 <TableCell colSpan={4} className="text-center whitespace-nowrap">합계 · {unbilledInvoiceStats.count}건</TableCell>
                 <TableCell className="text-center tabular-nums whitespace-nowrap">{formatKRW(unbilledInvoiceStats.supply)}</TableCell>
-                <TableCell className="text-center tabular-nums whitespace-nowrap">{formatKRW(unbilledInvoiceStats.wfTotal)}</TableCell>
+                <TableCell className={cn("text-center tabular-nums whitespace-nowrap", WF_COST_TEXT_CLASS)}>{formatKRW(unbilledInvoiceStats.wfTotal)}</TableCell>
                 <TableCell className="text-center tabular-nums whitespace-nowrap">{formatKRW(unbilledInvoiceStats.vat)}</TableCell>
                 <TableCell className="text-center tabular-nums whitespace-nowrap">{formatKRW(unbilledInvoiceStats.total)}</TableCell>
                 <TableCell colSpan={4} />
@@ -4221,7 +4220,7 @@ function BillingComposePage() {
                     <div className="truncate text-xs text-muted-foreground">{formatBusinessNo(row.supplierBusinessNo) || "-"}</div>
                   </TableCell>
                   <TableCell className="text-center tabular-nums whitespace-nowrap">{formatKRW(row.supply)}</TableCell>
-                  <TableCell className="text-center tabular-nums whitespace-nowrap">{formatWfCostAmount(wfAmount)}</TableCell>
+                  <TableCell className="text-center tabular-nums whitespace-nowrap"><WfCostAmount amount={wfAmount} /></TableCell>
                   <TableCell className="text-center tabular-nums whitespace-nowrap">{formatKRW(row.vat)}</TableCell>
                   <TableCell className="text-center tabular-nums font-semibold whitespace-nowrap">{formatKRW(row.total + wfAmount)}</TableCell>
                   <TableCell className="text-center text-sm text-muted-foreground">-</TableCell>
@@ -4301,7 +4300,7 @@ function BillingComposePage() {
                     <div className="truncate text-xs text-muted-foreground">{formatBusinessNo(inv.supplier_business_no) || "-"}</div>
                   </TableCell>
                   <TableCell className="text-center tabular-nums whitespace-nowrap">{formatKRW(inv.supply_amount)}</TableCell>
-                  <TableCell className="text-center tabular-nums whitespace-nowrap">{formatWfCostAmount(invoiceWfAmounts[inv.id])}</TableCell>
+                  <TableCell className="text-center tabular-nums whitespace-nowrap"><WfCostAmount amount={invoiceWfAmounts[inv.id]} /></TableCell>
                   <TableCell className="text-center tabular-nums whitespace-nowrap">{formatKRW(inv.vat_amount)}</TableCell>
                   <TableCell className="text-center tabular-nums font-semibold whitespace-nowrap">
                     {formatKRW(invoicePurchaseGrandTotal(inv, invoiceWfAmounts))}
@@ -4360,7 +4359,7 @@ function BillingComposePage() {
               <TableRow className="h-11 bg-muted hover:bg-muted border-t-2">
                 <TableCell colSpan={4} className="text-center whitespace-nowrap">합계 · {unbilledInvoiceStats.count}건</TableCell>
                 <TableCell className="text-center tabular-nums whitespace-nowrap">{formatKRW(unbilledInvoiceStats.supply)}</TableCell>
-                <TableCell className="text-center tabular-nums whitespace-nowrap">{formatKRW(unbilledInvoiceStats.wfTotal)}</TableCell>
+                <TableCell className={cn("text-center tabular-nums whitespace-nowrap", WF_COST_TEXT_CLASS)}>{formatKRW(unbilledInvoiceStats.wfTotal)}</TableCell>
                 <TableCell className="text-center tabular-nums whitespace-nowrap">{formatKRW(unbilledInvoiceStats.vat)}</TableCell>
                 <TableCell className="text-center tabular-nums whitespace-nowrap">{formatKRW(unbilledInvoiceStats.total)}</TableCell>
                 <TableCell colSpan={4} />
@@ -4823,7 +4822,7 @@ function BillingComposePage() {
                       <TableCell className="text-center whitespace-nowrap">
                         <Input
                           inputMode="numeric"
-                          className="h-9 w-[108px] mx-auto text-center tabular-nums"
+                          className={cn("h-9 w-[108px] mx-auto text-center tabular-nums", WF_COST_TEXT_CLASS)}
                           placeholder="0"
                           disabled={used}
                           value={formatAmountInput(invoiceWfAmounts[inv.id] ?? "")}
@@ -4889,7 +4888,9 @@ function BillingComposePage() {
                         </div>
                       </TableCell>
                       <TableCell className="text-center tabular-nums whitespace-nowrap">{formatKRW(item.supply_amount)}</TableCell>
-                      <TableCell className="text-center text-muted-foreground whitespace-nowrap">—</TableCell>
+                      <TableCell className="text-center whitespace-nowrap">
+                        <WfCostAmount amount={0} />
+                      </TableCell>
                       <TableCell className={vatMismatchClass(item.supply_amount, item.vat_amount, { base: "text-center tabular-nums" })}>
                         {formatKRW(item.vat_amount)}
                       </TableCell>
@@ -4921,7 +4922,7 @@ function BillingComposePage() {
                     <TableCell className="text-center tabular-nums whitespace-nowrap">
                       {formatKRW(combinedMonthStats.supply)}
                     </TableCell>
-                    <TableCell className="text-center tabular-nums whitespace-nowrap">
+                    <TableCell className={cn("text-center tabular-nums whitespace-nowrap", WF_COST_TEXT_CLASS)}>
                       {formatKRW(combinedMonthStats.wfTotal)}
                     </TableCell>
                     <TableCell className="text-center tabular-nums whitespace-nowrap">
@@ -5232,7 +5233,7 @@ function BillingComposePage() {
                             {formatKRW(entrySupplyAmount(entry))}
                           </TableCell>
                           <TableCell className="text-center tabular-nums text-sm align-middle whitespace-nowrap">
-                            {formatWfCostAmount(entryWfAmount(entry, invoiceWfAmounts))}
+                            <WfCostAmount amount={entryWfAmount(entry, invoiceWfAmounts)} />
                           </TableCell>
                           <TableCell className="text-center tabular-nums text-sm align-middle whitespace-nowrap">
                             {formatKRW(entryVatAmount(entry))}
@@ -5371,7 +5372,7 @@ function BillingComposePage() {
                           합계{payeeSearch.trim() ? " (검색 결과)" : ""} · {payeeFilteredEntries.length}건
                         </TableCell>
                         <TableCell className="text-center tabular-nums whitespace-nowrap">{formatKRW(payeeListTotals.supply)}</TableCell>
-                        <TableCell className="text-center tabular-nums whitespace-nowrap">{formatKRW(payeeListTotals.wf)}</TableCell>
+                        <TableCell className={cn("text-center tabular-nums whitespace-nowrap", WF_COST_TEXT_CLASS)}>{formatKRW(payeeListTotals.wf)}</TableCell>
                         <TableCell className="text-center tabular-nums whitespace-nowrap">{formatKRW(payeeListTotals.vat)}</TableCell>
                         <TableCell className="text-center tabular-nums whitespace-nowrap">{formatKRW(payeeListTotals.total)}</TableCell>
                         <TableCell colSpan={4} />
@@ -5540,7 +5541,7 @@ function BillingComposePage() {
                                       rowSpan={splitCount}
                                       className="align-middle text-center tabular-nums whitespace-nowrap"
                                     >
-                                      {formatWfCostAmount(wfAmount)}
+                                      <WfCostAmount amount={wfAmount} />
                                     </TableCell>
                                     <TableCell
                                       rowSpan={splitCount}
@@ -5667,7 +5668,7 @@ function BillingComposePage() {
                           합계 · {billingTableRows.length}건
                         </TableCell>
                         <TableCell className="text-center tabular-nums whitespace-nowrap">{formatKRW(billingListTotals.supply)}</TableCell>
-                        <TableCell className="text-center tabular-nums whitespace-nowrap">{formatKRW(billingListTotals.wf)}</TableCell>
+                        <TableCell className={cn("text-center tabular-nums whitespace-nowrap", WF_COST_TEXT_CLASS)}>{formatKRW(billingListTotals.wf)}</TableCell>
                         <TableCell className="text-center tabular-nums whitespace-nowrap">{formatKRW(billingListTotals.vat)}</TableCell>
                         <TableCell className="text-center tabular-nums whitespace-nowrap">{formatKRW(billingListTotals.total)}</TableCell>
                         <TableCell />

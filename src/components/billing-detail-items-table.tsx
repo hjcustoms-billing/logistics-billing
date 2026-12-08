@@ -2,8 +2,8 @@ import { InvoiceFileButton } from "@/components/invoice-file-button";
 import { Badge } from "@/components/ui/badge";
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { isSalesClaimBilled, type BillingItemRow } from "@/lib/billing-queries";
-import { WfCostColumnLabel } from "@/components/wf-cost-column-label";
-import { foldWfCostItems, formatWfCostAmount } from "@/lib/wf-cost";
+import { WfCostAmount, WfCostColumnLabel, WF_COST_TEXT_CLASS } from "@/components/wf-cost-column-label";
+import { foldWfCostItems } from "@/lib/wf-cost";
 import { BILLING_SALES_COLUMNS_SETUP_HINT } from "@/lib/errors";
 import { formatAccountNumber, formatBusinessNo, formatIssueDate, formatKRW } from "@/lib/domain";
 import { formatSalesIssueDateDisplay, isSalesIssueScheduled } from "@/lib/sales-invoice";
@@ -271,7 +271,7 @@ export function BillingDetailItemsTable({
                               rowSpan={splitCount}
                               className="align-middle text-center tabular-nums whitespace-nowrap"
                             >
-                              {formatWfCostAmount(item.wf_amount)}
+                              <WfCostAmount amount={item.wf_amount} />
                             </TableCell>
                             <TableCell
                               rowSpan={splitCount}
@@ -385,7 +385,7 @@ export function BillingDetailItemsTable({
                 합계 · {rows.length}건
               </TableCell>
               <TableCell className="text-center tabular-nums whitespace-nowrap">{formatKRW(totals.supply)}</TableCell>
-              <TableCell className="text-center tabular-nums whitespace-nowrap">{formatKRW(totals.wf)}</TableCell>
+              <TableCell className={cn("text-center tabular-nums whitespace-nowrap", WF_COST_TEXT_CLASS)}>{formatKRW(totals.wf)}</TableCell>
               <TableCell className="text-center tabular-nums whitespace-nowrap">{formatKRW(totals.vat)}</TableCell>
               <TableCell className="text-center tabular-nums whitespace-nowrap">{formatKRW(totals.total)}</TableCell>
               <TableCell />
