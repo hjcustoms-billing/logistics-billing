@@ -2,9 +2,9 @@ import { InvoiceFileButton } from "@/components/invoice-file-button";
 import { Badge } from "@/components/ui/badge";
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { billingItemSupplierName, billingItemSupplierSubLabel } from "@/lib/billing-item-label";
+import { billingItemPayeeKey, billingItemsInTableOrder } from "@/lib/billing-item-order";
 import { isSalesClaimBilled, type BillingItemRow } from "@/lib/billing-queries";
 import { WfColumn, WfCostAmount, WfCostColumnLabel, WF_COST_TEXT_CLASS } from "@/components/wf-cost-column-label";
-import { foldWfCostItems } from "@/lib/wf-cost";
 import { BILLING_SALES_COLUMNS_SETUP_HINT } from "@/lib/errors";
 import { formatAccountNumber, formatIssueDate, formatKRW } from "@/lib/domain";
 import { formatSalesIssueDateDisplay, isSalesIssueScheduled } from "@/lib/sales-invoice";
@@ -26,12 +26,7 @@ function purchaseIssueDateOf(item: BillingItemRow) {
 }
 
 function payeeKeyOf(item: BillingItemRow) {
-  if (!item.payee) return "";
-  return [
-    (item.payee.bank_name ?? "").trim(),
-    (item.payee.account_number ?? "").replace(/\D/g, ""),
-    (item.payee.account_holder ?? "").trim(),
-  ].join("|");
+  return billingItemPayeeKey(item);
 }
 
 function salesPartsOf(item: BillingItemRow): SalesSplit[] {
@@ -58,22 +53,6 @@ function isPendingScheduledSales(item: BillingItemRow) {
   return (
     (isSalesIssueScheduled(item.sales_invoice_issue_date) || !item.sales_invoice_issue_date) &&
     !isSalesClaimBilled(item)
-  );
-}
-
-function sortBillingItems(a: BillingItemRow, b: BillingItemRow) {
-  const pa = payeeKeyOf(a);
-  const pb = payeeKeyOf(b);
-  const aDone = pa !== "";
-  const bDone = pb !== "";
-  if (aDone !== bDone) return aDone ? -1 : 1;
-  if (pa !== pb) return pa.localeCompare(pb, "ko");
-  const nameCmp = supplierNameOf(a).localeCompare(supplierNameOf(b), "ko");
-  if (nameCmp !== 0) return nameCmp;
-  return (
-    purchaseIssueDateOf(a).localeCompare(purchaseIssueDateOf(b)) ||
-    a.sort_order - b.sort_order ||
-    a.id.localeCompare(b.id)
   );
 }
 
@@ -124,7 +103,7 @@ export function BillingDetailItemsTable({
   shipperName?: string;
 }) {
   const rows = useMemo(
-    () => withConsecutiveSalesGroups(foldWfCostItems([...items]).sort(sortBillingItems), salesBundleKey),
+    () => withConsecutiveSalesGroups(billingItemsInTableOrder(items), salesBundleKey),
     [items],
   );
   const totals = useMemo(

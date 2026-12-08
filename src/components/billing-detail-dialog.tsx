@@ -19,9 +19,13 @@ import {
   showsBillingSubmittedAt,
 } from "@/lib/domain";
 import { teamNameFromBilling, type BillingDetail } from "@/lib/billing-queries";
+import { errorToMessage } from "@/lib/errors";
+import { collectTaxInvoiceFilesInDisplayOrder } from "@/lib/invoice-files";
+import { prepareInvoicePrintAttachments, revokePrintObjectUrls } from "@/lib/print-billing-invoices";
 import { printElement } from "@/lib/print-element";
 import { ClipboardCheck, Printer } from "lucide-react";
-import { type ReactNode, useCallback, useRef } from "react";
+import { type ReactNode, useCallback, useRef, useState } from "react";
+import { toast } from "sonner";
 
 function Info({ label, value }: { label: string; value: string }) {
   return (
@@ -48,12 +52,43 @@ export function BillingDetailDialog({
   footer?: ReactNode;
 }) {
   const printRootRef = useRef<HTMLDivElement>(null);
+  const [printing, setPrinting] = useState(false);
 
-  const handlePrint = useCallback(() => {
+  const handlePrint = useCallback(async () => {
     const root = printRootRef.current;
-    if (!root) return;
-    printElement(root, "물류비용 청구서");
-  }, []);
+    if (!root || !detail) return;
+    setPrinting(true);
+    const invoiceCount = collectTaxInvoiceFilesInDisplayOrder(detail.items).length;
+    const toastId =
+      invoiceCount > 0 ? toast.loading("매입계산서를 인쇄용으로 준비하는 중...") : undefined;
+    let objectUrls: string[] = [];
+    try {
+      const attachments = await prepareInvoicePrintAttachments(detail.items, (done, total) => {
+        if (toastId == null) return;
+        toast.loading(`매입계산서를 인쇄용으로 준비하는 중... (${done}/${total})`, { id: toastId });
+      });
+      objectUrls = attachments.objectUrls;
+      if (toastId != null) toast.dismiss(toastId);
+      if (attachments.failed.length > 0) {
+        toast.warning(`매입계산서 ${attachments.prepared}건 준비 · ${attachments.failed.length}건 실패`, {
+          description: attachments.failed.slice(0, 3).join(" · "),
+        });
+      }
+      printElement(root, "물류비용 청구서", {
+        extraHtml: attachments.extraHtml,
+        objectUrls: attachments.objectUrls,
+      });
+    } catch (error) {
+      if (toastId != null) toast.dismiss(toastId);
+      revokePrintObjectUrls(objectUrls);
+      toast.error("매입계산서를 인쇄에 넣지 못했습니다", {
+        description: errorToMessage(error),
+      });
+      printElement(root, "물류비용 청구서");
+    } finally {
+      setPrinting(false);
+    }
+  }, [detail]);
 
   return (
     <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
@@ -129,9 +164,9 @@ export function BillingDetailDialog({
         )}
 
         <DialogFooter className="print:hidden">
-          <Button type="button" variant="outline" onClick={handlePrint} disabled={loading || !detail}>
+          <Button type="button" variant="outline" onClick={() => void handlePrint()} disabled={loading || !detail || printing}>
             <Printer className="size-4" />
-            인쇄
+            {printing ? "준비 중..." : "인쇄"}
           </Button>
           {footer}
           <Button type="button" variant="outline" onClick={onClose}>

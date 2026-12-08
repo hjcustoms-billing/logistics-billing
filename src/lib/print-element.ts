@@ -1,5 +1,11 @@
 /** 화면의 모달·사이드바를 빼고, 지정한 영역만 가로 A4로 인쇄한다. */
-export function printElement(element: HTMLElement, title: string) {
+
+export type PrintElementOptions = {
+  extraHtml?: string;
+  objectUrls?: string[];
+};
+
+export function printElement(element: HTMLElement, title: string, options?: PrintElementOptions) {
   const iframe = document.createElement("iframe");
   iframe.setAttribute("aria-hidden", "true");
   iframe.setAttribute("title", "인쇄");
@@ -17,6 +23,7 @@ export function printElement(element: HTMLElement, title: string) {
   const win = iframe.contentWindow;
   if (!doc || !win) {
     iframe.remove();
+    for (const url of options?.objectUrls ?? []) URL.revokeObjectURL(url);
     window.print();
     return;
   }
@@ -52,9 +59,32 @@ ${styles}
   .billing-print-root .rounded-2xl { border-radius: 0; }
   table { width: 100% !important; }
   th, td { min-width: 0 !important; }
+  .invoice-print-page {
+    break-before: page;
+    page-break-before: always;
+    break-inside: avoid;
+    page-break-inside: avoid;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 180mm;
+  }
+  .invoice-print-page img {
+    max-width: 100%;
+    max-height: 190mm;
+    width: auto;
+    height: auto;
+    object-fit: contain;
+  }
+  .invoice-print-page embed,
+  .invoice-print-page iframe {
+    width: 100%;
+    height: 190mm;
+    border: 0;
+  }
 </style>
 </head>
-<body>${element.outerHTML}</body>
+<body>${element.outerHTML}${options?.extraHtml ?? ""}</body>
 </html>`);
   doc.close();
 
@@ -63,6 +93,9 @@ ${styles}
     if (cleaned) return;
     cleaned = true;
     iframe.remove();
+    for (const url of options?.objectUrls ?? []) {
+      URL.revokeObjectURL(url);
+    }
   };
   win.addEventListener("afterprint", cleanup);
 
@@ -75,21 +108,36 @@ ${styles}
     window.setTimeout(cleanup, 120000);
   };
 
-  const links = Array.from(doc.querySelectorAll("link[rel='stylesheet']"));
-  if (links.length === 0) {
-    printWhenReady();
-    return;
-  }
-  let pending = links.length;
-  const done = () => {
-    pending -= 1;
-    if (pending <= 0) window.setTimeout(printWhenReady, 50);
+  const waitForAssets = async () => {
+    const links = Array.from(doc.querySelectorAll('link[rel="stylesheet"]'));
+    await Promise.all(
+      links.map(
+        (link) =>
+          new Promise<void>((resolve) => {
+            if (link instanceof HTMLLinkElement && link.sheet) {
+              resolve();
+              return;
+            }
+            link.addEventListener("load", () => resolve(), { once: true });
+            link.addEventListener("error", () => resolve(), { once: true });
+          }),
+      ),
+    );
+    const images = Array.from(doc.images);
+    await Promise.all(
+      images.map((img) =>
+        img.complete
+          ? Promise.resolve()
+          : new Promise<void>((resolve) => {
+              img.addEventListener("load", () => resolve(), { once: true });
+              img.addEventListener("error", () => resolve(), { once: true });
+            }),
+      ),
+    );
   };
-  for (const link of links) {
-    link.addEventListener("load", done);
-    link.addEventListener("error", done);
-  }
-  window.setTimeout(printWhenReady, 1500);
+
+  void waitForAssets().then(() => window.setTimeout(printWhenReady, 50));
+  window.setTimeout(printWhenReady, options?.extraHtml ? 20000 : 1500);
 }
 
 function escapeHtml(value: string) {

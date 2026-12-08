@@ -1,5 +1,7 @@
 import JSZip from "jszip";
 import { supabase } from "@/integrations/supabase/client";
+import { billingItemSupplierName } from "@/lib/billing-item-label";
+import { billingItemsInTableOrder } from "@/lib/billing-item-order";
 import type { BillingDetail, BillingItemRow } from "@/lib/billing-queries";
 import { resolveOcrMimeType } from "@/lib/ocr-upload-files";
 import { fetchInvoiceWfFileUrls } from "@/lib/wf-files";
@@ -68,6 +70,24 @@ export type BillingInvoiceFileRef = {
   label?: string;
 };
 
+/** 작성내역에 보이는 순서의 매입계산서 원본(세금계산서). 운임내역서는 넣지 않는다. */
+export function collectTaxInvoiceFilesInDisplayOrder(items: BillingItemRow[]): BillingInvoiceFileRef[] {
+  const seen = new Set<string>();
+  const files: BillingInvoiceFileRef[] = [];
+  for (const item of billingItemsInTableOrder(items)) {
+    const taxPath = item.invoice?.source_file_url?.trim().replace(/^\/+/, "") || "";
+    if (!taxPath || seen.has(taxPath)) continue;
+    seen.add(taxPath);
+    files.push({
+      path: taxPath,
+      supplierName: billingItemSupplierName(item),
+      issueDate: item.invoice?.issue_date ?? "",
+      totalAmount: Number(item.invoice?.total_amount ?? item.total_amount ?? 0),
+    });
+  }
+  return files;
+}
+
 /** 청구서 항목에 연결된 OCR 원본 경로(중복 제거) */
 export function collectBillingInvoiceFiles(detail: Pick<BillingDetail, "items">): BillingInvoiceFileRef[] {
   const seen = new Set<string>();
@@ -120,7 +140,7 @@ export async function storeInvoiceFile(userId: string, invoiceIds: string[], fil
   return path;
 }
 
-async function downloadInvoiceBlob(path: string) {
+export async function downloadInvoiceBlob(path: string) {
   const cleaned = path.trim().replace(/^\/+/, "");
   if (!cleaned) throw new Error("저장된 원본 경로가 없습니다");
 
