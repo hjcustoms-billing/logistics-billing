@@ -29,7 +29,9 @@ import {
 import { paymentTransferSummary } from "@/lib/payment-transfer-excel";
 import { downloadInvoiceZipSources, fetchInvoiceZipSourcesForBillings } from "@/lib/invoice-files";
 import { isAdminProfile, useMyProfile } from "@/lib/user-admin-queries";
-import { CheckCircle2, Download, FileSpreadsheet, Paperclip, Undo2 } from "lucide-react";
+import { compareTeamName } from "@/lib/team-order";
+import { cn } from "@/lib/utils";
+import { ArrowDown, ArrowUp, ArrowUpDown, CheckCircle2, Download, FileSpreadsheet, Paperclip, Undo2 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
@@ -38,6 +40,8 @@ export const Route = createFileRoute("/_authenticated/admin/billings")({
 });
 
 type StatusFilter = "rejected" | "review" | "pending_payment" | "paid";
+type SortKey = "team" | "manager" | "shipper" | "submitted" | "status";
+type SortDir = "asc" | "desc";
 
 const TAB_DESCRIPTIONS: Record<StatusFilter, string> = {
   rejected: "반려된 청구서와 담당자에게 전달한 수정 의견입니다",
@@ -109,6 +113,8 @@ function AdminBillingsPage() {
   const [exportingId, setExportingId] = useState<string | null>(null);
   const [bulkExporting, setBulkExporting] = useState(false);
   const [invoiceZipDownloading, setInvoiceZipDownloading] = useState(false);
+  const [sortKey, setSortKey] = useState<SortKey>("submitted");
+  const [sortDir, setSortDir] = useState<SortDir>("desc");
 
   useEffect(() => {
     if (!profileLoading && myProfile && !isAdmin) {
@@ -183,6 +189,38 @@ function AdminBillingsPage() {
     () => monthBillings.filter((b) => b.status === statusFilter),
     [monthBillings, statusFilter],
   );
+
+  const sorted = useMemo(() => {
+    const rows = [...filtered];
+    const dir = sortDir === "asc" ? 1 : -1;
+    rows.sort((a, b) => {
+      let cmp = 0;
+      if (sortKey === "team") {
+        cmp = compareTeamName(teamNameFromBilling(a), teamNameFromBilling(b));
+      } else if (sortKey === "manager") {
+        cmp = (a.manager_name || "").localeCompare(b.manager_name || "", "ko");
+      } else if (sortKey === "shipper") {
+        cmp = (a.shipper?.name ?? "").localeCompare(b.shipper?.name ?? "", "ko");
+      } else if (sortKey === "submitted") {
+        cmp = a.created_at.localeCompare(b.created_at);
+      } else {
+        cmp = labelOf(BILLING_STATUSES, a.status).localeCompare(labelOf(BILLING_STATUSES, b.status), "ko");
+      }
+      if (cmp !== 0) return cmp * dir;
+      const submitted = b.created_at.localeCompare(a.created_at);
+      return submitted !== 0 ? submitted : a.id.localeCompare(b.id);
+    });
+    return rows;
+  }, [filtered, sortKey, sortDir]);
+
+  function toggleSort(key: SortKey) {
+    if (sortKey === key) {
+      setSortDir((current) => (current === "asc" ? "desc" : "asc"));
+      return;
+    }
+    setSortKey(key);
+    setSortDir(key === "submitted" ? "desc" : "asc");
+  }
 
   const counts = useMemo(() => {
     const c = { rejected: 0, review: 0, pending_payment: 0, paid: 0 };
@@ -401,11 +439,11 @@ function AdminBillingsPage() {
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>팀</TableHead>
-                <TableHead>담당자</TableHead>
-                <TableHead>화주</TableHead>
-                <TableHead>제출일</TableHead>
-                <TableHead>상태</TableHead>
+                <SortableHead label="팀" column="team" sortKey={sortKey} sortDir={sortDir} onSort={toggleSort} />
+                <SortableHead label="담당자" column="manager" sortKey={sortKey} sortDir={sortDir} onSort={toggleSort} />
+                <SortableHead label="화주" column="shipper" sortKey={sortKey} sortDir={sortDir} onSort={toggleSort} />
+                <SortableHead label="제출일" column="submitted" sortKey={sortKey} sortDir={sortDir} onSort={toggleSort} />
+                <SortableHead label="상태" column="status" sortKey={sortKey} sortDir={sortDir} onSort={toggleSort} />
                 <TableHead className="w-28 text-center">다운로드</TableHead>
               </TableRow>
             </TableHeader>
@@ -431,7 +469,7 @@ function AdminBillingsPage() {
                   </TableCell>
                 </TableRow>
               )}
-              {filtered.map((b) => (
+              {sorted.map((b) => (
                 <BillingRow
                   key={b.id}
                   billing={b}
@@ -544,6 +582,39 @@ function AdminBillingsPage() {
         }
       />
     </div>
+  );
+}
+
+function SortableHead({
+  label,
+  column,
+  sortKey,
+  sortDir,
+  onSort,
+}: {
+  label: string;
+  column: SortKey;
+  sortKey: SortKey;
+  sortDir: SortDir;
+  onSort: (key: SortKey) => void;
+}) {
+  const active = sortKey === column;
+  const Icon = !active ? ArrowUpDown : sortDir === "asc" ? ArrowUp : ArrowDown;
+  return (
+    <TableHead aria-sort={active ? (sortDir === "asc" ? "ascending" : "descending") : "none"}>
+      <button
+        type="button"
+        className={cn(
+          "-ml-1 inline-flex items-center gap-1 rounded-md px-1 py-0.5 hover:bg-muted hover:text-foreground",
+          active && "text-foreground",
+        )}
+        onClick={() => onSort(column)}
+        title={active ? (sortDir === "asc" ? "내림차순으로 정렬" : "오름차순으로 정렬") : `${label} 오름차순으로 정렬`}
+      >
+        {label}
+        <Icon className={cn("size-3.5", active ? "opacity-100" : "opacity-50")} />
+      </button>
+    </TableHead>
   );
 }
 
