@@ -2,7 +2,8 @@ import { InvoiceFileButton } from "@/components/invoice-file-button";
 import { Badge } from "@/components/ui/badge";
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { isSalesClaimBilled, type BillingItemRow } from "@/lib/billing-queries";
-import { foldWfCostItems, formatWfCostAmount, WF_COST_COLUMN_LABEL } from "@/lib/wf-cost";
+import { WfCostColumnLabel } from "@/components/wf-cost-column-label";
+import { foldWfCostItems, formatWfCostAmount } from "@/lib/wf-cost";
 import { BILLING_SALES_COLUMNS_SETUP_HINT } from "@/lib/errors";
 import { formatAccountNumber, formatBusinessNo, formatIssueDate, formatKRW } from "@/lib/domain";
 import { formatSalesIssueDateDisplay, isSalesIssueScheduled } from "@/lib/sales-invoice";
@@ -162,8 +163,8 @@ export function BillingDetailItemsTable({
             <TableHead className="bg-card text-center align-middle whitespace-nowrap border-b border-border">
               공급가액
             </TableHead>
-            <TableHead className="bg-card text-center align-middle min-w-[132px] whitespace-nowrap border-b border-border">
-              {WF_COST_COLUMN_LABEL}
+            <TableHead className="h-auto py-1.5 bg-card text-center align-middle min-w-[132px] whitespace-nowrap border-b border-border">
+              <WfCostColumnLabel />
             </TableHead>
             <TableHead className="bg-card text-center align-middle whitespace-nowrap border-b border-border">
               세액

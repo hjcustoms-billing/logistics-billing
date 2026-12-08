@@ -40,6 +40,7 @@ import { BankSelect } from "@/components/bank-select";
 import { accountMatchesBank, fetchBanks, type Bank } from "@/lib/bank-queries";
 import { InvoiceFileNamePopover } from "@/components/invoice-file-name-popover";
 import { WfSupportingFileButton } from "@/components/wf-supporting-file-button";
+import { WfCostColumnLabel } from "@/components/wf-cost-column-label";
 import { SalesDatePicker } from "@/components/sales-date-picker";
 import { Upload, FolderUp, Sparkles, ChevronRight, ChevronLeft, CheckCircle2, Check, Trash2, Building2, Landmark, Copy, ChevronsUpDown, PenLine, UserRound, Search, X } from "lucide-react";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
@@ -86,7 +87,6 @@ import {
 import { errorToMessage, BILLING_SALES_COLUMNS_SETUP_HINT } from "@/lib/errors";
 import { cn, createClientId } from "@/lib/utils";
 import {
-  WF_COST_COLUMN_LABEL,
   formatWfCostAmount,
   hasWfSupportingFile,
   wfFileUrlFromOcrRaw,
@@ -3750,7 +3750,9 @@ function BillingComposePage() {
                 <TableHead className="text-center whitespace-nowrap">품목</TableHead>
                 <TableHead className="text-center whitespace-nowrap">청구일</TableHead>
                 <TableHead className="text-center whitespace-nowrap">공급가액</TableHead>
-                <TableHead className="text-center min-w-[132px] whitespace-nowrap">{WF_COST_COLUMN_LABEL}</TableHead>
+                <TableHead className="h-auto py-1.5 text-center min-w-[132px] whitespace-nowrap">
+                  <WfCostColumnLabel />
+                </TableHead>
                 <TableHead className="text-center whitespace-nowrap">부가세</TableHead>
                 <TableHead className="text-center whitespace-nowrap">합계</TableHead>
                 <TableHead className="text-center whitespace-nowrap">총합계</TableHead>
@@ -4049,7 +4051,9 @@ function BillingComposePage() {
               <TableHead rowSpan={2} className="text-center align-middle whitespace-nowrap">작성일</TableHead>
               <TableHead rowSpan={2} className="text-center align-middle whitespace-nowrap">공급자</TableHead>
               <TableHead rowSpan={2} className="text-center align-middle min-w-[110px] whitespace-nowrap">공급가액</TableHead>
-              <TableHead rowSpan={2} className="text-center align-middle min-w-[132px] whitespace-nowrap">{WF_COST_COLUMN_LABEL}</TableHead>
+              <TableHead rowSpan={2} className="h-auto py-1.5 text-center align-middle min-w-[132px] whitespace-nowrap">
+                <WfCostColumnLabel />
+              </TableHead>
               <TableHead rowSpan={2} className="text-center align-middle min-w-[100px] whitespace-nowrap">세액</TableHead>
               <TableHead rowSpan={2} className="text-center align-middle min-w-[120px] whitespace-nowrap">총합계(대납비용 포함)</TableHead>
               <TableHead colSpan={4} className="border-l border-border bg-amber-100 text-center font-semibold whitespace-nowrap dark:bg-amber-950">
@@ -4168,7 +4172,9 @@ function BillingComposePage() {
               <TableHead className="text-center whitespace-nowrap">작성일자</TableHead>
               <TableHead className="text-center whitespace-nowrap">공급자</TableHead>
               <TableHead className="text-center whitespace-nowrap">공급가액</TableHead>
-              <TableHead className="text-center min-w-[132px] whitespace-nowrap">{WF_COST_COLUMN_LABEL}</TableHead>
+              <TableHead className="h-auto py-1.5 text-center min-w-[132px] whitespace-nowrap">
+                  <WfCostColumnLabel />
+                </TableHead>
               <TableHead className="text-center whitespace-nowrap">세액</TableHead>
               <TableHead className="text-center whitespace-nowrap">매입 총합계</TableHead>
               <TableHead className="min-w-[14rem] text-center whitespace-nowrap">입금처</TableHead>
@@ -4752,7 +4758,9 @@ function BillingComposePage() {
                   <TableHead className="text-center whitespace-nowrap">공급자</TableHead>
                   <TableHead className="text-center whitespace-nowrap">품목</TableHead>
                   <TableHead className="text-center whitespace-nowrap">공급가액</TableHead>
-                  <TableHead className="text-center min-w-[132px] whitespace-nowrap">{WF_COST_COLUMN_LABEL}</TableHead>
+                  <TableHead className="h-auto py-1.5 text-center min-w-[132px] whitespace-nowrap">
+                  <WfCostColumnLabel />
+                </TableHead>
                   <TableHead className="text-center whitespace-nowrap">부가세</TableHead>
                   <TableHead className="text-center whitespace-nowrap">합계</TableHead>
                   <TableHead className="text-center whitespace-nowrap">총합계</TableHead>
@@ -5167,8 +5175,8 @@ function BillingComposePage() {
                       <TableHead rowSpan={2} className="align-middle text-center bg-card min-w-[110px] whitespace-nowrap">
                         공급가액
                       </TableHead>
-                      <TableHead rowSpan={2} className="align-middle text-center bg-card min-w-[132px] whitespace-nowrap">
-                        {WF_COST_COLUMN_LABEL}
+                      <TableHead rowSpan={2} className="h-auto py-1.5 align-middle text-center bg-card min-w-[132px] whitespace-nowrap">
+                        <WfCostColumnLabel />
                       </TableHead>
                       <TableHead rowSpan={2} className="align-middle text-center bg-card min-w-[100px] whitespace-nowrap">
                         세액
@@ -5419,8 +5427,8 @@ function BillingComposePage() {
                       <TableHead className="bg-card text-center align-middle whitespace-nowrap border-b border-border">
                         공급가액
                       </TableHead>
-                      <TableHead className="bg-card text-center align-middle min-w-[132px] whitespace-nowrap border-b border-border">
-                        {WF_COST_COLUMN_LABEL}
+                      <TableHead className="h-auto py-1.5 bg-card text-center align-middle min-w-[132px] whitespace-nowrap border-b border-border">
+                        <WfCostColumnLabel />
                       </TableHead>
                       <TableHead className="bg-card text-center align-middle whitespace-nowrap border-b border-border">
                         세액
