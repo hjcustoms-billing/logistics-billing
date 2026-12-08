@@ -39,6 +39,7 @@ import {
 import { BankSelect } from "@/components/bank-select";
 import { accountMatchesBank, fetchBanks, type Bank } from "@/lib/bank-queries";
 import { InvoiceFileNamePopover } from "@/components/invoice-file-name-popover";
+import { SupplyAmountWithWf } from "@/components/supply-amount-with-wf";
 import { WfSupportingFileButton } from "@/components/wf-supporting-file-button";
 import { SalesDatePicker } from "@/components/sales-date-picker";
 import { Upload, FolderUp, Sparkles, ChevronRight, ChevronLeft, CheckCircle2, Check, Trash2, Building2, Landmark, Copy, ChevronsUpDown, PenLine, UserRound, Search, X } from "lucide-react";
@@ -3784,7 +3785,9 @@ function BillingComposePage() {
                     </div>
                   </TableCell>
                   <TableCell className="text-center whitespace-nowrap font-medium text-red-800 dark:text-red-200">발행예정</TableCell>
-                  <TableCell className="text-center tabular-nums whitespace-nowrap">{formatKRW(row.supply)}</TableCell>
+                  <TableCell className="text-center tabular-nums whitespace-nowrap">
+                    <SupplyAmountWithWf amount={row.supply} wfAmount={wfAmount} />
+                  </TableCell>
                   <TableCell className={vatMismatchClass(row.supply, row.vat, { base: "text-center tabular-nums" })}>
                     {formatKRW(row.vat)}
                   </TableCell>
@@ -3833,7 +3836,9 @@ function BillingComposePage() {
                     </div>
                   </TableCell>
                   <TableCell className="text-center whitespace-nowrap">-</TableCell>
-                  <TableCell className="text-center tabular-nums whitespace-nowrap">{formatKRW(inv.supply_amount)}</TableCell>
+                  <TableCell className="text-center tabular-nums whitespace-nowrap">
+                    <SupplyAmountWithWf amount={inv.supply_amount} wfAmount={wfAmount} />
+                  </TableCell>
                   <TableCell className={vatMismatchClass(inv.supply_amount, inv.vat_amount, { base: "text-center tabular-nums" })}>
                     {formatKRW(inv.vat_amount)}
                   </TableCell>
@@ -4073,7 +4078,9 @@ function BillingComposePage() {
                     <div className="truncate" title={row.supplierName}>{row.supplierName}</div>
                     <div className="truncate text-xs text-muted-foreground">{formatBusinessNo(row.supplierBusinessNo) || "-"}</div>
                   </TableCell>
-                  <TableCell className="text-center tabular-nums whitespace-nowrap">{formatKRW(row.supply)}</TableCell>
+                  <TableCell className="text-center tabular-nums whitespace-nowrap">
+                    <SupplyAmountWithWf amount={row.supply} wfAmount={wfAmount} />
+                  </TableCell>
                   <TableCell className="text-center tabular-nums whitespace-nowrap">{formatKRW(row.vat)}</TableCell>
                   <TableCell className="text-center tabular-nums font-semibold whitespace-nowrap">{formatKRW(row.total + wfAmount)}</TableCell>
                   <TableCell colSpan={4} className="border-l border-border text-center text-sm text-muted-foreground">발행예정</TableCell>
@@ -4100,7 +4107,9 @@ function BillingComposePage() {
                   <div className="truncate" title={inv.supplier_name}>{inv.supplier_name}</div>
                   <div className="truncate text-xs text-muted-foreground">{formatBusinessNo(inv.supplier_business_no) || "-"}</div>
                 </TableCell>
-                <TableCell className="text-center tabular-nums whitespace-nowrap">{formatKRW(inv.supply_amount)}</TableCell>
+                <TableCell className="text-center tabular-nums whitespace-nowrap">
+                  <SupplyAmountWithWf amount={inv.supply_amount} wfAmount={invoiceWfAmounts[inv.id]} />
+                </TableCell>
                 <TableCell className="text-center tabular-nums whitespace-nowrap">{formatKRW(inv.vat_amount)}</TableCell>
                 <TableCell className="text-center tabular-nums font-semibold whitespace-nowrap">
                   {formatKRW(invoicePurchaseGrandTotal(inv, invoiceWfAmounts))}
@@ -4201,7 +4210,9 @@ function BillingComposePage() {
                     <div className="truncate" title={row.supplierName}>{row.supplierName}</div>
                     <div className="truncate text-xs text-muted-foreground">{formatBusinessNo(row.supplierBusinessNo) || "-"}</div>
                   </TableCell>
-                  <TableCell className="text-center tabular-nums whitespace-nowrap">{formatKRW(row.supply)}</TableCell>
+                  <TableCell className="text-center tabular-nums whitespace-nowrap">
+                    <SupplyAmountWithWf amount={row.supply} wfAmount={wfAmount} />
+                  </TableCell>
                   <TableCell className="text-center tabular-nums whitespace-nowrap">{formatKRW(row.vat)}</TableCell>
                   <TableCell className="text-center tabular-nums font-semibold whitespace-nowrap">{formatKRW(row.total + wfAmount)}</TableCell>
                   <TableCell className="text-center text-sm text-muted-foreground">-</TableCell>
@@ -4280,7 +4291,9 @@ function BillingComposePage() {
                     <div className="truncate" title={inv.supplier_name}>{inv.supplier_name}</div>
                     <div className="truncate text-xs text-muted-foreground">{formatBusinessNo(inv.supplier_business_no) || "-"}</div>
                   </TableCell>
-                  <TableCell className="text-center tabular-nums whitespace-nowrap">{formatKRW(inv.supply_amount)}</TableCell>
+                  <TableCell className="text-center tabular-nums whitespace-nowrap">
+                    <SupplyAmountWithWf amount={inv.supply_amount} wfAmount={invoiceWfAmounts[inv.id]} />
+                  </TableCell>
                   <TableCell className="text-center tabular-nums whitespace-nowrap">{formatKRW(inv.vat_amount)}</TableCell>
                   <TableCell className="text-center tabular-nums font-semibold whitespace-nowrap">
                     {formatKRW(invoicePurchaseGrandTotal(inv, invoiceWfAmounts))}
@@ -4795,7 +4808,9 @@ function BillingComposePage() {
                           {inv.item_name}
                         </div>
                       </TableCell>
-                      <TableCell className="text-center tabular-nums whitespace-nowrap">{formatKRW(inv.supply_amount)}</TableCell>
+                      <TableCell className="text-center tabular-nums whitespace-nowrap">
+                        <SupplyAmountWithWf amount={inv.supply_amount} wfAmount={wfAmount} />
+                      </TableCell>
                       <TableCell className={vatMismatchClass(inv.supply_amount, inv.vat_amount, { base: "text-center tabular-nums" })}>
                         {formatKRW(inv.vat_amount)}
                       </TableCell>
@@ -5202,7 +5217,10 @@ function BillingComposePage() {
                             <div className="text-xs text-muted-foreground">{entrySubLabel(entry, invoices)}</div>
                           </TableCell>
                           <TableCell className="text-center tabular-nums text-sm align-middle whitespace-nowrap">
-                            {formatKRW(entryBillingSupplyAmount(entry, invoiceWfAmounts))}
+                            <SupplyAmountWithWf
+                              amount={entryBillingSupplyAmount(entry, invoiceWfAmounts)}
+                              wfAmount={entry.kind === "invoice" ? invoiceWfAmounts[entry.id] : 0}
+                            />
                           </TableCell>
                           <TableCell className="text-center tabular-nums text-sm align-middle whitespace-nowrap">
                             {formatKRW(entryVatAmount(entry))}
@@ -5499,7 +5517,10 @@ function BillingComposePage() {
                                       rowSpan={splitCount}
                                       className="align-middle text-center tabular-nums whitespace-nowrap"
                                     >
-                                      {formatKRW(supplyAmount)}
+                                      <SupplyAmountWithWf
+                                        amount={supplyAmount}
+                                        wfAmount={entry.kind === "invoice" ? invoiceWfAmounts[entry.id] : 0}
+                                      />
                                     </TableCell>
                                     <TableCell
                                       rowSpan={splitCount}

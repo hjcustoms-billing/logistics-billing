@@ -57,6 +57,7 @@ export type BillingItemRow = {
   supply_amount: number;
   vat_amount: number;
   total_amount: number;
+  wf_amount?: number;
   description: string | null;
   payment_type: string;
   sales_invoice_issue_date: string | null;

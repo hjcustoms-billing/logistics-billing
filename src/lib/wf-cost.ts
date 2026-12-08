@@ -37,6 +37,7 @@ type FoldableBillingItem = {
   vat_amount: number;
   total_amount: number;
   sales_invoice_amount?: number | null;
+  wf_amount?: number;
 };
 
 function invoiceKeyOf<T extends FoldableBillingItem>(item: T) {
@@ -60,7 +61,7 @@ function sumAmount(values: Array<number | null | undefined>) {
 }
 
 /** 같은 매입계산서의 W/F 행을 본 행 공급가액·세액·총합계에 합친다. */
-export function foldWfCostItems<T extends FoldableBillingItem>(items: T[]): T[] {
+export function foldWfCostItems<T extends FoldableBillingItem>(items: T[]): Array<T & { wf_amount: number }> {
   const groups = new Map<string, T[]>();
   for (const item of items) {
     const key = invoiceKeyOf(item);
@@ -70,7 +71,7 @@ export function foldWfCostItems<T extends FoldableBillingItem>(items: T[]): T[] 
     groups.set(key, list);
   }
 
-  const folded: T[] = [];
+  const folded: Array<T & { wf_amount: number }> = [];
   const consumed = new Set<string>();
 
   for (const item of items) {
@@ -78,7 +79,7 @@ export function foldWfCostItems<T extends FoldableBillingItem>(items: T[]): T[] 
     const key = invoiceKeyOf(item);
     const group = key ? groups.get(key) : null;
     if (!group || group.length < 2) {
-      folded.push(item);
+      folded.push({ ...item, wf_amount: Number(item.wf_amount || 0) });
       consumed.add(item.id);
       continue;
     }
@@ -94,6 +95,7 @@ export function foldWfCostItems<T extends FoldableBillingItem>(items: T[]): T[] 
       supply_amount: Number(main.supply_amount || 0) + sumAmount(extras.map((row) => row.supply_amount)),
       vat_amount: Number(main.vat_amount || 0) + sumAmount(extras.map((row) => row.vat_amount)),
       total_amount: Number(main.total_amount || 0) + sumAmount(extras.map((row) => row.total_amount)),
+      wf_amount: sumAmount(extras.map((row) => row.supply_amount)),
       sales_invoice_amount:
         main.sales_invoice_amount == null && extras.every((row) => row.sales_invoice_amount == null)
           ? main.sales_invoice_amount

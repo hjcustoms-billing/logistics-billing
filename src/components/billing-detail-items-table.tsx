@@ -1,4 +1,5 @@
 import { InvoiceFileButton } from "@/components/invoice-file-button";
+import { SupplyAmountWithWf } from "@/components/supply-amount-with-wf";
 import { Badge } from "@/components/ui/badge";
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { isSalesClaimBilled, type BillingItemRow } from "@/lib/billing-queries";
@@ -260,7 +261,7 @@ export function BillingDetailItemsTable({
                               rowSpan={splitCount}
                               className="align-middle text-center tabular-nums whitespace-nowrap"
                             >
-                              {formatKRW(item.supply_amount)}
+                              <SupplyAmountWithWf amount={item.supply_amount} wfAmount={item.wf_amount} />
                             </TableCell>
                             <TableCell
                               rowSpan={splitCount}
