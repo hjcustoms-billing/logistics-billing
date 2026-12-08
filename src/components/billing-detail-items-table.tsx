@@ -1,3 +1,4 @@
+import { FitOneLineText } from "@/components/fit-one-line-text";
 import { InvoiceFileButton } from "@/components/invoice-file-button";
 import { Badge } from "@/components/ui/badge";
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -241,8 +242,8 @@ export function BillingDetailItemsTable({
                               rowSpan={splitCount}
                               className="align-middle font-medium text-center"
                             >
-                              <div className="flex items-center justify-center gap-0.5">
-                                <span className="min-w-0 [overflow-wrap:anywhere]">{supplierNameOf(item)}</span>
+                              <div className="flex w-full items-center justify-center gap-0.5">
+                                <FitOneLineText text={supplierNameOf(item)} />
                                 {item.invoice?.source_file_url || item.invoice?.wf_file_url ? (
                                   <span className="inline-flex shrink-0 items-center gap-0.5 print:hidden">
                                     <InvoiceFileButton path={item.invoice?.source_file_url} iconOnly />
