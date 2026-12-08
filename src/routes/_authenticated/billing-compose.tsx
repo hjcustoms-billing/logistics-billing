@@ -5692,7 +5692,6 @@ function BillingComposePage() {
                     미청구 건에 실제 청구일자와 계산서 합계금액을 넣으면 바로 저장됩니다.
                   </p>
                 ) : (
-                  <>
                     <TooltipProvider delayDuration={200}>
                       <Tooltip>
                         <TooltipTrigger asChild>
@@ -5711,10 +5710,6 @@ function BillingComposePage() {
                         </TooltipContent>
                       </Tooltip>
                     </TooltipProvider>
-                    {canGoToConfirmStep && (
-                      <p className="text-xs text-destructive">모든 항목에 매출 세금계산서 작성일자를 지정하세요. 실제 청구일자를 넣은 건은 계산서 합계금액도 필요합니다</p>
-                    )}
-                  </>
                 )}
               </div>
             }
