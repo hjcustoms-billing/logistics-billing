@@ -99,11 +99,9 @@ function SalesDateLabel({ date, pending }: { date: string; pending: boolean }) {
 export function BillingDetailItemsTable({
   items,
   shipperName = "",
-  memo = "",
 }: {
   items: BillingItemRow[];
   shipperName?: string;
-  memo?: string;
 }) {
   const rows = useMemo(
     () => withConsecutiveSalesGroups(billingItemsInTableOrder(items), salesBundleKey),
@@ -387,14 +385,9 @@ export function BillingDetailItemsTable({
               </WfColumn>
               <TableCell className="text-center tabular-nums whitespace-nowrap">{formatKRW(totals.vat)}</TableCell>
               <TableCell className="text-center tabular-nums whitespace-nowrap">{formatKRW(totals.total)}</TableCell>
-              <TableCell colSpan={3} className="text-center">
-                <div className="flex items-center justify-center gap-2 px-1">
-                  <span className="text-xs font-medium text-muted-foreground whitespace-nowrap">비고</span>
-                  <span className={memo.trim() ? "text-sm break-words text-left" : "text-sm text-muted-foreground"}>
-                    {memo.trim() || "-"}
-                  </span>
-                </div>
-              </TableCell>
+              <TableCell />
+              <TableCell />
+              <TableCell />
               <TableCell className="text-center tabular-nums whitespace-nowrap">{formatKRW(totals.sales)}</TableCell>
             </TableRow>
           </TableFooter>

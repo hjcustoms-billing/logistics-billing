@@ -147,7 +147,9 @@ export function buildBillingStatementHtml(detail: BillingDetail) {
         ${showWf ? `<td class="num wf">${formatKRW(totals.wf)}</td>` : ""}
         <td class="num">${formatKRW(totals.vat)}</td>
         <td class="num">${formatKRW(totals.total)}</td>
-        <td colspan="3">비고 ${escapeHtml(detail.memo?.trim() || "-")}</td>
+        <td></td>
+        <td class="sales"></td>
+        <td class="sales"></td>
         <td class="sales num">${formatKRW(totals.sales)}</td>
       </tr>
     </tfoot>

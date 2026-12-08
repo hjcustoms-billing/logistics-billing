@@ -514,36 +514,6 @@ function entryKindBadge(entry: SelectedEntry) {
   return null;
 }
 
-function MemoBesideTotal({
-  value,
-  onChange,
-  colSpan,
-}: {
-  value: string;
-  onChange?: (value: string) => void;
-  colSpan?: number;
-}) {
-  return (
-    <TableCell colSpan={colSpan}>
-      <div className="flex items-center justify-center gap-2 px-1">
-        <span className="text-xs font-medium text-muted-foreground whitespace-nowrap">비고</span>
-        {onChange ? (
-          <Input
-            className="h-8 min-w-[10rem] max-w-[22rem] flex-1 bg-background text-sm"
-            value={value}
-            onChange={(e) => onChange(e.target.value)}
-            placeholder="BL 번호 등"
-          />
-        ) : (
-          <span className={value.trim() ? "text-sm break-words text-left" : "text-sm text-muted-foreground"}>
-            {value.trim() || "-"}
-          </span>
-        )}
-      </div>
-    </TableCell>
-  );
-}
-
 function storagePurchaseInvoiceId(entryId: string, entries: SelectedEntry[]): string | null {
   if (isFireInsuranceEntryId(entryId)) return null;
   if (isWfCostEntryId(entryId)) {
@@ -3423,6 +3393,21 @@ function BillingComposePage() {
     qc.invalidateQueries({ queryKey: ["billings"] });
   }
 
+  function entryNoteText(entry: SelectedEntry, line: ComposeLine) {
+    if (entry.kind === "invoice") {
+      const base = line.description || entry.invoice.item_name || "";
+      if (Number(invoiceWfAmounts[entry.id] || 0) > 0) {
+        return base ? `${base} · W/F비용` : "W/F비용";
+      }
+      return base;
+    }
+    if (line.description) return line.description;
+    if (entry.kind === "fire_insurance") {
+      return entry.item.memo ? `화재보험료 - ${entry.item.memo}` : "화재보험료";
+    }
+    return "W/F비용";
+  }
+
   const saveBilling = useMutation({
     mutationFn: async () => {
       if (!shipperId) throw new Error("화주를 선택하세요");
@@ -3769,9 +3754,9 @@ function BillingComposePage() {
                 <TableHead className="w-10 text-center whitespace-nowrap">연번</TableHead>
                 <TableHead className="text-center whitespace-nowrap">화주명</TableHead>
                 <TableHead className="text-center whitespace-nowrap">작성일</TableHead>
-                  <TableHead className="text-center whitespace-nowrap">공급자</TableHead>
-                  <TableHead className="text-center whitespace-nowrap">품목</TableHead>
-                  <TableHead className="text-center whitespace-nowrap">청구일</TableHead>
+                <TableHead className="text-center whitespace-nowrap">공급자</TableHead>
+                <TableHead className="text-center whitespace-nowrap">품목</TableHead>
+                <TableHead className="text-center whitespace-nowrap">청구일</TableHead>
                 <TableHead className="text-center whitespace-nowrap">공급가액</TableHead>
                 <TableHead className="h-auto py-1.5 text-center min-w-[132px] whitespace-nowrap">
                   <WfCostColumnLabel />
@@ -3906,7 +3891,7 @@ function BillingComposePage() {
                   <TableCell className="text-center tabular-nums whitespace-nowrap">{formatKRW(unbilledInvoiceStats.vat)}</TableCell>
                   <TableCell className="text-center tabular-nums whitespace-nowrap">{formatKRW(unbilledInvoiceStats.invoiceTotal)}</TableCell>
                   <TableCell className="text-center tabular-nums whitespace-nowrap">{formatKRW(unbilledInvoiceStats.total)}</TableCell>
-                  <MemoBesideTotal value={memo} onChange={setMemo} colSpan={2} />
+                  <TableCell colSpan={2} />
                 </TableRow>
               </TableFooter>
             )}
@@ -4165,7 +4150,7 @@ function BillingComposePage() {
                 </WfColumn>
                 <TableCell className="text-center tabular-nums whitespace-nowrap">{formatKRW(unbilledInvoiceStats.vat)}</TableCell>
                 <TableCell className="text-center tabular-nums whitespace-nowrap">{formatKRW(unbilledInvoiceStats.total)}</TableCell>
-                <MemoBesideTotal value={memo} onChange={setMemo} colSpan={4} />
+                <TableCell colSpan={4} />
               </TableRow>
             </TableFooter>
           )}
@@ -4404,7 +4389,7 @@ function BillingComposePage() {
                 </WfColumn>
                 <TableCell className="text-center tabular-nums whitespace-nowrap">{formatKRW(unbilledInvoiceStats.vat)}</TableCell>
                 <TableCell className="text-center tabular-nums whitespace-nowrap">{formatKRW(unbilledInvoiceStats.total)}</TableCell>
-                <MemoBesideTotal value={memo} onChange={setMemo} colSpan={4} />
+                <TableCell colSpan={4} />
               </TableRow>
             </TableFooter>
           )}
@@ -4976,7 +4961,7 @@ function BillingComposePage() {
                     <TableCell className="text-center tabular-nums whitespace-nowrap">
                       {formatKRW(combinedMonthStats.total)}
                     </TableCell>
-                    <MemoBesideTotal value={memo} onChange={setMemo} colSpan={2} />
+                    <TableCell colSpan={2} />
                   </TableRow>
                 </TableFooter>
               )}
@@ -5423,7 +5408,7 @@ function BillingComposePage() {
                         </WfColumn>
                         <TableCell className="text-center tabular-nums whitespace-nowrap">{formatKRW(payeeListTotals.vat)}</TableCell>
                         <TableCell className="text-center tabular-nums whitespace-nowrap">{formatKRW(payeeListTotals.total)}</TableCell>
-                        <MemoBesideTotal value={memo} onChange={setMemo} colSpan={4} />
+                        <TableCell colSpan={4} />
                       </TableRow>
                     </TableFooter>
                   )}
@@ -5725,7 +5710,9 @@ function BillingComposePage() {
                         </WfColumn>
                         <TableCell className="text-center tabular-nums whitespace-nowrap">{formatKRW(billingListTotals.vat)}</TableCell>
                         <TableCell className="text-center tabular-nums whitespace-nowrap">{formatKRW(billingListTotals.total)}</TableCell>
-                        <MemoBesideTotal value={memo} onChange={setMemo} colSpan={3} />
+                        <TableCell />
+                        <TableCell />
+                        <TableCell />
                         <TableCell className="text-center tabular-nums whitespace-nowrap">{formatKRW(displayedSalesBillingTotal)}</TableCell>
                       </TableRow>
                     </TableFooter>
@@ -5841,7 +5828,7 @@ function BillingComposePage() {
                     className="h-11 min-w-[240px] flex-1 bg-background"
                     value={memo}
                     onChange={(e) => setMemo(e.target.value)}
-                    placeholder="BL 번호 등"
+                    placeholder="비고"
                   />
                 </div>
               </div>

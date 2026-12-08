@@ -159,11 +159,7 @@ export function BillingDetailDialog({
               </div>
             )}
 
-            <BillingDetailItemsTable
-              items={detail.items}
-              shipperName={detail.shipper?.name ?? ""}
-              memo={detail.memo ?? ""}
-            />
+            <BillingDetailItemsTable items={detail.items} shipperName={detail.shipper?.name ?? ""} />
             <div className="print:hidden">{extra}</div>
           </div>
         )}
