@@ -1,11 +1,12 @@
 import { InvoiceFileButton } from "@/components/invoice-file-button";
 import { Badge } from "@/components/ui/badge";
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { billingItemSupplierName, billingItemSupplierSubLabel } from "@/lib/billing-item-label";
 import { isSalesClaimBilled, type BillingItemRow } from "@/lib/billing-queries";
 import { WfColumn, WfCostAmount, WfCostColumnLabel, WF_COST_TEXT_CLASS } from "@/components/wf-cost-column-label";
 import { foldWfCostItems } from "@/lib/wf-cost";
 import { BILLING_SALES_COLUMNS_SETUP_HINT } from "@/lib/errors";
-import { formatAccountNumber, formatBusinessNo, formatIssueDate, formatKRW } from "@/lib/domain";
+import { formatAccountNumber, formatIssueDate, formatKRW } from "@/lib/domain";
 import { formatSalesIssueDateDisplay, isSalesIssueScheduled } from "@/lib/sales-invoice";
 import { groupedSalesAmount, salesBundleKey, withConsecutiveSalesGroups } from "@/lib/sales-groups";
 import type { SalesSplit } from "@/lib/sales-splits";
@@ -13,11 +14,11 @@ import { cn } from "@/lib/utils";
 import { Fragment, useMemo } from "react";
 
 function supplierNameOf(item: BillingItemRow) {
-  return item.supplier?.name ?? item.invoice?.supplier_name ?? "-";
+  return billingItemSupplierName(item);
 }
 
 function supplierBizNoOf(item: BillingItemRow) {
-  return formatBusinessNo(item.supplier?.business_no ?? item.invoice?.supplier_business_no);
+  return billingItemSupplierSubLabel(item);
 }
 
 function purchaseIssueDateOf(item: BillingItemRow) {

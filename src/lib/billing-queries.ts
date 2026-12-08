@@ -23,6 +23,7 @@ import {
   type SalesSplit,
 } from "@/lib/sales-splits";
 import { groupedSalesAmount, salesBundleKey, withConsecutiveSalesGroups } from "@/lib/sales-groups";
+import { billingItemSupplierName } from "@/lib/billing-item-label";
 import { foldWfCostItems } from "@/lib/wf-cost";
 import { fetchInvoiceWfFileUrls } from "@/lib/wf-files";
 
@@ -549,7 +550,7 @@ export async function fetchPaymentTransferRows(): Promise<PaymentTransferRow[]> 
         billing_month: billing.billing_month,
         manager_name: billing.manager_name,
         team_name: team || null,
-        supplier_name: item.supplier?.name ?? item.invoice?.supplier_name ?? "-",
+        supplier_name: billingItemSupplierName(item),
         shipper_name: billing.shipper?.name ?? null,
         payment_type: item.payment_type,
         payee_name: item.payee.payee_name,
@@ -594,7 +595,7 @@ export async function fetchErpAccountingRows(status: "pending_payment" | "paid")
         billing_month: billing.billing_month,
         manager_name: billing.manager_name,
         team_name: team || null,
-        supplier_name: item.supplier?.name ?? item.invoice?.supplier_name ?? "-",
+        supplier_name: billingItemSupplierName(item),
         supplier_business_no: supplierBusinessNo,
         erp_vendor_code: erpVendorCode,
         supply_amount: Number(item.supply_amount || 0),
@@ -820,7 +821,7 @@ export async function exportBillingExcelById(id: string) {
     ).map(({ item, group }, idx) => ({
       sort_order: idx,
       issue_date: item.invoice?.issue_date ?? row.issue_date,
-      supplier_name: item.supplier?.name ?? item.invoice?.supplier_name ?? "",
+      supplier_name: billingItemSupplierName(item),
       supply_amount: item.supply_amount,
       vat_amount: item.vat_amount,
       total_amount: item.total_amount,
