@@ -66,6 +66,30 @@ function purchaseReferenceMonths(
 }
 
 const SKIP_AUTO_PAID_KEY = "hj-skip-auto-paid-billing-ids";
+const BILLINGS_SORT_KEY = "hj-admin-billings-sort";
+const SORT_KEYS: SortKey[] = ["team", "manager", "shipper", "submitted", "status"];
+
+function readBillingsSort(): { key: SortKey; dir: SortDir } {
+  const fallback = { key: "submitted" as SortKey, dir: "desc" as SortDir };
+  try {
+    if (typeof localStorage === "undefined") return fallback;
+    const parsed = JSON.parse(localStorage.getItem(BILLINGS_SORT_KEY) ?? "");
+    const key = SORT_KEYS.includes(parsed?.key) ? (parsed.key as SortKey) : fallback.key;
+    const dir = parsed?.dir === "asc" || parsed?.dir === "desc" ? (parsed.dir as SortDir) : fallback.dir;
+    return { key, dir };
+  } catch {
+    return fallback;
+  }
+}
+
+function writeBillingsSort(key: SortKey, dir: SortDir) {
+  try {
+    if (typeof localStorage === "undefined") return;
+    localStorage.setItem(BILLINGS_SORT_KEY, JSON.stringify({ key, dir }));
+  } catch {
+    // 저장 실패해도 화면 정렬은 유지
+  }
+}
 
 function readSkipAutoPaidIds() {
   try {
@@ -113,8 +137,8 @@ function AdminBillingsPage() {
   const [exportingId, setExportingId] = useState<string | null>(null);
   const [bulkExporting, setBulkExporting] = useState(false);
   const [invoiceZipDownloading, setInvoiceZipDownloading] = useState(false);
-  const [sortKey, setSortKey] = useState<SortKey>("submitted");
-  const [sortDir, setSortDir] = useState<SortDir>("desc");
+  const [sortKey, setSortKey] = useState<SortKey>(() => readBillingsSort().key);
+  const [sortDir, setSortDir] = useState<SortDir>(() => readBillingsSort().dir);
 
   useEffect(() => {
     if (!profileLoading && myProfile && !isAdmin) {
@@ -215,11 +239,17 @@ function AdminBillingsPage() {
 
   function toggleSort(key: SortKey) {
     if (sortKey === key) {
-      setSortDir((current) => (current === "asc" ? "desc" : "asc"));
+      setSortDir((current) => {
+        const next = current === "asc" ? "desc" : "asc";
+        writeBillingsSort(key, next);
+        return next;
+      });
       return;
     }
+    const nextDir: SortDir = key === "submitted" ? "desc" : "asc";
     setSortKey(key);
-    setSortDir(key === "submitted" ? "desc" : "asc");
+    setSortDir(nextDir);
+    writeBillingsSort(key, nextDir);
   }
 
   const counts = useMemo(() => {
