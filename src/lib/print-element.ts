@@ -13,12 +13,9 @@ export function printElement(element: HTMLElement, title: string, options?: Prin
     position: "fixed",
     right: "0",
     bottom: "0",
-    width: "297mm",
-    height: "210mm",
+    width: "0",
+    height: "0",
     border: "0",
-    opacity: "0",
-    pointerEvents: "none",
-    zIndex: "-1",
   });
   document.body.appendChild(iframe);
 
@@ -43,6 +40,7 @@ export function printElement(element: HTMLElement, title: string, options?: Prin
 <html>
 <head>
 <meta charset="utf-8" />
+<meta name="color-scheme" content="light" />
 <title>${escapeHtml(title)}</title>
 ${styles}
 <style>
@@ -51,7 +49,8 @@ ${styles}
   html, body {
     margin: 0;
     background: #fff !important;
-    color: #111;
+    color: #111 !important;
+    color-scheme: light only;
   }
   * {
     -webkit-print-color-adjust: exact !important;
@@ -72,6 +71,7 @@ ${styles}
     align-items: center;
     justify-content: center;
     min-height: 180mm;
+    background: #fff !important;
   }
   .invoice-print-page img {
     max-width: 100%;
@@ -79,20 +79,12 @@ ${styles}
     width: auto;
     height: auto;
     object-fit: contain;
+    background: #fff !important;
+    mix-blend-mode: normal !important;
+    filter: none !important;
   }
   .invoice-print-portrait { page: portrait; }
-  .invoice-print-page embed,
-  .invoice-print-page iframe,
-  .invoice-print-page object {
-    width: 100%;
-    height: 190mm;
-    border: 0;
-  }
-  .invoice-print-portrait embed,
-  .invoice-print-portrait iframe,
-  .invoice-print-portrait object {
-    height: 277mm;
-  }
+  .invoice-print-portrait img { max-height: 277mm; }
 </style>
 </head>
 <body>${element.outerHTML}${options?.extraHtml ?? ""}</body>
@@ -145,25 +137,10 @@ ${styles}
             }),
       ),
     );
-    const embeds = Array.from(doc.querySelectorAll("embed, iframe, object"));
-    await Promise.all(
-      embeds.map(
-        (el) =>
-          new Promise<void>((resolve) => {
-            el.addEventListener("load", () => resolve(), { once: true });
-            el.addEventListener("error", () => resolve(), { once: true });
-            window.setTimeout(() => resolve(), 2500);
-          }),
-      ),
-    );
   };
 
-  void waitForAssets().then(() => window.setTimeout(printWhenReady, embedsDelay(options?.extraHtml)));
-  window.setTimeout(printWhenReady, options?.extraHtml ? 25000 : 1500);
-}
-
-function embedsDelay(extraHtml?: string) {
-  return extraHtml?.includes("invoice-print-embed") ? 400 : 50;
+  void waitForAssets().then(() => window.setTimeout(printWhenReady, 50));
+  window.setTimeout(printWhenReady, options?.extraHtml ? 20000 : 1500);
 }
 
 function escapeHtml(value: string) {

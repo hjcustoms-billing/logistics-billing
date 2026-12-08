@@ -104,7 +104,10 @@ export type PdfOcrDocument = {
   isScan: boolean;
   nativeBase64: string;
   pageText: (pageNumber: number) => Promise<string>;
-  renderPage: (pageNumber: number) => Promise<OcrPageImage | null>;
+  renderPage: (
+    pageNumber: number,
+    opts?: { force?: boolean; longSide?: number },
+  ) => Promise<OcrPageImage | null>;
   pagePdfBase64: (fromPage: number, toPage: number) => Promise<string>;
   destroy: () => Promise<void>;
 };
@@ -145,12 +148,12 @@ export async function openPdfForOcr(file: File): Promise<PdfOcrDocument> {
         page.cleanup();
       }
     },
-    async renderPage(pageNumber) {
-      if (skipRaster) return null;
+    async renderPage(pageNumber, opts) {
+      if (skipRaster && !opts?.force) return null;
       const page = await pdf.getPage(pageNumber);
       try {
         const base = page.getViewport({ scale: 1 });
-        const longSide = scan ? TARGET_LONG_SIDE : 2400;
+        const longSide = opts?.longSide ?? (scan ? TARGET_LONG_SIDE : 2400);
         const scale = Math.min(4, longSide / Math.max(base.width, base.height));
         const viewport = page.getViewport({ scale });
         const canvas = document.createElement("canvas");
@@ -161,8 +164,13 @@ export async function openPdfForOcr(file: File): Promise<PdfOcrDocument> {
         ctx.imageSmoothingEnabled = false;
         ctx.fillStyle = "#ffffff";
         ctx.fillRect(0, 0, canvas.width, canvas.height);
-        await page.render({ canvas, canvasContext: ctx, viewport }).promise;
-        if (isMostlyBlankCanvas(ctx, canvas.width, canvas.height)) {
+        await page.render({
+          canvas,
+          canvasContext: ctx,
+          viewport,
+          ...(opts?.force ? { intent: "print" as const } : {}),
+        }).promise;
+        if (!opts?.force && isMostlyBlankCanvas(ctx, canvas.width, canvas.height)) {
           canvas.width = 0;
           canvas.height = 0;
           return null;
@@ -215,5 +223,61 @@ export async function renderPdfToImages(file: File): Promise<string[]> {
   } finally {
     await doc.destroy();
   }
+}
+
+const PRINT_LONG_SIDE = 2000;
+
+function base64ToBytes(base64: string) {
+  const binary = atob(base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  return bytes;
+}
+
+/** 인쇄 미리보기용. PDF를 흰 배경 JPEG로 그려 검게 나오는 iframe 인쇄를 피한다. */
+export async function renderPdfToPrintPages(file: File): Promise<{ url: string; portrait: boolean }[]> {
+  const doc = await openPdfForOcr(file);
+  try {
+    const pages: { url: string; portrait: boolean }[] = [];
+    for (let i = 1; i <= doc.pageCount; i++) {
+      const image = await doc.renderPage(i, { force: true, longSide: PRINT_LONG_SIDE });
+      if (!image) continue;
+      const src = URL.createObjectURL(new Blob([base64ToBytes(image.base64)], { type: image.mime }));
+      const printed = await rasterToWhiteJpeg(src);
+      URL.revokeObjectURL(src);
+      pages.push(printed);
+    }
+    return pages;
+  } finally {
+    await doc.destroy();
+  }
+}
+
+function loadImage(url: string) {
+  return new Promise<HTMLImageElement>((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error("이미지를 읽지 못했습니다"));
+    img.src = url;
+  });
+}
+
+async function rasterToWhiteJpeg(url: string) {
+  const img = await loadImage(url);
+  const canvas = document.createElement("canvas");
+  canvas.width = img.naturalWidth || 1;
+  canvas.height = img.naturalHeight || 1;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) throw new Error("인쇄 이미지를 만들지 못했습니다");
+  ctx.fillStyle = "#ffffff";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.drawImage(img, 0, 0);
+  const blob = await new Promise<Blob>((resolve, reject) => {
+    canvas.toBlob((next) => (next ? resolve(next) : reject(new Error("JPEG 변환 실패"))), "image/jpeg", 0.92);
+  });
+  const portrait = canvas.height > canvas.width;
+  canvas.width = 0;
+  canvas.height = 0;
+  return { url: URL.createObjectURL(blob), portrait };
 }
 

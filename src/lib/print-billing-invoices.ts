@@ -4,6 +4,7 @@ import {
   type BillingInvoiceFileRef,
 } from "@/lib/invoice-files";
 import type { BillingItemRow } from "@/lib/billing-queries";
+import { renderPdfToPrintPages } from "@/lib/pdf-to-images";
 
 export type InvoicePrintAttachments = {
   extraHtml: string;
@@ -41,35 +42,37 @@ function imagePageHtml(url: string, label: string, portrait: boolean) {
   return `<section class="invoice-print-page${portraitClass(portrait)}"><img src="${escapeAttr(url)}" alt="${escapeAttr(label)}" /></section>`;
 }
 
-function embedPageHtml(url: string, portrait: boolean) {
-  return `<section class="invoice-print-page invoice-print-embed${portraitClass(portrait)}"><iframe src="${escapeAttr(url)}#toolbar=0&navpanes=0&scrollbar=0" title="매입계산서"></iframe></section>`;
-}
-
-function isPortraitImage(url: string) {
-  return new Promise<boolean>((resolve) => {
+function loadImage(url: string) {
+  return new Promise<HTMLImageElement>((resolve, reject) => {
     const img = new Image();
-    img.onload = () => resolve(img.naturalHeight > img.naturalWidth);
-    img.onerror = () => resolve(false);
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error("이미지를 읽지 못했습니다"));
     img.src = url;
   });
 }
 
-async function originalPdfPrintPages(blob: Blob) {
-  const { PDFDocument } = await import("pdf-lib");
-  const src = await PDFDocument.load(await blob.arrayBuffer(), { ignoreEncryption: true });
-  const urls: { url: string; portrait: boolean }[] = [];
-  for (let i = 0; i < src.getPageCount(); i++) {
-    const out = await PDFDocument.create();
-    const [page] = await out.copyPages(src, [i]);
-    out.addPage(page);
-    const { width, height } = page.getSize();
-    const bytes = await out.save();
-    urls.push({
-      url: URL.createObjectURL(new Blob([new Uint8Array(bytes)], { type: "application/pdf" })),
-      portrait: height > width,
+async function whiteJpegFromImageBlob(blob: Blob) {
+  const src = URL.createObjectURL(blob);
+  try {
+    const img = await loadImage(src);
+    const canvas = document.createElement("canvas");
+    canvas.width = img.naturalWidth || 1;
+    canvas.height = img.naturalHeight || 1;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) throw new Error("인쇄 이미지를 만들지 못했습니다");
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(img, 0, 0);
+    const jpeg = await new Promise<Blob>((resolve, reject) => {
+      canvas.toBlob((next) => (next ? resolve(next) : reject(new Error("JPEG 변환 실패"))), "image/jpeg", 0.92);
     });
+    const portrait = canvas.height > canvas.width;
+    canvas.width = 0;
+    canvas.height = 0;
+    return { url: URL.createObjectURL(jpeg), portrait };
+  } finally {
+    URL.revokeObjectURL(src);
   }
-  return urls;
 }
 
 async function pagesForFile(file: BillingInvoiceFileRef) {
@@ -79,29 +82,22 @@ async function pagesForFile(file: BillingInvoiceFileRef) {
   const typed = blob.type === mime ? blob : new Blob([blob], { type: mime });
 
   if (mime.startsWith("image/")) {
-    const url = URL.createObjectURL(typed);
-    const portrait = await isPortraitImage(url);
-    return { html: imagePageHtml(url, label, portrait), urls: [url] };
+    const page = await whiteJpegFromImageBlob(typed);
+    return { html: imagePageHtml(page.url, label, page.portrait), urls: [page.url] };
   }
 
   if (mime === "application/pdf" || extensionOf(file.path) === "pdf") {
-    try {
-      const pages = await originalPdfPrintPages(typed);
-      if (pages.length > 0) {
-        return {
-          html: pages.map((page) => embedPageHtml(page.url, page.portrait)).join(""),
-          urls: pages.map((page) => page.url),
-        };
-      }
-    } catch {
-      // 원본 PDF를 그대로 넣는다
-    }
-    const url = URL.createObjectURL(typed);
-    return { html: embedPageHtml(url, false), urls: [url] };
+    const pdfFile = new File([typed], `${label}.pdf`, { type: "application/pdf" });
+    const pages = await renderPdfToPrintPages(pdfFile);
+    if (pages.length === 0) throw new Error("PDF 페이지를 그리지 못했습니다");
+    return {
+      html: pages.map((page) => imagePageHtml(page.url, label, page.portrait)).join(""),
+      urls: pages.map((page) => page.url),
+    };
   }
 
-  const url = URL.createObjectURL(typed);
-  return { html: imagePageHtml(url, label, false), urls: [url] };
+  const page = await whiteJpegFromImageBlob(typed);
+  return { html: imagePageHtml(page.url, label, page.portrait), urls: [page.url] };
 }
 
 export async function prepareInvoicePrintAttachments(
