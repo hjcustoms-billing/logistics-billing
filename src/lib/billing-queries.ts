@@ -24,6 +24,7 @@ import {
 } from "@/lib/sales-splits";
 import { groupedSalesAmount, salesBundleKey, withConsecutiveSalesGroups } from "@/lib/sales-groups";
 import { foldWfCostItems } from "@/lib/wf-cost";
+import { fetchInvoiceWfFileUrls } from "@/lib/wf-files";
 
 export type BillingListRow = {
   id: string;
@@ -77,6 +78,7 @@ export type BillingItemRow = {
     supplier_business_no?: string | null;
     total_amount: number;
     source_file_url?: string | null;
+    wf_file_url?: string | null;
   } | null;
 };
 
@@ -398,8 +400,12 @@ async function fetchBillingItemsForBilling(billingId: string): Promise<BillingIt
     if (!error) {
       const rows = (data ?? []) as BillingItemRow[];
       const splitsById = await fetchSalesSplitsByItemIds(rows.map((item) => item.id));
+      const wfUrls = await fetchInvoiceWfFileUrls(
+        rows.map((item) => item.purchase_invoice_id).filter((id): id is string => !!id),
+      ).catch(() => ({} as Record<string, string>));
       return rows.map((item) => {
         const invoice = oneRelation(item.invoice as BillingItemRow["invoice"] | BillingItemRow["invoice"][] | null);
+        const wfPath = item.purchase_invoice_id ? wfUrls[item.purchase_invoice_id] ?? null : null;
         return {
           ...item,
           sales_invoice_issue_date: item.sales_invoice_issue_date ?? null,
@@ -414,6 +420,7 @@ async function fetchBillingItemsForBilling(billingId: string): Promise<BillingIt
             ? {
                 ...invoice,
                 source_file_url: invoice.source_file_url ?? null,
+                wf_file_url: wfPath,
               }
             : null,
         };

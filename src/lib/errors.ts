@@ -191,6 +191,11 @@ export function isMissingOwnerUserIdColumn(err: unknown): boolean {
   return msg.includes("owner_user_id");
 }
 
+export function isMissingWfFileUrlColumn(err: unknown): boolean {
+  const msg = rawErrorMessage(err).toLowerCase();
+  return msg.includes("wf_file_url");
+}
+
 export function isMissingPaidAtColumn(err: unknown): boolean {
   const msg = rawErrorMessage(err).toLowerCase();
   return msg.includes("paid_at");

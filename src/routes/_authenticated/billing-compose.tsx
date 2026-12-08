@@ -39,12 +39,14 @@ import {
 import { BankSelect } from "@/components/bank-select";
 import { accountMatchesBank, fetchBanks, type Bank } from "@/lib/bank-queries";
 import { InvoiceFileNamePopover } from "@/components/invoice-file-name-popover";
+import { WfSupportingFileButton } from "@/components/wf-supporting-file-button";
 import { SalesDatePicker } from "@/components/sales-date-picker";
 import { Upload, FolderUp, Sparkles, ChevronRight, ChevronLeft, CheckCircle2, Check, Trash2, Building2, Landmark, Copy, ChevronsUpDown, PenLine, UserRound, Search, X } from "lucide-react";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { storeInvoiceFile } from "@/lib/invoice-files";
 import { discardStashedInvoices, flushStashedInvoiceFiles, listStashedFileNames, stashInvoiceFile } from "@/lib/pending-invoice-files";
+import { discardStashedWfFiles, flushStashedWfFiles, listStashedWfFileNames, stashWfSupportingFile } from "@/lib/pending-wf-files";
 import { parseTaxInvoice } from "@/lib/ocr.functions";
 import {
   collectOcrSupplierWarnings,
@@ -83,6 +85,7 @@ import {
 } from "@/lib/account-import";
 import { errorToMessage, BILLING_SALES_COLUMNS_SETUP_HINT } from "@/lib/errors";
 import { cn, createClientId } from "@/lib/utils";
+import { hasWfSupportingFile, wfFileUrlFromOcrRaw, wfSupportingFileRequired } from "@/lib/wf-cost";
 import { displayNameFromUser } from "@/lib/auth-user";
 import { isAdminProfile, useMyProfile } from "@/lib/user-admin-queries";
 import { listUsersAdmin } from "@/lib/user-admin.functions";
@@ -140,6 +143,7 @@ type Invoice = {
   shipper_id?: string | null;
   owner_user_id?: string | null;
   source_file_url?: string | null;
+  wf_file_url?: string | null;
 };
 
 type InvoiceInput = Omit<Invoice, "id">;
@@ -727,7 +731,10 @@ function BillingComposePage() {
         .select("*")
         .eq("owner_user_id", effectiveOwnerId);
       if (error) throw error;
-      return data as Invoice[];
+      return ((data ?? []) as (Invoice & { ocr_raw?: unknown; wf_file_url?: string | null })[]).map((row) => ({
+        ...row,
+        wf_file_url: row.wf_file_url?.trim() || wfFileUrlFromOcrRaw(row.ocr_raw),
+      })) as Invoice[];
     },
   });
 
@@ -858,6 +865,12 @@ function BillingComposePage() {
     queryKey: ["pending_invoice_files", authUser?.id, invoices.map((inv) => inv.id).join(",")],
     enabled: !!authUser?.id,
     queryFn: () => listStashedFileNames(authUser!.id).catch(() => ({}) as Record<string, string>),
+  });
+
+  const { data: stashedWfFileNames = {} } = useQuery({
+    queryKey: ["pending_wf_files", authUser?.id, invoices.map((inv) => inv.id).join(",")],
+    enabled: !!authUser?.id,
+    queryFn: () => listStashedWfFileNames(authUser!.id).catch(() => ({}) as Record<string, string>),
   });
 
   const virtualAccounts = useMemo(
@@ -2269,21 +2282,56 @@ function BillingComposePage() {
     return true;
   }
 
-  function ensureBillableSelection() {
+  function nextBillableCostIds() {
     const selectedCost = [...selectedIds].filter(
       (id) =>
         isFireInsuranceEntryId(id) ||
         currentMonthInvoices.some((inv) => inv.id === id && !usedInvoiceIds.has(inv.id)),
     );
-    const nextCostIds =
-      selectedCost.length > 0
-        ? selectedCost
-        : [
-            ...currentMonthInvoices.filter((inv) => !usedInvoiceIds.has(inv.id)).map((inv) => inv.id),
-            ...sortedFireInsuranceItems.map((item) => item.id),
-          ];
+    if (selectedCost.length > 0) return selectedCost;
+    return [
+      ...currentMonthInvoices.filter((inv) => !usedInvoiceIds.has(inv.id)).map((inv) => inv.id),
+      ...sortedFireInsuranceItems.map((item) => item.id),
+    ];
+  }
+
+  function ensureBillableSelection() {
+    const nextCostIds = nextBillableCostIds();
     setSelectedIds(new Set(nextCostIds));
     return nextCostIds.length > 0;
+  }
+
+  function missingWfSupportingInvoices(invoiceIds: string[]) {
+    return invoiceIds
+      .map((id) => invoices.find((inv) => inv.id === id))
+      .filter((inv): inv is Invoice => !!inv)
+      .filter(
+        (inv) =>
+          wfSupportingFileRequired(invoiceWfAmounts[inv.id]) &&
+          !hasWfSupportingFile(inv.wf_file_url, stashedWfFileNames[inv.id]),
+      );
+  }
+
+  function rejectMissingWfSupportingFiles(invoiceIds: string[]) {
+    const missing = missingWfSupportingInvoices(invoiceIds);
+    if (missing.length === 0) return false;
+    toast.error("대납비용이 3만원을 넘는 건은 인보이스 또는 운임내역서를 첨부하세요", {
+      description: missing
+        .map((inv) => `${inv.supplier_name} ${formatKRW(invoiceWfAmounts[inv.id])}`)
+        .join(" · "),
+    });
+    return true;
+  }
+
+  async function attachWfSupportingFile(invoiceId: string, file: File) {
+    if (!authUser?.id) return;
+    try {
+      await stashWfSupportingFile(authUser.id, invoiceId, file);
+      await qc.invalidateQueries({ queryKey: ["pending_wf_files"] });
+      toast.success("인보이스/운임내역서를 첨부했습니다");
+    } catch (e) {
+      toast.error("첨부하지 못했습니다", { description: errorToMessage(e) });
+    }
   }
 
   function changeStep(v: string) {
@@ -2301,6 +2349,12 @@ function BillingComposePage() {
     }
     if (v === "2" || v === "3") ensureBillableSelection();
     if ((v === "2" || v === "3") && rejectOutOfBillingMonthSelection()) return;
+    if (
+      (v === "2" || v === "3") &&
+      rejectMissingWfSupportingFiles(nextBillableCostIds().filter((id) => !isFireInsuranceEntryId(id)))
+    ) {
+      return;
+    }
     if (v === "3" && !canGoToConfirmStep) {
       if (canOpenConfirmStep) {
         setStep("3");
@@ -2341,6 +2395,7 @@ function BillingComposePage() {
       if (!hasBillableItems) return toast.error("청구할 매입 건이 없습니다");
       if (!ensureBillableSelection()) return toast.error("청구할 매입 건이 없습니다");
       if (rejectOutOfBillingMonthSelection()) return;
+      if (rejectMissingWfSupportingFiles(nextBillableCostIds().filter((id) => !isFireInsuranceEntryId(id)))) return;
       setStep("2");
       return;
     }
@@ -3037,7 +3092,10 @@ function BillingComposePage() {
       return ids;
     },
     onSuccess: (ids) => {
-      if (authUser?.id) void discardStashedInvoices(authUser.id, ids).catch(() => undefined);
+      if (authUser?.id) {
+        void discardStashedInvoices(authUser.id, ids).catch(() => undefined);
+        void discardStashedWfFiles(authUser.id, ids).catch(() => undefined);
+      }
       toast.success(`${ids.length}건이 삭제되었습니다`);
       setSelectedIds((prev) => {
         const next = new Set(prev);
@@ -3345,6 +3403,15 @@ function BillingComposePage() {
       if (isAdmin && !effectiveOwnerId) throw new Error("담당자를 선택하세요");
       if (!canGoToConfirmStep) throw new Error("지급처를 모두 선택하세요");
       if (!allSalesLinesComplete) throw new Error("모든 항목에 매출 세금계산서 작성일자를 지정하세요. 실제 청구일자를 넣은 건은 계산서 합계금액도 필요합니다");
+      const wfInvoiceIds = payeeStepEntries.filter((entry) => entry.kind === "invoice").map((entry) => entry.id);
+      const missingWfFiles = missingWfSupportingInvoices(wfInvoiceIds);
+      if (missingWfFiles.length > 0) {
+        throw new Error(
+          `대납비용이 3만원을 넘는 건은 인보이스 또는 운임내역서를 첨부하세요 (${missingWfFiles
+            .map((inv) => inv.supplier_name)
+            .join(", ")})`,
+        );
+      }
 
       const trimmedTeam = (actingOwner?.team_name || teamName).trim();
       const trimmedMemo = memo.trim();
@@ -3525,6 +3592,13 @@ function BillingComposePage() {
         } catch (flushError) {
           console.warn("[billing-compose] flush stashed files failed", flushError);
           fileSaveFailed = 1;
+        }
+        try {
+          const wfFlushed = await flushStashedWfFiles(authUser.id, billedInvoiceIds);
+          fileSaveFailed += wfFlushed.failed;
+        } catch (flushError) {
+          console.warn("[billing-compose] flush stashed wf files failed", flushError);
+          fileSaveFailed += 1;
         }
       }
 
@@ -3771,6 +3845,12 @@ function BillingComposePage() {
                       placeholder="0"
                       value={formatAmountInput(invoiceWfAmounts[inv.id] ?? "")}
                       onChange={(e) => setInvoiceWfAmount(inv.id, e.target.value)}
+                    />
+                    <WfSupportingFileButton
+                      required={wfSupportingFileRequired(wfAmount)}
+                      path={inv.wf_file_url}
+                      pendingName={stashedWfFileNames[inv.id]}
+                      onSelectFile={(file) => attachWfSupportingFile(inv.id, file)}
                     />
                   </TableCell>
                   <TableCell className="text-center tabular-nums font-semibold whitespace-nowrap">{formatKRW(grandTotal)}</TableCell>
@@ -4728,6 +4808,13 @@ function BillingComposePage() {
                           disabled={used}
                           value={formatAmountInput(invoiceWfAmounts[inv.id] ?? "")}
                           onChange={(e) => setInvoiceWfAmount(inv.id, e.target.value)}
+                        />
+                        <WfSupportingFileButton
+                          required={wfSupportingFileRequired(wfAmount)}
+                          path={inv.wf_file_url}
+                          pendingName={stashedWfFileNames[inv.id]}
+                          disabled={used}
+                          onSelectFile={(file) => attachWfSupportingFile(inv.id, file)}
                         />
                       </TableCell>
                       <TableCell className="text-center tabular-nums font-semibold whitespace-nowrap">{formatKRW(grandTotal)}</TableCell>

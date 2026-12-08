@@ -429,6 +429,7 @@ export type Database = {
           planned_sales_amount: number | null
           shipper_id: string | null
           source_file_url: string | null
+          wf_file_url: string | null
           supplier_business_no: string | null
           supplier_name: string
           supply_amount: number
@@ -448,6 +449,7 @@ export type Database = {
           planned_sales_amount?: number | null
           shipper_id?: string | null
           source_file_url?: string | null
+          wf_file_url?: string | null
           supplier_business_no?: string | null
           supplier_name: string
           supply_amount?: number
@@ -467,6 +469,7 @@ export type Database = {
           planned_sales_amount?: number | null
           shipper_id?: string | null
           source_file_url?: string | null
+          wf_file_url?: string | null
           supplier_business_no?: string | null
           supplier_name?: string
           supply_amount?: number

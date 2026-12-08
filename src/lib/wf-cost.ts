@@ -1,7 +1,30 @@
 export const WF_COST_LABEL = "W/F비용";
+/** 이 금액을 초과하면 인보이스·운임내역서 첨부가 필요하다 */
+export const WF_FILE_REQUIRED_OVER = 30_000;
+export const OCR_RAW_WF_FILE_KEY = "__wf_file_url";
 
 export function isWfCostDescription(description: string | null | undefined) {
   return (description ?? "").trim() === WF_COST_LABEL;
+}
+
+export function wfSupportingFileRequired(amount: number | null | undefined) {
+  return Number(amount || 0) > WF_FILE_REQUIRED_OVER;
+}
+
+export function hasWfSupportingFile(path: string | null | undefined, pendingName?: string | null) {
+  return Boolean(path?.trim() || pendingName?.trim());
+}
+
+export function wfFileUrlFromOcrRaw(raw: unknown): string | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const value = (raw as Record<string, unknown>)[OCR_RAW_WF_FILE_KEY];
+  return typeof value === "string" && value.trim() ? value.trim() : null;
+}
+
+export function withWfFileUrlInOcrRaw(raw: unknown, path: string) {
+  const base =
+    raw && typeof raw === "object" && !Array.isArray(raw) ? { ...(raw as Record<string, unknown>) } : {};
+  return { ...base, [OCR_RAW_WF_FILE_KEY]: path };
 }
 
 type FoldableBillingItem = {

@@ -2,6 +2,7 @@ import JSZip from "jszip";
 import { supabase } from "@/integrations/supabase/client";
 import type { BillingDetail, BillingItemRow } from "@/lib/billing-queries";
 import { resolveOcrMimeType } from "@/lib/ocr-upload-files";
+import { fetchInvoiceWfFileUrls } from "@/lib/wf-files";
 
 export const INVOICE_FILE_BUCKET = "purchase-invoices";
 
@@ -64,6 +65,7 @@ export type BillingInvoiceFileRef = {
   supplierName: string;
   issueDate: string;
   totalAmount: number;
+  label?: string;
 };
 
 /** 청구서 항목에 연결된 OCR 원본 경로(중복 제거) */
@@ -72,15 +74,25 @@ export function collectBillingInvoiceFiles(detail: Pick<BillingDetail, "items">)
   const files: BillingInvoiceFileRef[] = [];
 
   for (const item of detail.items) {
-    const path = item.invoice?.source_file_url?.trim().replace(/^\/+/, "") || "";
-    if (!path || seen.has(path)) continue;
-    seen.add(path);
-    files.push({
-      path,
-      supplierName: item.supplier?.name ?? item.invoice?.supplier_name ?? "공급자",
-      issueDate: item.invoice?.issue_date ?? "",
-      totalAmount: Number(item.invoice?.total_amount ?? item.total_amount ?? 0),
-    });
+    const supplierName = item.supplier?.name ?? item.invoice?.supplier_name ?? "공급자";
+    const issueDate = item.invoice?.issue_date ?? "";
+    const totalAmount = Number(item.invoice?.total_amount ?? item.total_amount ?? 0);
+    const taxPath = item.invoice?.source_file_url?.trim().replace(/^\/+/, "") || "";
+    if (taxPath && !seen.has(taxPath)) {
+      seen.add(taxPath);
+      files.push({ path: taxPath, supplierName, issueDate, totalAmount });
+    }
+    const wfPath = item.invoice?.wf_file_url?.trim().replace(/^\/+/, "") || "";
+    if (wfPath && !seen.has(wfPath)) {
+      seen.add(wfPath);
+      files.push({
+        path: wfPath,
+        supplierName,
+        issueDate,
+        totalAmount,
+        label: "운임내역서",
+      });
+    }
   }
 
   return files;
@@ -160,8 +172,20 @@ function oneName(value: { name: string } | { name: string }[] | null | undefined
 
 function oneInvoice(
   value:
-    | { issue_date?: string | null; supplier_name?: string | null; total_amount?: number | null; source_file_url?: string | null }
-    | { issue_date?: string | null; supplier_name?: string | null; total_amount?: number | null; source_file_url?: string | null }[]
+    | {
+        id?: string | null;
+        issue_date?: string | null;
+        supplier_name?: string | null;
+        total_amount?: number | null;
+        source_file_url?: string | null;
+      }
+    | {
+        id?: string | null;
+        issue_date?: string | null;
+        supplier_name?: string | null;
+        total_amount?: number | null;
+        source_file_url?: string | null;
+      }[]
     | null
     | undefined,
 ) {
@@ -182,7 +206,7 @@ export async function fetchInvoiceZipSourcesForBillings(
   const { data, error } = await supabase
     .from("billing_items")
     .select(
-      "billing_id,total_amount,supplier:companies!billing_items_supplier_id_fkey(name),invoice:purchase_invoices!billing_items_purchase_invoice_id_fkey(issue_date,supplier_name,total_amount,source_file_url)",
+      "billing_id,total_amount,supplier:companies!billing_items_supplier_id_fkey(name),invoice:purchase_invoices!billing_items_purchase_invoice_id_fkey(id,issue_date,supplier_name,total_amount,source_file_url)",
     )
     .in(
       "billing_id",
@@ -197,6 +221,7 @@ export async function fetchInvoiceZipSourcesForBillings(
     total_amount: number;
     supplier: { name: string } | { name: string }[] | null;
     invoice: {
+      id?: string | null;
       issue_date?: string | null;
       supplier_name?: string | null;
       total_amount?: number | null;
@@ -205,17 +230,55 @@ export async function fetchInvoiceZipSourcesForBillings(
   }[]) {
     const invoice = oneInvoice(row.invoice);
     const path = invoice?.source_file_url?.trim().replace(/^\/+/, "") || "";
-    if (!path) continue;
     const seen = seenByBilling.get(row.billing_id) ?? new Set<string>();
-    if (seen.has(path)) continue;
-    seen.add(path);
+    seenByBilling.set(row.billing_id, seen);
+    const files = byBilling.get(row.billing_id) ?? [];
+    byBilling.set(row.billing_id, files);
+    if (path && !seen.has(path)) {
+      seen.add(path);
+      files.push({
+        path,
+        supplierName: oneName(row.supplier) || invoice?.supplier_name || "공급자",
+        issueDate: invoice?.issue_date ?? "",
+        totalAmount: Number(invoice?.total_amount ?? row.total_amount ?? 0),
+      });
+    }
+  }
+
+  const invoiceIds = [
+    ...new Set(
+      ((data ?? []) as { invoice: { id?: string | null } | { id?: string | null }[] | null }[])
+        .map((row) => oneInvoice(row.invoice)?.id)
+        .filter((id): id is string => !!id),
+    ),
+  ];
+  const wfUrls = await fetchInvoiceWfFileUrls(invoiceIds).catch(() => ({} as Record<string, string>));
+  for (const row of (data ?? []) as {
+    billing_id: string;
+    total_amount: number;
+    supplier: { name: string } | { name: string }[] | null;
+    invoice: {
+      id?: string | null;
+      issue_date?: string | null;
+      supplier_name?: string | null;
+      total_amount?: number | null;
+      source_file_url?: string | null;
+    } | null;
+  }[]) {
+    const invoice = oneInvoice(row.invoice);
+    const wfPath = (invoice?.id ? wfUrls[invoice.id] : "")?.trim().replace(/^\/+/, "") || "";
+    if (!wfPath) continue;
+    const seen = seenByBilling.get(row.billing_id) ?? new Set<string>();
+    if (seen.has(wfPath)) continue;
+    seen.add(wfPath);
     seenByBilling.set(row.billing_id, seen);
     const files = byBilling.get(row.billing_id) ?? [];
     files.push({
-      path,
+      path: wfPath,
       supplierName: oneName(row.supplier) || invoice?.supplier_name || "공급자",
       issueDate: invoice?.issue_date ?? "",
       totalAmount: Number(invoice?.total_amount ?? row.total_amount ?? 0),
+      label: "운임내역서",
     });
     byBilling.set(row.billing_id, files);
   }
@@ -256,7 +319,10 @@ async function addInvoiceFilesToZip(
         String(index + 1).padStart(2, "0"),
         sanitizeZipPart(file.supplierName),
         file.issueDate || "날짜없음",
-      ].join("_");
+        file.label ? sanitizeZipPart(file.label) : "",
+      ]
+        .filter(Boolean)
+        .join("_");
       const name = uniqueZipName(usedNames, folder ? `${folder}/${base}` : base, ext);
       zip.file(name, blob);
     } catch (error) {

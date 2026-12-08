@@ -244,6 +244,13 @@ export function BillingDetailItemsTable({
                                 <span className="print:hidden">
                                   <InvoiceFileButton path={item.invoice?.source_file_url} iconOnly />
                                 </span>
+                                <span className="print:hidden">
+                                  <InvoiceFileButton
+                                    path={item.invoice?.wf_file_url}
+                                    iconOnly
+                                    label="인보이스/운임내역서"
+                                  />
+                                </span>
                               </div>
                               <div className="text-xs font-normal text-muted-foreground">
                                 {supplierBizNoOf(item) || "-"}

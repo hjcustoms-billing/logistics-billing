@@ -26,7 +26,7 @@ export function InvoiceFileButton({
       size={iconOnly ? "icon" : "sm"}
       className={iconOnly ? "size-6" : "h-8 px-2"}
       disabled={opening}
-      title="OCR로 올린 매입계산서 원본 보기"
+      title={label === "OCR 원본" ? "OCR로 올린 매입계산서 원본 보기" : label}
       onClick={async () => {
         setOpening(true);
         try {
