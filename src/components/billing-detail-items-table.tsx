@@ -244,14 +244,9 @@ export function BillingDetailItemsTable({
                             >
                               <div className="flex w-full items-center justify-center gap-0.5">
                                 <FitOneLineText text={supplierNameOf(item)} />
-                                {item.invoice?.source_file_url || item.invoice?.wf_file_url ? (
-                                  <span className="inline-flex shrink-0 items-center gap-0.5 print:hidden">
-                                    <InvoiceFileButton path={item.invoice?.source_file_url} iconOnly />
-                                    <InvoiceFileButton
-                                      path={item.invoice?.wf_file_url}
-                                      iconOnly
-                                      label="인보이스/운임내역서"
-                                    />
+                                {item.invoice?.source_file_url ? (
+                                  <span className="inline-flex shrink-0 items-center print:hidden">
+                                    <InvoiceFileButton path={item.invoice.source_file_url} iconOnly />
                                   </span>
                                 ) : null}
                               </div>
@@ -270,7 +265,7 @@ export function BillingDetailItemsTable({
                                 rowSpan={splitCount}
                                 className="align-middle text-center tabular-nums"
                               >
-                                <WfCostAmount amount={item.wf_amount} />
+                                <WfCostAmount amount={item.wf_amount} filePath={item.invoice?.wf_file_url} />
                               </TableCell>
                             </WfColumn>
                             <TableCell

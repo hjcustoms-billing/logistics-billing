@@ -1,3 +1,4 @@
+import { InvoiceFileButton } from "@/components/invoice-file-button";
 import type { ReactNode } from "react";
 import { WF_COST_COLUMN_LABEL, formatWfCostAmount } from "@/lib/wf-cost";
 import { cn } from "@/lib/utils";
@@ -23,14 +24,21 @@ export function WfCostColumnLabel({ className, compact }: { className?: string; 
 
 export function WfCostAmount({
   amount,
+  filePath,
   className,
 }: {
   amount?: number | null;
+  filePath?: string | null;
   className?: string;
 }) {
   return (
-    <span className={cn("tabular-nums", WF_COST_TEXT_CLASS, className)}>
-      {formatWfCostAmount(amount)}
+    <span className={cn("inline-flex items-center justify-center gap-0.5", className)}>
+      <span className={cn("tabular-nums", WF_COST_TEXT_CLASS)}>{formatWfCostAmount(amount)}</span>
+      {filePath ? (
+        <span className="print:hidden">
+          <InvoiceFileButton path={filePath} iconOnly label="인보이스/운임내역서" />
+        </span>
+      ) : null}
     </span>
   );
 }

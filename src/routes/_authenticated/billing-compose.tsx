@@ -374,6 +374,10 @@ function entryWfAmount(entry: SelectedEntry, wfAmounts: Record<string, number>) 
   return 0;
 }
 
+function entryWfFilePath(entry: SelectedEntry) {
+  return entry.kind === "invoice" ? entry.invoice.wf_file_url ?? null : null;
+}
+
 function isMergedSalesLineComplete(
   entry: SelectedEntry,
   lineMap: Record<string, ComposeLine>,
@@ -4126,7 +4130,7 @@ function BillingComposePage() {
                 </TableCell>
                 <TableCell className="text-center tabular-nums whitespace-nowrap">{formatKRW(inv.supply_amount)}</TableCell>
                 <WfColumn show={showUnbilledWfColumn}>
-                  <TableCell className="text-center tabular-nums whitespace-nowrap"><WfCostAmount amount={invoiceWfAmounts[inv.id]} /></TableCell>
+                  <TableCell className="text-center tabular-nums whitespace-nowrap"><WfCostAmount amount={invoiceWfAmounts[inv.id]} filePath={inv.wf_file_url} /></TableCell>
                 </WfColumn>
                 <TableCell className="text-center tabular-nums whitespace-nowrap">{formatKRW(inv.vat_amount)}</TableCell>
                 <TableCell className="text-center tabular-nums font-semibold whitespace-nowrap">
@@ -4320,7 +4324,7 @@ function BillingComposePage() {
                   </TableCell>
                   <TableCell className="text-center tabular-nums whitespace-nowrap">{formatKRW(inv.supply_amount)}</TableCell>
                   <WfColumn show={showUnbilledWfColumn}>
-                    <TableCell className="text-center tabular-nums whitespace-nowrap"><WfCostAmount amount={invoiceWfAmounts[inv.id]} /></TableCell>
+                    <TableCell className="text-center tabular-nums whitespace-nowrap"><WfCostAmount amount={invoiceWfAmounts[inv.id]} filePath={inv.wf_file_url} /></TableCell>
                   </WfColumn>
                   <TableCell className="text-center tabular-nums whitespace-nowrap">{formatKRW(inv.vat_amount)}</TableCell>
                   <TableCell className="text-center tabular-nums font-semibold whitespace-nowrap">
@@ -5259,7 +5263,7 @@ function BillingComposePage() {
                           </TableCell>
                           <WfColumn show={showWfColumn}>
                             <TableCell className="text-center tabular-nums text-sm align-middle whitespace-nowrap">
-                              <WfCostAmount amount={entryWfAmount(entry, invoiceWfAmounts)} />
+                              <WfCostAmount amount={entryWfAmount(entry, invoiceWfAmounts)} filePath={entryWfFilePath(entry)} />
                             </TableCell>
                           </WfColumn>
                           <TableCell className="text-center tabular-nums text-sm align-middle whitespace-nowrap">
@@ -5573,7 +5577,7 @@ function BillingComposePage() {
                                         rowSpan={splitCount}
                                         className="align-middle text-center tabular-nums whitespace-nowrap"
                                       >
-                                        <WfCostAmount amount={wfAmount} />
+                                        <WfCostAmount amount={wfAmount} filePath={entryWfFilePath(entry)} />
                                       </TableCell>
                                     </WfColumn>
                                     <TableCell
