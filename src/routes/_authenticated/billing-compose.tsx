@@ -4489,7 +4489,8 @@ function BillingComposePage() {
           <div className="min-h-0 flex-1 space-y-4 overflow-auto">
           {!shipperId && (
             <p className="rounded-lg border border-dashed bg-muted/30 px-4 py-3 text-sm text-muted-foreground">
-              상단에서 화주를 선택하면 당월 매입이 표시됩니다. 미청구 내역은 화면 아래에서 확인할 수 있습니다.
+              상단에서 화주를 선택하면 당월 매입이 표시됩니다.
+              {hasUnbilledWork ? " 미청구 내역은 화면 아래에서 확인할 수 있습니다." : ""}
               {isAdmin ? " 담당자를 고르면 그 계정의 청구내역·대시보드에 반영됩니다." : ""}
             </p>
           )}
@@ -4827,7 +4828,7 @@ function BillingComposePage() {
               )}
             </Table>
           </div>
-          {unbilledSection}
+          {hasUnbilledWork ? unbilledSection : null}
           </div>
           <div className="shrink-0 bg-background pb-8 pt-3">
           <StepMoveBar
@@ -5263,7 +5264,7 @@ function BillingComposePage() {
               </div>
             </>
           )}
-          {unbilledPayeeSection}
+          {hasUnbilledWork ? unbilledPayeeSection : null}
           </div>
           <div className="shrink-0 bg-background pb-8 pt-3">
           <StepMoveBar
@@ -5551,7 +5552,7 @@ function BillingComposePage() {
               </div>
           ) : null}
 
-              {unbilledConfirmSection}
+              {hasUnbilledWork ? unbilledConfirmSection : null}
 
           {showConfirmBillingBar ? (
             <>
