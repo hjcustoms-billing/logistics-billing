@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { WF_COST_COLUMN_LABEL, formatWfCostAmount } from "@/lib/wf-cost";
 import { cn } from "@/lib/utils";
 
@@ -30,4 +31,9 @@ export function WfCostAmount({
       {formatWfCostAmount(amount)}
     </span>
   );
+}
+
+export function WfColumn({ show, children }: { show: boolean; children: ReactNode }) {
+  if (!show) return null;
+  return children;
 }

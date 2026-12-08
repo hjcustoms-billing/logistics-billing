@@ -2,7 +2,7 @@ import { InvoiceFileButton } from "@/components/invoice-file-button";
 import { Badge } from "@/components/ui/badge";
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { isSalesClaimBilled, type BillingItemRow } from "@/lib/billing-queries";
-import { WfCostAmount, WfCostColumnLabel, WF_COST_TEXT_CLASS } from "@/components/wf-cost-column-label";
+import { WfColumn, WfCostAmount, WfCostColumnLabel, WF_COST_TEXT_CLASS } from "@/components/wf-cost-column-label";
 import { foldWfCostItems } from "@/lib/wf-cost";
 import { BILLING_SALES_COLUMNS_SETUP_HINT } from "@/lib/errors";
 import { formatAccountNumber, formatBusinessNo, formatIssueDate, formatKRW } from "@/lib/domain";
@@ -142,6 +142,8 @@ export function BillingDetailItemsTable({
       ),
     [rows],
   );
+  const showWfColumn = totals.wf > 0;
+  const detailColSpan = showWfColumn ? 11 : 10;
 
   return (
     <div className="rounded-2xl border bg-card">
@@ -163,9 +165,11 @@ export function BillingDetailItemsTable({
             <TableHead className="bg-card text-center align-middle whitespace-nowrap border-b border-border">
               공급가액
             </TableHead>
-            <TableHead className="h-auto py-1.5 bg-card text-center align-middle min-w-[132px] whitespace-nowrap border-b border-border">
-              <WfCostColumnLabel />
-            </TableHead>
+            <WfColumn show={showWfColumn}>
+              <TableHead className="h-auto py-1.5 bg-card text-center align-middle min-w-[132px] whitespace-nowrap border-b border-border">
+                <WfCostColumnLabel />
+              </TableHead>
+            </WfColumn>
             <TableHead className="bg-card text-center align-middle whitespace-nowrap border-b border-border">
               세액
             </TableHead>
@@ -189,7 +193,7 @@ export function BillingDetailItemsTable({
         <TableBody>
           {rows.length === 0 ? (
             <TableRow>
-              <TableCell colSpan={11} className="py-10 text-center text-sm text-muted-foreground">
+              <TableCell colSpan={detailColSpan} className="py-10 text-center text-sm text-muted-foreground">
                 <p>저장된 상세 항목이 없습니다.</p>
                 <p className="mt-2 text-xs">
                   이전 제출 오류로 청구 요약만 저장된 경우입니다. 목록에서 삭제한 뒤 다시 제출해 주세요.
@@ -267,12 +271,14 @@ export function BillingDetailItemsTable({
                             >
                               {formatKRW(item.supply_amount)}
                             </TableCell>
-                            <TableCell
-                              rowSpan={splitCount}
-                              className="align-middle text-center tabular-nums whitespace-nowrap"
-                            >
-                              <WfCostAmount amount={item.wf_amount} />
-                            </TableCell>
+                            <WfColumn show={showWfColumn}>
+                              <TableCell
+                                rowSpan={splitCount}
+                                className="align-middle text-center tabular-nums whitespace-nowrap"
+                              >
+                                <WfCostAmount amount={item.wf_amount} />
+                              </TableCell>
+                            </WfColumn>
                             <TableCell
                               rowSpan={splitCount}
                               className="align-middle text-center tabular-nums whitespace-nowrap"
@@ -385,7 +391,9 @@ export function BillingDetailItemsTable({
                 합계 · {rows.length}건
               </TableCell>
               <TableCell className="text-center tabular-nums whitespace-nowrap">{formatKRW(totals.supply)}</TableCell>
-              <TableCell className={cn("text-center tabular-nums whitespace-nowrap", WF_COST_TEXT_CLASS)}>{formatKRW(totals.wf)}</TableCell>
+              <WfColumn show={showWfColumn}>
+                <TableCell className={cn("text-center tabular-nums whitespace-nowrap", WF_COST_TEXT_CLASS)}>{formatKRW(totals.wf)}</TableCell>
+              </WfColumn>
               <TableCell className="text-center tabular-nums whitespace-nowrap">{formatKRW(totals.vat)}</TableCell>
               <TableCell className="text-center tabular-nums whitespace-nowrap">{formatKRW(totals.total)}</TableCell>
               <TableCell />
