@@ -23,6 +23,7 @@ import {
   type SalesSplit,
 } from "@/lib/sales-splits";
 import { groupedSalesAmount, salesBundleKey, withConsecutiveSalesGroups } from "@/lib/sales-groups";
+import { foldWfCostItems } from "@/lib/wf-cost";
 
 export type BillingListRow = {
   id: string;
@@ -50,6 +51,8 @@ export type SalesClaimLabel = "청구완료" | "미청구" | "청구 확인";
 export type BillingItemRow = {
   id: string;
   sort_order: number;
+  purchase_invoice_id?: string | null;
+  category?: string | null;
   supply_amount: number;
   vat_amount: number;
   total_amount: number;
@@ -127,7 +130,7 @@ const LIST_SELECT_FULL = `
 `;
 
 const ITEMS_SELECT_FULL = `
-  id,sort_order,supply_amount,vat_amount,total_amount,description,payment_type,
+  id,sort_order,purchase_invoice_id,category,supply_amount,vat_amount,total_amount,description,payment_type,
   sales_invoice_issue_date,sales_invoice_recipient,sales_invoice_amount,sales_confirmed_at,sales_confirm_status,
   supplier:companies!billing_items_supplier_id_fkey(name,business_no,erp_vendor_code),
   payee:bank_accounts!billing_items_payee_account_id_fkey(payee_name,bank_name,account_number,account_holder),
@@ -135,7 +138,7 @@ const ITEMS_SELECT_FULL = `
 `;
 
 const ITEMS_SELECT_BASE = `
-  id,sort_order,supply_amount,vat_amount,total_amount,description,payment_type,
+  id,sort_order,purchase_invoice_id,category,supply_amount,vat_amount,total_amount,description,payment_type,
   sales_confirmed_at,sales_confirm_status,
   supplier:companies!billing_items_supplier_id_fkey(name,business_no),
   payee:bank_accounts!billing_items_payee_account_id_fkey(payee_name,bank_name,account_number,account_holder),
@@ -143,7 +146,7 @@ const ITEMS_SELECT_BASE = `
 `;
 
 const ITEMS_SELECT_MINIMAL = `
-  id,sort_order,supply_amount,vat_amount,total_amount,description,payment_type
+  id,sort_order,purchase_invoice_id,category,supply_amount,vat_amount,total_amount,description,payment_type
 `;
 
 const DETAIL_HEADER_FULL = `
@@ -804,10 +807,10 @@ export async function exportBillingExcelById(id: string) {
     team_name: teamNameFromBilling(row),
     shipper_name: row.shipper?.name,
     items: withConsecutiveSalesGroups(
-      [...row.items].sort((a, b) => a.sort_order - b.sort_order),
+      foldWfCostItems([...row.items]).sort((a, b) => a.sort_order - b.sort_order),
       salesBundleKey,
-    ).map(({ item, group }) => ({
-      sort_order: item.sort_order,
+    ).map(({ item, group }, idx) => ({
+      sort_order: idx,
       issue_date: item.invoice?.issue_date ?? row.issue_date,
       supplier_name: item.supplier?.name ?? item.invoice?.supplier_name ?? "",
       supply_amount: item.supply_amount,

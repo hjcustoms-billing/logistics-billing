@@ -7,11 +7,11 @@ import {
 } from "@/lib/billing-compose-draft";
 import { fetchSalesSplitsByItemIds, type SalesSplit } from "@/lib/sales-splits";
 import { createClientId } from "@/lib/utils";
+import { WF_COST_LABEL } from "@/lib/wf-cost";
 
 const FIRE_INSURANCE_ID_PREFIX = "fi:";
 const WF_COST_ID_PREFIX = "wf:";
 const FIRE_INSURANCE_LABEL = "화재보험료";
-const WF_COST_LABEL = "W/F비용";
 
 /** 관리자가 승인하기 전(작성중·검토중·반려)만 직원이 수정·삭제할 수 있음 */
 export function isBillingEditable(status: string) {
