@@ -1,5 +1,6 @@
 import JSZip from "jszip";
 import { supabase } from "@/integrations/supabase/client";
+import { buildBillingStatementHtml } from "@/lib/billing-statement-html";
 import { billingItemSupplierName } from "@/lib/billing-item-label";
 import { billingItemsInTableOrder } from "@/lib/billing-item-order";
 import type { BillingDetail, BillingItemRow } from "@/lib/billing-queries";
@@ -418,4 +419,17 @@ export async function downloadBillingInvoiceFilesZip(detail: BillingDetail, file
     ],
     filename ?? `매입계산서_${detail.billing_month}_${shipper}.zip`,
   );
+}
+
+/** 검토 완료 시 작성내역 청구서 HTML + 매입계산서·운임내역서 원본을 한 ZIP으로 받는다 */
+export async function downloadReviewCompleteZip(detail: BillingDetail) {
+  const shipper = sanitizeZipPart(detail.shipper?.name || "화주");
+  const files = collectBillingInvoiceFiles(detail);
+  const zip = new JSZip();
+  zip.file("청구서.html", buildBillingStatementHtml(detail));
+  const usedNames = new Set<string>(["청구서.html"]);
+  const failures = await addInvoiceFilesToZip(zip, files, usedNames, "매입계산서");
+  const zipBlob = await zip.generateAsync({ type: "blob" });
+  triggerBlobDownload(zipBlob, `청구서_${detail.billing_month}_${shipper}.zip`);
+  return { downloaded: Object.keys(zip.files).filter((name) => !zip.files[name].dir).length, failed: failures.length, failures };
 }

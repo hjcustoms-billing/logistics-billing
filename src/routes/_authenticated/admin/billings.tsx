@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -26,7 +27,11 @@ import {
   type BillingListRow,
 } from "@/lib/billing-queries";
 import { paymentTransferSummary } from "@/lib/payment-transfer-excel";
-import { downloadInvoiceZipSources, fetchInvoiceZipSourcesForBillings } from "@/lib/invoice-files";
+import { downloadInvoiceZipSources, downloadReviewCompleteZip, fetchInvoiceZipSourcesForBillings } from "@/lib/invoice-files";
+import {
+  isReviewCompleteAutoDownloadEnabled,
+  setReviewCompleteAutoDownloadEnabled,
+} from "@/lib/review-complete-setting";
 import { isAdminProfile, useMyProfile } from "@/lib/user-admin-queries";
 import { compareTeamName } from "@/lib/team-order";
 import { cn } from "@/lib/utils";
@@ -137,6 +142,7 @@ function AdminBillingsPage() {
   const [invoiceZipDownloading, setInvoiceZipDownloading] = useState(false);
   const [sortKey, setSortKey] = useState<SortKey>(() => readBillingsSort().key);
   const [sortDir, setSortDir] = useState<SortDir>(() => readBillingsSort().dir);
+  const [autoDownloadOnComplete, setAutoDownloadOnComplete] = useState(isReviewCompleteAutoDownloadEnabled);
 
   useEffect(() => {
     if (!profileLoading && myProfile && !isAdmin) {
@@ -305,6 +311,27 @@ function AdminBillingsPage() {
       setSelectedId(null);
       qc.invalidateQueries({ queryKey: ["billings"] });
       qc.invalidateQueries({ queryKey: ["billings", "payment-transfer-rows"] });
+      if (vars.completeReview && isReviewCompleteAutoDownloadEnabled()) {
+        const toastId = toast.loading("청구서와 매입계산서를 이 컴퓨터에 저장하는 중...");
+        void fetchBillingDetail(vars.id)
+          .then((packet) => downloadReviewCompleteZip(packet))
+          .then((result) => {
+            if (result.failed > 0) {
+              toast.warning(`청구서 저장 · 매입계산서 ${result.downloaded}건 · ${result.failed}건 실패`, {
+                id: toastId,
+                description: result.failures.slice(0, 3).join(" · "),
+              });
+            } else {
+              toast.success("청구서와 매입계산서를 이 컴퓨터에 저장했습니다", { id: toastId });
+            }
+          })
+          .catch((error) => {
+            toast.error("지급대기로 넘겼지만 파일 저장은 실패했습니다", {
+              id: toastId,
+              description: error instanceof Error ? error.message : String(error),
+            });
+          });
+      }
     },
     onError: (e: Error) => toast.error("상태 변경 실패", { description: e.message }),
   });
@@ -405,6 +432,27 @@ function AdminBillingsPage() {
           <TabsTrigger value="paid">지급완료 ({counts.paid})</TabsTrigger>
         </TabsList>
       </Tabs>
+
+      <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between rounded-2xl border bg-card p-4">
+        <div>
+          <div className="text-sm font-semibold">검토 완료 시 이 컴퓨터에 자동 저장</div>
+          <p className="text-sm text-muted-foreground mt-1">
+            이 브라우저에서 검토 완료하면 청구서와 매입계산서가 다운로드됩니다. 다른 사람 PC로는 보낼 수
+            없으니, 파일을 받을 컴퓨터에서만 켜 주세요.
+          </p>
+        </div>
+        <div className="flex items-center gap-2 shrink-0">
+          <Switch
+            checked={autoDownloadOnComplete}
+            onCheckedChange={(checked) => {
+              setAutoDownloadOnComplete(checked);
+              setReviewCompleteAutoDownloadEnabled(checked);
+            }}
+            aria-label="검토 완료 시 이 컴퓨터에 자동 저장"
+          />
+          <span className="text-sm font-medium">{autoDownloadOnComplete ? "켜짐" : "꺼짐"}</span>
+        </div>
+      </div>
 
       <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between rounded-2xl border bg-card p-4">
         <div>
