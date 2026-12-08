@@ -5703,7 +5703,10 @@ function BillingComposePage() {
                             </Button>
                           </span>
                         </TooltipTrigger>
-                        <TooltipContent side="top" className="max-w-xs text-center">
+                        <TooltipContent
+                          side="top"
+                          className="max-w-xs border-none bg-red-600 px-3.5 py-2 text-center text-sm font-semibold text-white dark:bg-red-500"
+                        >
                           작성일자와 금액을 넣은 뒤 반영을 누르세요.
                         </TooltipContent>
                       </Tooltip>
