@@ -24,6 +24,7 @@ import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from "@/compon
 import { Command, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { formatAccountNumber, formatAmountInput, formatBusinessNo, formatIssueDate, formatKRW, formatYearMonth, isIssueDateInMonth, labelOf, PAYMENT_TYPES, previousMonthYm, vatMismatchClass, VIRTUAL_ACCOUNT_BANK } from "@/lib/domain";
 import { closedBillingMonths, defaultComposeBillingMonth, isOpenMonthCostInvoice, listOpenBillingMonths } from "@/lib/billing-month-cutoffs";
 import { getBillingMonthCutoffs } from "@/lib/billing-month-cutoffs.functions";
@@ -655,8 +656,6 @@ function BillingComposePage() {
   const [salesBillingDate, setSalesBillingDate] = useState("");
   const [salesBillingDateText, setSalesBillingDateText] = useState("");
   const salesBillingAmountRef = useRef<HTMLInputElement>(null);
-  const pendingSubmitAfterApplyRef = useRef(false);
-  const [submitAfterApplyTick, setSubmitAfterApplyTick] = useState(0);
   const [salesBillingAmount, setSalesBillingAmount] = useState("");
   const [salesBillingScheduled, setSalesBillingScheduled] = useState(false);
   const [editingSalesSplit, setEditingSalesSplit] = useState<{ entryId: string; index: number } | null>(null);
@@ -1457,7 +1456,6 @@ function BillingComposePage() {
     }
     return count;
   }, [payeeStepEntries, lines, invoiceWfAmounts, salesBillingGroups]);
-  const unspecifiedSalesCount = Math.max(0, payeeStepEntries.length - salesCompleteCount);
   const allSalesBillingSelected =
     payeeStepEntries.length > 0 &&
     payeeStepEntries.every((entry) => salesBillingIds.has(entry.id));
@@ -2040,21 +2038,6 @@ function BillingComposePage() {
     return { issue_date: date, amount };
   }
 
-  const salesDraftReady = !(
-    "error" in
-    parseDraftSalesPart({
-      date: salesBillingDateText || salesBillingDate,
-      scheduled: salesBillingScheduled,
-      amount: salesBillingAmount,
-    })
-  );
-  const hasSalesApplyTargets =
-    !!editingSalesSplit ||
-    salesBillingIds.size > 0 ||
-    selectedUnbilledIds.size > 0 ||
-    selectedScheduledIds.size > 0;
-  const canApplySalesDraft = salesDraftReady && hasSalesApplyTargets;
-
   function clearSalesBillingBar() {
     setSalesBillingDate("");
     setSalesBillingDateText("");
@@ -2118,7 +2101,7 @@ function BillingComposePage() {
   }
 
   /** "반영" 버튼: 체크한 건에 입력한 청구일자·청구금액을 적용 */
-  async function handleApplySalesBilling(): Promise<boolean> {
+  async function handleApplySalesBilling() {
     if (
       !editingSalesSplit &&
       salesBillingIds.size === 0 &&
@@ -2126,7 +2109,7 @@ function BillingComposePage() {
       selectedScheduledIds.size === 0
     ) {
       toast.error("매출 세금계산서 작성일자를 반영할 건을 먼저 체크하세요");
-      return false;
+      return;
     }
     const parsed = parseDraftSalesPart({
       date: salesBillingDateText || salesBillingDate,
@@ -2135,7 +2118,7 @@ function BillingComposePage() {
     });
     if ("error" in parsed) {
       toast.error(parsed.error);
-      return false;
+      return;
     }
     if (!salesBillingScheduled && isFutureMonthSalesDate(isoDateFinal(salesBillingDateText || salesBillingDate))) {
       toast.info("당월 이후 달은 매출 세금계산서 작성일자로 넣을 수 없어 발행예정으로 넣었습니다");
@@ -2147,24 +2130,24 @@ function BillingComposePage() {
       writeSalesPartsToEntry(editingSalesSplit.entryId, parts);
       clearSalesBillingBar();
       toast.success("매출 세금계산서를 수정했습니다");
-      return true;
+      return;
     }
 
     const currentTargets = [...salesBillingIds];
     const withExisting = currentTargets.filter((id) => lineSalesParts(lines[id]).length > 0);
     if (withExisting.length > 1) {
       toast.error("이미 반영된 건에 작성일자를 더 넣으려면 1건만 선택하세요");
-      return false;
+      return;
     }
     if (withExisting.length === 1) {
       if (currentTargets.length > 1) {
         toast.error("이미 반영된 건에 작성일자를 더 넣으려면 1건만 선택하세요");
-        return false;
+        return;
       }
       writeSalesPartsToEntry(withExisting[0], [...lineSalesParts(lines[withExisting[0]]), parsed]);
       clearSalesBillingBar();
       toast.success("매출 세금계산서를 추가했습니다");
-      return true;
+      return;
     }
 
     const dateValue = salesBillingScheduled ? "" : parsed.issue_date === SALES_INVOICE_ISSUE_SCHEDULED ? "" : parsed.issue_date;
@@ -2178,7 +2161,6 @@ function BillingComposePage() {
       amount: parsed.amount != null ? String(parsed.amount) : "",
     });
     clearSalesBillingBar();
-    return true;
   }
 
   function buildLine(inv: Invoice, supplierId: string | null = null): ComposeLine {
@@ -3609,22 +3591,6 @@ function BillingComposePage() {
       toast.error("제출 실패", { description });
     },
   });
-
-  function requestBillingSubmit() {
-    if (remainingUnbilledInvoices.length > 0) setUnbilledSubmitWarningOpen(true);
-    else saveBilling.mutate();
-  }
-
-  useEffect(() => {
-    if (submitAfterApplyTick === 0) return;
-    if (!pendingSubmitAfterApplyRef.current) return;
-    pendingSubmitAfterApplyRef.current = false;
-    if (!allSalesLinesComplete) {
-      toast.error("반영했습니다. 아직 미지정인 항목이 남아 있어 제출할 수 없습니다.");
-      return;
-    }
-    requestBillingSubmit();
-  }, [submitAfterApplyTick]);
 
   const unbilledInvoiceStats = useMemo(() => {
     let supply = 0;
@@ -5539,7 +5505,6 @@ function BillingComposePage() {
                                             <Badge
                                               variant="outline"
                                               className="border-amber-500 text-amber-700 dark:text-amber-400"
-                                              title="작성일자와 금액을 넣은 뒤 반영을 눌러야 지정됩니다"
                                             >
                                               미지정
                                             </Badge>
@@ -5668,12 +5633,13 @@ function BillingComposePage() {
                 )}
                 <Button
                   type="button"
-                  className={cn(
-                    "h-10",
-                    canApplySalesDraft &&
-                      "ring-2 ring-primary ring-offset-2 ring-offset-amber-100 dark:ring-offset-amber-950",
-                  )}
-                  disabled={!hasSalesApplyTargets}
+                  className="h-10"
+                  disabled={
+                    !editingSalesSplit &&
+                    salesBillingIds.size === 0 &&
+                    selectedUnbilledIds.size === 0 &&
+                    selectedScheduledIds.size === 0
+                  }
                   onClick={() => void handleApplySalesBilling()}
                 >
                   <Check className="size-4" />
@@ -5683,10 +5649,6 @@ function BillingComposePage() {
                     ` (${salesBillingIds.size + selectedUnbilledIds.size + selectedScheduledIds.size}건)`}
                 </Button>
               </div>
-              <p className="mt-3 text-sm text-amber-950/80 dark:text-amber-100/80">
-                작성일자와 발행금액은 <span className="font-semibold">반영</span>을 눌러야 표에 들어갑니다. 반영
-                전에는 미지정으로 보이며 제출할 수 없습니다.
-              </p>
               </div>
 
               <div className="rounded-2xl border bg-card p-5">
@@ -5714,7 +5676,13 @@ function BillingComposePage() {
             next={
               <div className="flex flex-col items-end gap-1">
                 {canSubmit ? (
-                  <Button onClick={requestBillingSubmit} disabled={saveBilling.isPending}>
+                  <Button
+                    onClick={() => {
+                      if (remainingUnbilledInvoices.length > 0) setUnbilledSubmitWarningOpen(true);
+                      else saveBilling.mutate();
+                    }}
+                    disabled={saveBilling.isPending}
+                  >
                     <CheckCircle2 className="size-4" />
                     {saveBilling.isPending ? "제출 중..." : "청구서 제출"}
                   </Button>
@@ -5722,41 +5690,25 @@ function BillingComposePage() {
                   <p className="text-xs text-muted-foreground">
                     미청구 건에 실제 청구일자와 계산서 합계금액을 넣으면 바로 저장됩니다.
                   </p>
-                ) : canGoToConfirmStep && !!shipperId && canApplySalesDraft ? (
-                  <>
-                    <Button
-                      onClick={async () => {
-                        pendingSubmitAfterApplyRef.current = true;
-                        const ok = await handleApplySalesBilling();
-                        if (!ok) {
-                          pendingSubmitAfterApplyRef.current = false;
-                          return;
-                        }
-                        setSubmitAfterApplyTick((n) => n + 1);
-                      }}
-                      disabled={saveBilling.isPending}
-                    >
-                      <CheckCircle2 className="size-4" />
-                      {saveBilling.isPending ? "제출 중..." : "반영 후 제출"}
-                    </Button>
-                    <p className="max-w-sm text-right text-xs text-muted-foreground">
-                      작성일자·금액은 반영을 눌러야 표에 들어갑니다. 반영과 제출을 한 번에 진행합니다.
-                    </p>
-                  </>
                 ) : (
                   <>
-                    <Button disabled>
-                      <CheckCircle2 className="size-4" />
-                      청구서 제출
-                    </Button>
+                    <TooltipProvider delayDuration={200}>
+                      <Tooltip>
+                        <TooltipTrigger asChild>
+                          <span className="inline-flex cursor-not-allowed">
+                            <Button disabled>
+                              <CheckCircle2 className="size-4" />
+                              청구서 제출
+                            </Button>
+                          </span>
+                        </TooltipTrigger>
+                        <TooltipContent side="top" className="max-w-xs text-center">
+                          작성일자와 금액을 넣은 뒤 반영을 누르세요.
+                        </TooltipContent>
+                      </Tooltip>
+                    </TooltipProvider>
                     {canGoToConfirmStep && (
-                      <p className="max-w-sm text-right text-xs text-destructive">
-                        {unspecifiedSalesCount > 0
-                          ? salesDraftReady
-                            ? `미지정 ${unspecifiedSalesCount}건 — 표에서 항목을 선택한 뒤 반영을 누르세요.`
-                            : `미지정 ${unspecifiedSalesCount}건이 있습니다. 작성일자와 금액을 넣고 반영을 눌러야 제출할 수 있습니다.`
-                          : "모든 항목에 매출 세금계산서 작성일자를 지정하세요. 실제 청구일자를 넣은 건은 계산서 합계금액도 필요합니다"}
-                      </p>
+                      <p className="text-xs text-destructive">모든 항목에 매출 세금계산서 작성일자를 지정하세요. 실제 청구일자를 넣은 건은 계산서 합계금액도 필요합니다</p>
                     )}
                   </>
                 )}
