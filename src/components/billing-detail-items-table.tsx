@@ -162,7 +162,7 @@ export function BillingDetailItemsTable({
             <TableHead className="bg-card text-center align-middle whitespace-nowrap border-b border-border">
               공급가액
             </TableHead>
-            <TableHead className="bg-card text-center align-middle min-w-[110px] whitespace-nowrap border-b border-border">
+            <TableHead className="bg-card text-center align-middle min-w-[132px] whitespace-nowrap border-b border-border">
               {WF_COST_COLUMN_LABEL}
             </TableHead>
             <TableHead className="bg-card text-center align-middle whitespace-nowrap border-b border-border">

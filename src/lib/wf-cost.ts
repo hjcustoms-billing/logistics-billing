@@ -1,7 +1,7 @@
 import { formatKRW } from "./domain";
 
 export const WF_COST_LABEL = "W/F비용";
-export const WF_COST_COLUMN_LABEL = "대납비용(세액X)";
+export const WF_COST_COLUMN_LABEL = "대납비용(W/F 등)";
 /** 이 금액을 초과하면 인보이스·운임내역서 첨부가 필요하다 */
 export const WF_FILE_REQUIRED_OVER = 30_000;
 export const OCR_RAW_WF_FILE_KEY = "__wf_file_url";
