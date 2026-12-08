@@ -143,7 +143,7 @@ function Dashboard() {
             <div className="text-base font-semibold text-foreground">2. 비용 항목 입력</div>
             <ul className="list-disc space-y-1 pl-5">
               <li>OCR 또는 폴더를 선택하거나 파일을 끌어다 놓아 매입 세금계산서를 업로드합니다.</li>
-              <li>대납비용(W/F)이 발생한 경우에만 해당 금액을 수기로 입력합니다.</li>
+              <li>대납비용(세액X)이 발생한 경우에만 해당 금액을 수기로 입력합니다.</li>
               <li>대납비용이 3만원을 넘으면 인보이스 또는 운임내역서를 반드시 첨부합니다.</li>
             </ul>
           </li>

@@ -1,9 +1,8 @@
 import { InvoiceFileButton } from "@/components/invoice-file-button";
-import { SupplyAmountWithWf } from "@/components/supply-amount-with-wf";
 import { Badge } from "@/components/ui/badge";
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { isSalesClaimBilled, type BillingItemRow } from "@/lib/billing-queries";
-import { foldWfCostItems } from "@/lib/wf-cost";
+import { foldWfCostItems, formatWfCostAmount, WF_COST_COLUMN_LABEL } from "@/lib/wf-cost";
 import { BILLING_SALES_COLUMNS_SETUP_HINT } from "@/lib/errors";
 import { formatAccountNumber, formatBusinessNo, formatIssueDate, formatKRW } from "@/lib/domain";
 import { formatSalesIssueDateDisplay, isSalesIssueScheduled } from "@/lib/sales-invoice";
@@ -131,13 +130,14 @@ export function BillingDetailItemsTable({
       rows.reduce(
         (acc, { item, group }) => ({
           supply: acc.supply + Number(item.supply_amount || 0),
+          wf: acc.wf + Number(item.wf_amount || 0),
           vat: acc.vat + Number(item.vat_amount || 0),
           total: acc.total + Number(item.total_amount || 0),
           sales:
             acc.sales +
             (group && !group.isFirst ? 0 : groupedSalesAmount(group?.members ?? [item], itemSalesAmount)),
         }),
-        { supply: 0, vat: 0, total: 0, sales: 0 },
+        { supply: 0, wf: 0, vat: 0, total: 0, sales: 0 },
       ),
     [rows],
   );
@@ -162,6 +162,9 @@ export function BillingDetailItemsTable({
             <TableHead className="bg-card text-center align-middle whitespace-nowrap border-b border-border">
               공급가액
             </TableHead>
+            <TableHead className="bg-card text-center align-middle min-w-[110px] whitespace-nowrap border-b border-border">
+              {WF_COST_COLUMN_LABEL}
+            </TableHead>
             <TableHead className="bg-card text-center align-middle whitespace-nowrap border-b border-border">
               세액
             </TableHead>
@@ -185,7 +188,7 @@ export function BillingDetailItemsTable({
         <TableBody>
           {rows.length === 0 ? (
             <TableRow>
-              <TableCell colSpan={10} className="py-10 text-center text-sm text-muted-foreground">
+              <TableCell colSpan={11} className="py-10 text-center text-sm text-muted-foreground">
                 <p>저장된 상세 항목이 없습니다.</p>
                 <p className="mt-2 text-xs">
                   이전 제출 오류로 청구 요약만 저장된 경우입니다. 목록에서 삭제한 뒤 다시 제출해 주세요.
@@ -261,7 +264,13 @@ export function BillingDetailItemsTable({
                               rowSpan={splitCount}
                               className="align-middle text-center tabular-nums whitespace-nowrap"
                             >
-                              <SupplyAmountWithWf amount={item.supply_amount} wfAmount={item.wf_amount} />
+                              {formatKRW(item.supply_amount)}
+                            </TableCell>
+                            <TableCell
+                              rowSpan={splitCount}
+                              className="align-middle text-center tabular-nums whitespace-nowrap"
+                            >
+                              {formatWfCostAmount(item.wf_amount)}
                             </TableCell>
                             <TableCell
                               rowSpan={splitCount}
@@ -375,6 +384,7 @@ export function BillingDetailItemsTable({
                 합계 · {rows.length}건
               </TableCell>
               <TableCell className="text-center tabular-nums whitespace-nowrap">{formatKRW(totals.supply)}</TableCell>
+              <TableCell className="text-center tabular-nums whitespace-nowrap">{formatKRW(totals.wf)}</TableCell>
               <TableCell className="text-center tabular-nums whitespace-nowrap">{formatKRW(totals.vat)}</TableCell>
               <TableCell className="text-center tabular-nums whitespace-nowrap">{formatKRW(totals.total)}</TableCell>
               <TableCell />

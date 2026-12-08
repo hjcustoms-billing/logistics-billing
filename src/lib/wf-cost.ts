@@ -1,4 +1,7 @@
+import { formatKRW } from "./domain";
+
 export const WF_COST_LABEL = "W/F비용";
+export const WF_COST_COLUMN_LABEL = "대납비용(세액X)";
 /** 이 금액을 초과하면 인보이스·운임내역서 첨부가 필요하다 */
 export const WF_FILE_REQUIRED_OVER = 30_000;
 export const OCR_RAW_WF_FILE_KEY = "__wf_file_url";
@@ -60,7 +63,12 @@ function sumAmount(values: Array<number | null | undefined>) {
   return values.reduce((sum, value) => sum + Number(value || 0), 0);
 }
 
-/** 같은 매입계산서의 W/F 행을 본 행 공급가액·세액·총합계에 합친다. */
+export function formatWfCostAmount(amount: number | null | undefined) {
+  const wf = Number(amount || 0);
+  return wf > 0 ? formatKRW(wf) : "—";
+}
+
+/** 같은 매입계산서의 W/F 행을 숨기고, 대납금액과 총합계에만 합친다. */
 export function foldWfCostItems<T extends FoldableBillingItem>(items: T[]): Array<T & { wf_amount: number }> {
   const groups = new Map<string, T[]>();
   for (const item of items) {
@@ -92,7 +100,7 @@ export function foldWfCostItems<T extends FoldableBillingItem>(items: T[]): Arra
     const extras = group.filter((row) => row.id !== main.id);
     folded.push({
       ...main,
-      supply_amount: Number(main.supply_amount || 0) + sumAmount(extras.map((row) => row.supply_amount)),
+      supply_amount: Number(main.supply_amount || 0),
       vat_amount: Number(main.vat_amount || 0) + sumAmount(extras.map((row) => row.vat_amount)),
       total_amount: Number(main.total_amount || 0) + sumAmount(extras.map((row) => row.total_amount)),
       wf_amount: sumAmount(extras.map((row) => row.supply_amount)),
