@@ -97,8 +97,8 @@ function PayeeCell({ payee }: { payee: BillingItemRow["payee"] }) {
   const number = formatAccountNumber(payee.bank_name, payee.account_number);
   const first = [payee.bank_name?.trim(), number].filter(Boolean).join(", ");
   return (
-    <div className="flex flex-col items-center justify-center gap-0.5 leading-snug">
-      <div className="whitespace-nowrap">{first || "-"}</div>
+    <div className="flex flex-col items-center justify-center gap-0.5 break-keep leading-snug">
+      <div>{first || "-"}</div>
       <div>{payee.account_holder?.trim() || "-"}</div>
     </div>
   );
@@ -148,44 +148,57 @@ export function BillingDetailItemsTable({
   return (
     <div className="rounded-2xl border bg-card">
       <Table
-        className="border-separate border-spacing-0 [&_td]:border-b [&_td]:border-black/[0.08] dark:[&_td]:border-white/15"
+        className="w-full table-fixed border-separate border-spacing-0 text-[13px] [&_td]:border-b [&_td]:border-black/[0.08] [&_th]:px-1.5 [&_td]:px-1.5 dark:[&_td]:border-white/15"
         containerClassName="overflow-visible rounded-2xl print:overflow-visible"
       >
+        <colgroup>
+          <col className="w-[4%]" />
+          <col className="w-[8%]" />
+          <col className={showWfColumn ? "w-[12%]" : "w-[15%]"} />
+          <col className="w-[8%]" />
+          {showWfColumn ? <col className="w-[8%]" /> : null}
+          <col className="w-[7%]" />
+          <col className="w-[8%]" />
+          <col className={showWfColumn ? "w-[12%]" : "w-[13%]"} />
+          <col className="w-[8%]" />
+          <col className={showWfColumn ? "w-[13%]" : "w-[14%]"} />
+          <col className={showWfColumn ? "w-[12%]" : "w-[15%]"} />
+        </colgroup>
         <TableHeader>
           <TableRow className="hover:bg-card">
-            <TableHead className="w-14 bg-card text-center align-middle whitespace-nowrap border-b border-border">
+            <TableHead className="bg-card text-center align-middle border-b border-border">
               연번
             </TableHead>
-            <TableHead className="bg-card text-center align-middle whitespace-nowrap border-b border-border">
+            <TableHead className="bg-card text-center align-middle border-b border-border">
               작성일자
             </TableHead>
-            <TableHead className="bg-card text-center align-middle whitespace-nowrap border-b border-border">
+            <TableHead className="bg-card text-center align-middle border-b border-border">
               공급자
             </TableHead>
-            <TableHead className="bg-card text-center align-middle whitespace-nowrap border-b border-border">
+            <TableHead className="bg-card text-center align-middle border-b border-border">
               공급가액
             </TableHead>
             <WfColumn show={showWfColumn}>
-              <TableHead className="h-auto py-1.5 bg-card text-center align-middle min-w-[132px] whitespace-nowrap border-b border-border">
-                <WfCostColumnLabel />
+              <TableHead className="h-auto py-1.5 bg-card text-center align-middle border-b border-border">
+                <WfCostColumnLabel compact />
               </TableHead>
             </WfColumn>
-            <TableHead className="bg-card text-center align-middle whitespace-nowrap border-b border-border">
+            <TableHead className="bg-card text-center align-middle border-b border-border">
               세액
             </TableHead>
-            <TableHead className="bg-card text-center align-middle whitespace-nowrap border-b border-border">
+            <TableHead className="bg-card text-center align-middle border-b border-border">
               매입 총합계
             </TableHead>
-            <TableHead className="min-w-[14rem] bg-card text-center align-middle whitespace-nowrap border-l border-muted border-b border-border">
+            <TableHead className="bg-card text-center align-middle border-l border-muted border-b border-border">
               입금처
             </TableHead>
-            <TableHead className="min-w-[10rem] w-[14%] border-l border-border bg-amber-100 px-2 py-2 text-center font-semibold align-middle text-foreground whitespace-nowrap border-b border-border dark:bg-amber-950">
+            <TableHead className="border-l border-border bg-amber-100 px-1.5 py-2 text-center font-semibold align-middle text-foreground border-b border-border dark:bg-amber-950">
               작성일자
             </TableHead>
-            <TableHead className="min-w-[10rem] bg-amber-100 px-2 py-2 text-center font-semibold align-middle text-foreground whitespace-nowrap border-b border-border dark:bg-amber-950">
+            <TableHead className="bg-amber-100 px-1.5 py-2 text-center font-semibold align-middle text-foreground border-b border-border dark:bg-amber-950">
               화주명
             </TableHead>
-            <TableHead className="min-w-[10rem] w-[16%] bg-amber-100 px-2 py-2 text-center font-semibold align-middle text-foreground whitespace-nowrap border-b border-border dark:bg-amber-950">
+            <TableHead className="bg-amber-100 px-1.5 py-2 text-center font-semibold align-middle text-foreground border-b border-border dark:bg-amber-950">
               합계 금액
             </TableHead>
           </TableRow>
@@ -226,7 +239,7 @@ export function BillingDetailItemsTable({
                       <TableRow
                         key={`${item.id}-${splitIndex}`}
                         className={cn(
-                          "h-[60px] hover:bg-transparent",
+                          "min-h-[52px] hover:bg-transparent",
                           isFirstSplit && groupStart && "border-t-2 border-muted",
                         )}
                       >
@@ -234,21 +247,21 @@ export function BillingDetailItemsTable({
                           <>
                             <TableCell
                               rowSpan={splitCount}
-                              className="align-middle text-center tabular-nums whitespace-nowrap"
+                              className="align-middle text-center tabular-nums"
                             >
                               {idx + 1}
                             </TableCell>
                             <TableCell
                               rowSpan={splitCount}
-                              className="align-middle text-center tabular-nums whitespace-nowrap"
+                              className="align-middle text-center tabular-nums"
                             >
                               {purchaseIssueDateOf(item) ? formatIssueDate(purchaseIssueDateOf(item)) : "-"}
                             </TableCell>
                             <TableCell
                               rowSpan={splitCount}
-                              className="align-middle font-medium text-center whitespace-nowrap"
+                              className="align-middle font-medium text-center"
                             >
-                              <div className="flex items-center justify-center gap-1">
+                              <div className="flex flex-wrap items-center justify-center gap-1 break-keep">
                                 {supplierNameOf(item)}
                                 <span className="print:hidden">
                                   <InvoiceFileButton path={item.invoice?.source_file_url} iconOnly />
@@ -267,34 +280,34 @@ export function BillingDetailItemsTable({
                             </TableCell>
                             <TableCell
                               rowSpan={splitCount}
-                              className="align-middle text-center tabular-nums whitespace-nowrap"
+                              className="align-middle text-center tabular-nums"
                             >
                               {formatKRW(item.supply_amount)}
                             </TableCell>
                             <WfColumn show={showWfColumn}>
                               <TableCell
                                 rowSpan={splitCount}
-                                className="align-middle text-center tabular-nums whitespace-nowrap"
+                                className="align-middle text-center tabular-nums"
                               >
                                 <WfCostAmount amount={item.wf_amount} />
                               </TableCell>
                             </WfColumn>
                             <TableCell
                               rowSpan={splitCount}
-                              className="align-middle text-center tabular-nums whitespace-nowrap"
+                              className="align-middle text-center tabular-nums"
                             >
                               {formatKRW(item.vat_amount)}
                             </TableCell>
                             <TableCell
                               rowSpan={splitCount}
-                              className="align-middle text-center tabular-nums font-semibold whitespace-nowrap"
+                              className="align-middle text-center tabular-nums font-semibold"
                             >
                               {formatKRW(item.total_amount)}
                             </TableCell>
                             {payeeSpan.isFirst ? (
                               <TableCell
                                 rowSpan={payeeSpan.rowSpan}
-                                className="align-middle min-w-[14rem] px-2 text-center text-sm leading-snug border-l border-muted"
+                                className="align-middle px-1.5 text-center text-sm leading-snug border-l border-muted"
                               >
                                 <PayeeCell payee={item.payee} />
                               </TableCell>
@@ -305,7 +318,7 @@ export function BillingDetailItemsTable({
                           <>
                             <TableCell
                               rowSpan={group?.rowSpan}
-                              className="align-middle min-w-[10rem] w-[14%] px-2 border-l border-border bg-amber-50/80 text-center tabular-nums whitespace-nowrap dark:bg-amber-950/25"
+                              className="align-middle px-1.5 border-l border-border bg-amber-50/80 text-center tabular-nums dark:bg-amber-950/25"
                             >
                               {bundleDate ? (
                                 <SalesDateLabel date={bundleDate} pending={pendingScheduled} />
@@ -320,13 +333,13 @@ export function BillingDetailItemsTable({
                             </TableCell>
                             <TableCell
                               rowSpan={group?.rowSpan}
-                              className="align-middle min-w-[10rem] px-2 bg-amber-50/80 text-center whitespace-nowrap dark:bg-amber-950/25"
+                              className="align-middle px-1.5 bg-amber-50/80 text-center break-keep dark:bg-amber-950/25"
                             >
                               {recipient}
                             </TableCell>
                             <TableCell
                               rowSpan={group?.rowSpan}
-                              className="align-middle min-w-[12rem] w-[16%] px-4 bg-amber-50/80 text-center tabular-nums whitespace-nowrap dark:bg-amber-950/25"
+                              className="align-middle px-1.5 bg-amber-50/80 text-center tabular-nums dark:bg-amber-950/25"
                             >
                               {bundleAmount > 0 ? formatKRW(bundleAmount) : "-"}
                             </TableCell>
@@ -335,7 +348,7 @@ export function BillingDetailItemsTable({
                           <>
                             <TableCell
                               className={cn(
-                                "align-middle min-w-[10rem] w-[14%] px-2 border-l border-border bg-amber-50/80 text-center tabular-nums whitespace-nowrap dark:bg-amber-950/25",
+                                "align-middle px-1.5 border-l border-border bg-amber-50/80 text-center tabular-nums dark:bg-amber-950/25",
                                 splitIndex > 0 && "border-t border-border",
                               )}
                             >
@@ -343,7 +356,7 @@ export function BillingDetailItemsTable({
                             </TableCell>
                             <TableCell
                               className={cn(
-                                "align-middle min-w-[10rem] px-2 bg-amber-50/80 text-center whitespace-nowrap dark:bg-amber-950/25",
+                                "align-middle px-1.5 bg-amber-50/80 text-center break-keep dark:bg-amber-950/25",
                                 splitIndex > 0 && "border-t border-border",
                               )}
                             >
@@ -351,7 +364,7 @@ export function BillingDetailItemsTable({
                             </TableCell>
                             <TableCell
                               className={cn(
-                                "align-middle min-w-[12rem] w-[16%] px-4 bg-amber-50/80 text-center tabular-nums whitespace-nowrap dark:bg-amber-950/25",
+                                "align-middle px-1.5 bg-amber-50/80 text-center tabular-nums dark:bg-amber-950/25",
                                 splitIndex > 0 && "border-t border-border",
                               )}
                             >
@@ -360,7 +373,7 @@ export function BillingDetailItemsTable({
                           </>
                         ) : (
                           <>
-                            <TableCell className="align-middle min-w-[10rem] w-[14%] px-4 border-l border-border bg-amber-50/80 text-center tabular-nums whitespace-nowrap dark:bg-amber-950/25">
+                            <TableCell className="align-middle px-1.5 border-l border-border bg-amber-50/80 text-center tabular-nums dark:bg-amber-950/25">
                               <Badge
                                 variant="outline"
                                 className="border-amber-500 text-amber-700 dark:text-amber-400"
@@ -368,10 +381,10 @@ export function BillingDetailItemsTable({
                                 미지정
                               </Badge>
                             </TableCell>
-                            <TableCell className="align-middle min-w-[10rem] px-2 bg-amber-50/80 text-center whitespace-nowrap dark:bg-amber-950/25">
+                            <TableCell className="align-middle px-1.5 bg-amber-50/80 text-center break-keep dark:bg-amber-950/25">
                               {recipient}
                             </TableCell>
-                            <TableCell className="align-middle min-w-[12rem] w-[16%] px-4 bg-amber-50/80 text-center tabular-nums whitespace-nowrap dark:bg-amber-950/25">
+                            <TableCell className="align-middle px-1.5 bg-amber-50/80 text-center tabular-nums dark:bg-amber-950/25">
                               -
                             </TableCell>
                           </>

@@ -4,7 +4,7 @@ import { cn } from "@/lib/utils";
 
 export const WF_COST_TEXT_CLASS = "text-amber-800 dark:text-amber-300";
 
-export function WfCostColumnLabel({ className }: { className?: string }) {
+export function WfCostColumnLabel({ className, compact }: { className?: string; compact?: boolean }) {
   return (
     <div
       className={cn(
@@ -13,8 +13,10 @@ export function WfCostColumnLabel({ className }: { className?: string }) {
         className,
       )}
     >
-      <span className="whitespace-nowrap font-semibold">{WF_COST_COLUMN_LABEL}</span>
-      <span className="whitespace-nowrap text-[11px] font-medium opacity-80">세액 없음</span>
+      <span className={cn("font-semibold", compact ? "text-[11px] text-balance" : "whitespace-nowrap")}>
+        {WF_COST_COLUMN_LABEL}
+      </span>
+      <span className="text-[11px] font-medium opacity-80">세액 없음</span>
     </div>
   );
 }

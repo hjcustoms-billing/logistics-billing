@@ -57,7 +57,7 @@ export function BillingDetailDialog({
 
   return (
     <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="billing-detail-dialog w-[96vw] max-w-[1400px] max-h-[90vh] overflow-y-auto print:max-h-none print:overflow-visible">
+      <DialogContent className="billing-detail-dialog w-[96vw] max-w-[1400px] max-h-[90vh] overflow-x-hidden overflow-y-auto print:max-h-none print:overflow-visible">
         <DialogHeader className="print:hidden">
           <DialogTitle className="flex items-center gap-2">
             <ClipboardCheck className="size-5" />
