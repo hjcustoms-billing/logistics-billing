@@ -83,6 +83,7 @@ export function buildBillingStatementHtml(detail: BillingDetail) {
         ${showWf ? `<td class="num wf">${escapeHtml(formatWfCostAmount(item.wf_amount))}</td>` : ""}
         <td class="num">${formatKRW(item.vat_amount)}</td>
         <td class="num"><b>${formatKRW(item.total_amount)}</b></td>
+        <td>${escapeHtml(item.description?.trim() || "-")}</td>
         <td>${escapeHtml(payeeText(item))}</td>
         <td class="sales">${escapeHtml(salesDateText(item))}</td>
         <td class="sales">${escapeHtml(item.sales_invoice_recipient?.trim() || shipper)}</td>
@@ -131,6 +132,7 @@ export function buildBillingStatementHtml(detail: BillingDetail) {
         ${showWf ? `<th class="wf">${escapeHtml(WF_COST_COLUMN_LABEL)}<br /><span class="sub">세액 없음</span></th>` : ""}
         <th>세액</th>
         <th>매입 총합계</th>
+        <th>비고</th>
         <th>입금처</th>
         <th class="sales">작성일자</th>
         <th class="sales">화주명</th>
@@ -147,6 +149,7 @@ export function buildBillingStatementHtml(detail: BillingDetail) {
         ${showWf ? `<td class="num wf">${formatKRW(totals.wf)}</td>` : ""}
         <td class="num">${formatKRW(totals.vat)}</td>
         <td class="num">${formatKRW(totals.total)}</td>
+        <td></td>
         <td></td>
         <td class="sales"></td>
         <td class="sales"></td>
