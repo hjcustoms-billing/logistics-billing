@@ -514,12 +514,33 @@ function entryKindBadge(entry: SelectedEntry) {
   return null;
 }
 
-function NoteContent({ text }: { text?: string | null }) {
-  const value = (text ?? "").trim() || "-";
+function MemoBesideTotal({
+  value,
+  onChange,
+  colSpan,
+}: {
+  value: string;
+  onChange?: (value: string) => void;
+  colSpan?: number;
+}) {
   return (
-    <div className="line-clamp-2 break-words" title={value === "-" ? undefined : value}>
-      {value}
-    </div>
+    <TableCell colSpan={colSpan}>
+      <div className="flex items-center justify-center gap-2 px-1">
+        <span className="text-xs font-medium text-muted-foreground whitespace-nowrap">비고</span>
+        {onChange ? (
+          <Input
+            className="h-8 min-w-[10rem] max-w-[22rem] flex-1 bg-background text-sm"
+            value={value}
+            onChange={(e) => onChange(e.target.value)}
+            placeholder="BL 번호 등"
+          />
+        ) : (
+          <span className={value.trim() ? "text-sm break-words text-left" : "text-sm text-muted-foreground"}>
+            {value.trim() || "-"}
+          </span>
+        )}
+      </div>
+    </TableCell>
   );
 }
 
@@ -3402,21 +3423,6 @@ function BillingComposePage() {
     qc.invalidateQueries({ queryKey: ["billings"] });
   }
 
-  function entryNoteText(entry: SelectedEntry, line: ComposeLine) {
-    if (entry.kind === "invoice") {
-      const base = line.description || entry.invoice.item_name || "";
-      if (Number(invoiceWfAmounts[entry.id] || 0) > 0) {
-        return base ? `${base} · W/F비용` : "W/F비용";
-      }
-      return base;
-    }
-    if (line.description) return line.description;
-    if (entry.kind === "fire_insurance") {
-      return entry.item.memo ? `화재보험료 - ${entry.item.memo}` : "화재보험료";
-    }
-    return "W/F비용";
-  }
-
   const saveBilling = useMutation({
     mutationFn: async () => {
       if (!shipperId) throw new Error("화주를 선택하세요");
@@ -3715,8 +3721,8 @@ function BillingComposePage() {
 
   const showWfColumn = billingListTotals.wf > 0;
   const showUnbilledWfColumn = unbilledInvoiceStats.wfTotal > 0;
-  const payeeTableColSpan = showWfColumn ? 13 : 12;
-  const unbilledTableColSpan = showUnbilledWfColumn ? 13 : 12;
+  const payeeTableColSpan = showWfColumn ? 12 : 11;
+  const unbilledTableColSpan = showUnbilledWfColumn ? 12 : 11;
 
   const unbilledSection = (
       <div ref={unbilledSectionRef} className="scroll-mt-28 space-y-3 rounded-2xl border border-red-200 bg-red-50/80 dark:border-red-900 dark:bg-red-950/30 p-4">
@@ -3764,6 +3770,7 @@ function BillingComposePage() {
                 <TableHead className="text-center whitespace-nowrap">화주명</TableHead>
                 <TableHead className="text-center whitespace-nowrap">작성일</TableHead>
                   <TableHead className="text-center whitespace-nowrap">공급자</TableHead>
+                  <TableHead className="text-center whitespace-nowrap">품목</TableHead>
                   <TableHead className="text-center whitespace-nowrap">청구일</TableHead>
                 <TableHead className="text-center whitespace-nowrap">공급가액</TableHead>
                 <TableHead className="h-auto py-1.5 text-center min-w-[132px] whitespace-nowrap">
@@ -3772,7 +3779,6 @@ function BillingComposePage() {
                 <TableHead className="text-center whitespace-nowrap">부가세</TableHead>
                 <TableHead className="text-center whitespace-nowrap">합계</TableHead>
                 <TableHead className="text-center whitespace-nowrap">총합계</TableHead>
-                <TableHead className="text-center whitespace-nowrap">비고</TableHead>
                 <TableHead className="text-center whitespace-nowrap">파일</TableHead>
                 <TableHead className="w-20 text-center whitespace-nowrap"></TableHead>
               </TableRow>
@@ -3805,6 +3811,11 @@ function BillingComposePage() {
                       {formatBusinessNo(row.supplierBusinessNo) || "-"}
                     </div>
                   </TableCell>
+                  <TableCell className="max-w-[260px] text-muted-foreground text-center">
+                    <div className="line-clamp-2 break-words" title={row.itemName ?? undefined}>
+                      {row.itemName}
+                    </div>
+                  </TableCell>
                   <TableCell className="text-center whitespace-nowrap font-medium text-red-800 dark:text-red-200">발행예정</TableCell>
                   <TableCell className="text-center tabular-nums whitespace-nowrap">{formatKRW(row.supply)}</TableCell>
                   <TableCell className="text-center tabular-nums whitespace-nowrap"><WfCostAmount amount={wfAmount} /></TableCell>
@@ -3813,9 +3824,6 @@ function BillingComposePage() {
                   </TableCell>
                   <TableCell className="text-center tabular-nums font-semibold whitespace-nowrap">{formatKRW(row.total)}</TableCell>
                   <TableCell className="text-center tabular-nums font-semibold whitespace-nowrap">{formatKRW(grandTotal)}</TableCell>
-                  <TableCell className="max-w-[220px] text-muted-foreground text-center">
-                    <NoteContent text={row.itemName} />
-                  </TableCell>
                   <TableCell className="text-center whitespace-nowrap">
                     <InvoiceFileNamePopover path={row.sourceFileUrl} />
                   </TableCell>
@@ -3852,6 +3860,11 @@ function BillingComposePage() {
                       {formatBusinessNo(inv.supplier_business_no) || "-"}
                     </div>
                   </TableCell>
+                  <TableCell className="max-w-[260px] text-muted-foreground text-center">
+                    <div className="line-clamp-2 break-words" title={inv.item_name ?? undefined}>
+                      {inv.item_name}
+                    </div>
+                  </TableCell>
                   <TableCell className="text-center whitespace-nowrap">-</TableCell>
                   <TableCell className="text-center tabular-nums whitespace-nowrap">{formatKRW(inv.supply_amount)}</TableCell>
                   <TableCell className="text-center whitespace-nowrap">
@@ -3874,9 +3887,6 @@ function BillingComposePage() {
                   </TableCell>
                   <TableCell className="text-center tabular-nums font-semibold whitespace-nowrap">{formatKRW(inv.total_amount)}</TableCell>
                   <TableCell className="text-center tabular-nums font-semibold whitespace-nowrap">{formatKRW(grandTotal)}</TableCell>
-                  <TableCell className="max-w-[220px] text-muted-foreground text-center">
-                    <NoteContent text={inv.item_name} />
-                  </TableCell>
                   <TableCell className="text-center whitespace-nowrap">
                     <InvoiceFileNamePopover path={inv.source_file_url} pendingName={stashedFileNames[inv.id]} />
                   </TableCell>
@@ -3888,7 +3898,7 @@ function BillingComposePage() {
             {unbilledInvoiceStats.count > 0 && (
               <TableFooter className="bg-muted">
                 <TableRow className="h-11 bg-muted hover:bg-muted border-t-2">
-                  <TableCell colSpan={6} className="text-center whitespace-nowrap">
+                  <TableCell colSpan={7} className="text-center whitespace-nowrap">
                     합계 · {unbilledInvoiceStats.count}건
                   </TableCell>
                   <TableCell className="text-center tabular-nums whitespace-nowrap">{formatKRW(unbilledInvoiceStats.supply)}</TableCell>
@@ -3896,7 +3906,7 @@ function BillingComposePage() {
                   <TableCell className="text-center tabular-nums whitespace-nowrap">{formatKRW(unbilledInvoiceStats.vat)}</TableCell>
                   <TableCell className="text-center tabular-nums whitespace-nowrap">{formatKRW(unbilledInvoiceStats.invoiceTotal)}</TableCell>
                   <TableCell className="text-center tabular-nums whitespace-nowrap">{formatKRW(unbilledInvoiceStats.total)}</TableCell>
-                  <TableCell colSpan={3} />
+                  <MemoBesideTotal value={memo} onChange={setMemo} colSpan={2} />
                 </TableRow>
               </TableFooter>
             )}
@@ -4073,7 +4083,6 @@ function BillingComposePage() {
               <TableHead rowSpan={2} className="text-center align-middle min-w-[120px] whitespace-nowrap">
                 {showUnbilledWfColumn ? "총합계(대납비용 포함)" : "총합계"}
               </TableHead>
-              <TableHead rowSpan={2} className="text-center align-middle min-w-[140px] whitespace-nowrap">비고</TableHead>
               <TableHead colSpan={4} className="border-l border-border bg-amber-100 text-center font-semibold whitespace-nowrap dark:bg-amber-950">
                 지급처
               </TableHead>
@@ -4110,9 +4119,6 @@ function BillingComposePage() {
                   </WfColumn>
                   <TableCell className="text-center tabular-nums whitespace-nowrap">{formatKRW(row.vat)}</TableCell>
                   <TableCell className="text-center tabular-nums font-semibold whitespace-nowrap">{formatKRW(row.total + wfAmount)}</TableCell>
-                  <TableCell className="max-w-[220px] text-muted-foreground text-center">
-                    <NoteContent text={row.itemName} />
-                  </TableCell>
                   <TableCell colSpan={4} className="border-l border-border text-center text-sm text-muted-foreground">발행예정</TableCell>
                 </TableRow>
               );
@@ -4145,9 +4151,6 @@ function BillingComposePage() {
                 <TableCell className="text-center tabular-nums font-semibold whitespace-nowrap">
                   {formatKRW(invoicePurchaseGrandTotal(inv, invoiceWfAmounts))}
                 </TableCell>
-                <TableCell className="max-w-[220px] text-muted-foreground text-center">
-                  <NoteContent text={inv.item_name} />
-                </TableCell>
                 {unbilledPayeeCells(inv.id)}
               </TableRow>
             ))}
@@ -4162,8 +4165,7 @@ function BillingComposePage() {
                 </WfColumn>
                 <TableCell className="text-center tabular-nums whitespace-nowrap">{formatKRW(unbilledInvoiceStats.vat)}</TableCell>
                 <TableCell className="text-center tabular-nums whitespace-nowrap">{formatKRW(unbilledInvoiceStats.total)}</TableCell>
-                <TableCell />
-                <TableCell colSpan={4} />
+                <MemoBesideTotal value={memo} onChange={setMemo} colSpan={4} />
               </TableRow>
             </TableFooter>
           )}
@@ -4210,7 +4212,6 @@ function BillingComposePage() {
               </WfColumn>
               <TableHead className="text-center whitespace-nowrap">세액</TableHead>
               <TableHead className="text-center whitespace-nowrap">매입 총합계</TableHead>
-              <TableHead className="min-w-[10rem] text-center whitespace-nowrap">비고</TableHead>
               <TableHead className="min-w-[14rem] text-center whitespace-nowrap">입금처</TableHead>
               <TableHead className="min-w-[10rem] border-l border-border bg-amber-100 px-2 py-2 text-center font-semibold whitespace-nowrap dark:bg-amber-950">
                 작성일자
@@ -4260,9 +4261,6 @@ function BillingComposePage() {
                   </WfColumn>
                   <TableCell className="text-center tabular-nums whitespace-nowrap">{formatKRW(row.vat)}</TableCell>
                   <TableCell className="text-center tabular-nums font-semibold whitespace-nowrap">{formatKRW(row.total + wfAmount)}</TableCell>
-                  <TableCell className="max-w-[220px] text-muted-foreground text-center">
-                    <NoteContent text={row.itemName} />
-                  </TableCell>
                   <TableCell className="text-center text-sm text-muted-foreground">-</TableCell>
                   <TableCell className="border-l border-border bg-amber-50/80 px-2 dark:bg-amber-950/25">
                     <SalesDatePicker
@@ -4347,9 +4345,6 @@ function BillingComposePage() {
                   <TableCell className="text-center tabular-nums font-semibold whitespace-nowrap">
                     {formatKRW(invoicePurchaseGrandTotal(inv, invoiceWfAmounts))}
                   </TableCell>
-                  <TableCell className="max-w-[220px] text-muted-foreground text-center">
-                    <NoteContent text={inv.item_name} />
-                  </TableCell>
                   <TableCell className="text-center text-sm">
                     {line ? formatPayeeLineForDisplay(line, account) : "-"}
                   </TableCell>
@@ -4409,8 +4404,7 @@ function BillingComposePage() {
                 </WfColumn>
                 <TableCell className="text-center tabular-nums whitespace-nowrap">{formatKRW(unbilledInvoiceStats.vat)}</TableCell>
                 <TableCell className="text-center tabular-nums whitespace-nowrap">{formatKRW(unbilledInvoiceStats.total)}</TableCell>
-                <TableCell />
-                <TableCell colSpan={4} />
+                <MemoBesideTotal value={memo} onChange={setMemo} colSpan={4} />
               </TableRow>
             </TableFooter>
           )}
@@ -4803,6 +4797,7 @@ function BillingComposePage() {
                   <TableHead className="w-10 text-center whitespace-nowrap">연번</TableHead>
                   <TableHead className="text-center whitespace-nowrap">작성일</TableHead>
                   <TableHead className="text-center whitespace-nowrap">공급자</TableHead>
+                  <TableHead className="text-center whitespace-nowrap">품목</TableHead>
                   <TableHead className="text-center whitespace-nowrap">공급가액</TableHead>
                   <TableHead className="h-auto py-1.5 text-center min-w-[132px] whitespace-nowrap">
                   <WfCostColumnLabel />
@@ -4810,7 +4805,6 @@ function BillingComposePage() {
                   <TableHead className="text-center whitespace-nowrap">부가세</TableHead>
                   <TableHead className="text-center whitespace-nowrap">합계</TableHead>
                   <TableHead className="text-center whitespace-nowrap">총합계</TableHead>
-                  <TableHead className="text-center whitespace-nowrap">비고</TableHead>
                   <TableHead className="text-center whitespace-nowrap">파일</TableHead>
                   <TableHead className="w-20 text-center whitespace-nowrap"></TableHead>
                 </TableRow>
@@ -4861,6 +4855,11 @@ function BillingComposePage() {
                           {formatBusinessNo(inv.supplier_business_no) || "-"}
                         </div>
                       </TableCell>
+                      <TableCell className="max-w-[260px] text-muted-foreground text-center">
+                        <div className="line-clamp-2 break-words" title={inv.item_name ?? undefined}>
+                          {inv.item_name}
+                        </div>
+                      </TableCell>
                       <TableCell className="text-center tabular-nums whitespace-nowrap">{formatKRW(inv.supply_amount)}</TableCell>
                       <TableCell className="text-center whitespace-nowrap">
                         <Input
@@ -4884,9 +4883,6 @@ function BillingComposePage() {
                       </TableCell>
                       <TableCell className="text-center tabular-nums font-semibold whitespace-nowrap">{formatKRW(inv.total_amount)}</TableCell>
                       <TableCell className="text-center tabular-nums font-semibold whitespace-nowrap">{formatKRW(grandTotal)}</TableCell>
-                      <TableCell className="max-w-[220px] text-muted-foreground text-center">
-                        <NoteContent text={inv.item_name} />
-                      </TableCell>
                       <TableCell className="text-center whitespace-nowrap">
                         <InvoiceFileNamePopover path={inv.source_file_url} pendingName={stashedFileNames[inv.id]} />
                       </TableCell>
@@ -4928,6 +4924,11 @@ function BillingComposePage() {
                         </div>
                         <div className="truncate text-xs text-muted-foreground">화재보험료</div>
                       </TableCell>
+                      <TableCell className="max-w-[260px] text-muted-foreground text-center">
+                        <div className="line-clamp-2 break-words" title={item.memo || undefined}>
+                          {item.memo || "-"}
+                        </div>
+                      </TableCell>
                       <TableCell className="text-center tabular-nums whitespace-nowrap">{formatKRW(item.supply_amount)}</TableCell>
                       <TableCell className="text-center whitespace-nowrap">
                         <WfCostAmount amount={0} />
@@ -4937,9 +4938,6 @@ function BillingComposePage() {
                       </TableCell>
                       <TableCell className="text-center tabular-nums font-semibold whitespace-nowrap">{formatKRW(total)}</TableCell>
                       <TableCell className="text-center tabular-nums font-semibold whitespace-nowrap">{formatKRW(total)}</TableCell>
-                      <TableCell className="max-w-[220px] text-muted-foreground text-center">
-                        <NoteContent text={item.memo} />
-                      </TableCell>
                       <TableCell className="text-center whitespace-nowrap text-muted-foreground">-</TableCell>
                       <TableCell className="text-center whitespace-nowrap">
                         <div className="flex justify-end">
@@ -4960,7 +4958,7 @@ function BillingComposePage() {
               {visibleCostCount > 0 && (
                 <TableFooter className="bg-muted">
                   <TableRow className="h-11 bg-muted hover:bg-muted border-t-2">
-                    <TableCell colSpan={4} className="text-center whitespace-nowrap">
+                    <TableCell colSpan={5} className="text-center whitespace-nowrap">
                       {costSearchActive ? `검색 합계 · ${visibleCostCount}건 / 전체 ${monthCostCount}건` : `합계 · ${monthCostCount}건`}
                     </TableCell>
                     <TableCell className="text-center tabular-nums whitespace-nowrap">
@@ -4978,7 +4976,7 @@ function BillingComposePage() {
                     <TableCell className="text-center tabular-nums whitespace-nowrap">
                       {formatKRW(combinedMonthStats.total)}
                     </TableCell>
-                    <TableCell colSpan={3} />
+                    <MemoBesideTotal value={memo} onChange={setMemo} colSpan={2} />
                   </TableRow>
                 </TableFooter>
               )}
@@ -5231,9 +5229,6 @@ function BillingComposePage() {
                       <TableHead rowSpan={2} className="align-middle text-center bg-card min-w-[120px] whitespace-nowrap">
                         {showWfColumn ? "총합계(대납비용 포함)" : "총합계"}
                       </TableHead>
-                      <TableHead rowSpan={2} className="align-middle text-center bg-card min-w-[140px] whitespace-nowrap">
-                        비고
-                      </TableHead>
                       <TableHead colSpan={4} className="border-l border-border bg-amber-100 text-center font-semibold shadow-[inset_0_-1px_0_0_hsl(var(--border))] whitespace-nowrap dark:bg-amber-950">
                         지급처
                       </TableHead>
@@ -5291,9 +5286,6 @@ function BillingComposePage() {
                           </TableCell>
                           <TableCell className="text-center tabular-nums text-sm font-semibold align-middle whitespace-nowrap">
                             {formatKRW(grandTotal)}
-                          </TableCell>
-                          <TableCell className="max-w-[220px] text-muted-foreground text-center align-middle">
-                            <NoteContent text={entryNoteText(entry, line)} />
                           </TableCell>
 
                           <TableCell className="align-middle border-l border-border bg-amber-50/80 text-center hover:bg-amber-50/80 dark:bg-amber-950/25">
@@ -5431,8 +5423,7 @@ function BillingComposePage() {
                         </WfColumn>
                         <TableCell className="text-center tabular-nums whitespace-nowrap">{formatKRW(payeeListTotals.vat)}</TableCell>
                         <TableCell className="text-center tabular-nums whitespace-nowrap">{formatKRW(payeeListTotals.total)}</TableCell>
-                        <TableCell />
-                        <TableCell colSpan={4} />
+                        <MemoBesideTotal value={memo} onChange={setMemo} colSpan={4} />
                       </TableRow>
                     </TableFooter>
                   )}
@@ -5495,9 +5486,6 @@ function BillingComposePage() {
                       </TableHead>
                       <TableHead className="bg-card text-center align-middle whitespace-nowrap border-b border-border">
                         매입 총합계
-                      </TableHead>
-                      <TableHead className="min-w-[10rem] bg-card text-center align-middle whitespace-nowrap border-b border-border">
-                        비고
                       </TableHead>
                       <TableHead className="min-w-[14rem] bg-card text-center align-middle whitespace-nowrap border-l border-muted border-b border-border">
                         입금처
@@ -5621,12 +5609,6 @@ function BillingComposePage() {
                                     >
                                       {formatKRW(grandTotal)}
                                     </TableCell>
-                                    <TableCell
-                                      rowSpan={splitCount}
-                                      className="align-middle max-w-[220px] text-muted-foreground text-center"
-                                    >
-                                      <NoteContent text={entryNoteText(entry, line)} />
-                                    </TableCell>
                                     {payeeSpan.isFirst ? (
                                       <TableCell
                                         rowSpan={payeeSpan.rowSpan}
@@ -5743,10 +5725,7 @@ function BillingComposePage() {
                         </WfColumn>
                         <TableCell className="text-center tabular-nums whitespace-nowrap">{formatKRW(billingListTotals.vat)}</TableCell>
                         <TableCell className="text-center tabular-nums whitespace-nowrap">{formatKRW(billingListTotals.total)}</TableCell>
-                        <TableCell />
-                        <TableCell />
-                        <TableCell />
-                        <TableCell />
+                        <MemoBesideTotal value={memo} onChange={setMemo} colSpan={3} />
                         <TableCell className="text-center tabular-nums whitespace-nowrap">{formatKRW(displayedSalesBillingTotal)}</TableCell>
                       </TableRow>
                     </TableFooter>
@@ -5862,7 +5841,7 @@ function BillingComposePage() {
                     className="h-11 min-w-[240px] flex-1 bg-background"
                     value={memo}
                     onChange={(e) => setMemo(e.target.value)}
-                    placeholder="비고"
+                    placeholder="BL 번호 등"
                   />
                 </div>
               </div>

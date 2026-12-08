@@ -99,9 +99,11 @@ function SalesDateLabel({ date, pending }: { date: string; pending: boolean }) {
 export function BillingDetailItemsTable({
   items,
   shipperName = "",
+  memo = "",
 }: {
   items: BillingItemRow[];
   shipperName?: string;
+  memo?: string;
 }) {
   const rows = useMemo(
     () => withConsecutiveSalesGroups(billingItemsInTableOrder(items), salesBundleKey),
@@ -124,7 +126,7 @@ export function BillingDetailItemsTable({
     [rows],
   );
   const showWfColumn = totals.wf > 0;
-  const detailColSpan = showWfColumn ? 12 : 11;
+  const detailColSpan = showWfColumn ? 11 : 10;
 
   return (
     <div className="rounded-2xl border bg-card">
@@ -140,11 +142,10 @@ export function BillingDetailItemsTable({
           {showWfColumn ? <col className="w-[8%]" /> : null}
           <col className="w-[7%]" />
           <col className="w-[8%]" />
-          <col className={showWfColumn ? "w-[10%]" : "w-[11%]"} />
-          <col className={showWfColumn ? "w-[10%]" : "w-[11%]"} />
+          <col className={showWfColumn ? "w-[12%]" : "w-[13%]"} />
           <col className="w-[8%]" />
-          <col className={showWfColumn ? "w-[11%]" : "w-[12%]"} />
-          <col className={showWfColumn ? "w-[10%]" : "w-[12%]"} />
+          <col className={showWfColumn ? "w-[13%]" : "w-[14%]"} />
+          <col className={showWfColumn ? "w-[12%]" : "w-[15%]"} />
         </colgroup>
         <TableHeader>
           <TableRow className="hover:bg-card">
@@ -170,9 +171,6 @@ export function BillingDetailItemsTable({
             </TableHead>
             <TableHead className="bg-card text-center align-middle border-b border-border">
               매입 총합계
-            </TableHead>
-            <TableHead className="bg-card text-center align-middle border-b border-border">
-              비고
             </TableHead>
             <TableHead className="bg-card text-center align-middle border-l border-muted border-b border-border">
               입금처
@@ -284,14 +282,6 @@ export function BillingDetailItemsTable({
                             >
                               {formatKRW(item.total_amount)}
                             </TableCell>
-                            <TableCell
-                              rowSpan={splitCount}
-                              className="align-middle text-center text-muted-foreground"
-                            >
-                              <div className="line-clamp-2 break-words" title={item.description?.trim() || undefined}>
-                                {item.description?.trim() || "-"}
-                              </div>
-                            </TableCell>
                             {payeeSpan.isFirst ? (
                               <TableCell
                                 rowSpan={payeeSpan.rowSpan}
@@ -397,10 +387,14 @@ export function BillingDetailItemsTable({
               </WfColumn>
               <TableCell className="text-center tabular-nums whitespace-nowrap">{formatKRW(totals.vat)}</TableCell>
               <TableCell className="text-center tabular-nums whitespace-nowrap">{formatKRW(totals.total)}</TableCell>
-              <TableCell />
-              <TableCell />
-              <TableCell />
-              <TableCell />
+              <TableCell colSpan={3} className="text-center">
+                <div className="flex items-center justify-center gap-2 px-1">
+                  <span className="text-xs font-medium text-muted-foreground whitespace-nowrap">비고</span>
+                  <span className={memo.trim() ? "text-sm break-words text-left" : "text-sm text-muted-foreground"}>
+                    {memo.trim() || "-"}
+                  </span>
+                </div>
+              </TableCell>
               <TableCell className="text-center tabular-nums whitespace-nowrap">{formatKRW(totals.sales)}</TableCell>
             </TableRow>
           </TableFooter>
