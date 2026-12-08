@@ -116,6 +116,7 @@ import {
   updatePurchaseInvoice,
 } from "@/lib/purchase-invoice-insert";
 import { fetchMyPendingScheduledSales } from "@/lib/billing-queries";
+import { invoiceRemarksText, withRemarksInOcrRaw } from "@/lib/invoice-remarks";
 import {
   aggregateSalesSplits,
   isMissingSalesSplitsColumn,
@@ -140,6 +141,8 @@ type Invoice = {
   supplier_business_no: string | null;
   issue_date: string;
   item_name: string | null;
+  remarks?: string | null;
+  ocr_raw?: unknown;
   supply_amount: number;
   vat_amount: number;
   total_amount: number;
@@ -376,6 +379,32 @@ function entryWfAmount(entry: SelectedEntry, wfAmounts: Record<string, number>) 
 
 function entryWfFilePath(entry: SelectedEntry) {
   return entry.kind === "invoice" ? entry.invoice.wf_file_url ?? null : null;
+}
+
+function entryRemarks(entry: SelectedEntry) {
+  if (entry.kind === "invoice") return invoiceRemarksText(entry.invoice);
+  return "";
+}
+
+function InvoiceRemarksCell({
+  text,
+  rowSpan,
+  className,
+}: {
+  text: string;
+  rowSpan?: number;
+  className?: string;
+}) {
+  return (
+    <TableCell
+      rowSpan={rowSpan}
+      className={cn("align-middle min-w-[10rem] max-w-[16rem] px-1.5 text-center text-sm leading-snug", className)}
+    >
+      <div className="line-clamp-3 break-words whitespace-pre-wrap" title={text || undefined}>
+        {text || "-"}
+      </div>
+    </TableCell>
+  );
 }
 
 function isMergedSalesLineComplete(
@@ -741,6 +770,7 @@ function BillingComposePage() {
       return ((data ?? []) as (Invoice & { ocr_raw?: unknown; wf_file_url?: string | null })[]).map((row) => ({
         ...row,
         wf_file_url: row.wf_file_url?.trim() || wfFileUrlFromOcrRaw(row.ocr_raw),
+        remarks: invoiceRemarksText(row) || null,
       })) as Invoice[];
     },
   });
@@ -2908,6 +2938,7 @@ function BillingComposePage() {
       matched_company_id: string | null;
       issue_date: string;
       item_name: string | null;
+      ocr_raw?: Record<string, unknown> | null;
       supply_amount: number;
       vat_amount: number;
       total_amount: number;
@@ -2941,6 +2972,7 @@ function BillingComposePage() {
         supplier_business_no: row.supplier_business_no || null,
         issue_date: row.issue_date || today,
         item_name: row.item_name || null,
+        ocr_raw: withRemarksInOcrRaw(row.ocr_raw, row.remarks),
         supply_amount: Number(row.supply_amount || 0),
         vat_amount: Number(row.vat_amount || 0),
         total_amount: Number(row.total_amount || 0) || Number(row.supply_amount || 0) + Number(row.vat_amount || 0),
@@ -3036,6 +3068,10 @@ function BillingComposePage() {
         matched_company_id: resolved.matched_company_id,
         issue_date: input.issue_date || today,
         item_name: input.item_name || null,
+        ocr_raw: withRemarksInOcrRaw(
+          invoices.find((inv) => inv.id === input.id)?.ocr_raw,
+          input.remarks,
+        ),
         supply_amount: Number(input.supply_amount || 0),
         vat_amount: Number(input.vat_amount || 0),
         total_amount:
@@ -3708,6 +3744,7 @@ function BillingComposePage() {
   const showUnbilledWfColumn = unbilledInvoiceStats.wfTotal > 0;
   const payeeTableColSpan = showWfColumn ? 12 : 11;
   const unbilledTableColSpan = showUnbilledWfColumn ? 12 : 11;
+  const unbilledConfirmTableColSpan = showUnbilledWfColumn ? 13 : 12;
 
   const unbilledSection = (
       <div ref={unbilledSectionRef} className="scroll-mt-28 space-y-3 rounded-2xl border border-red-200 bg-red-50/80 dark:border-red-900 dark:bg-red-950/30 p-4">
@@ -4197,6 +4234,7 @@ function BillingComposePage() {
               </WfColumn>
               <TableHead className="text-center whitespace-nowrap">세액</TableHead>
               <TableHead className="text-center whitespace-nowrap">매입 총합계</TableHead>
+              <TableHead className="min-w-[10rem] text-center whitespace-nowrap">비고</TableHead>
               <TableHead className="min-w-[14rem] text-center whitespace-nowrap">입금처</TableHead>
               <TableHead className="min-w-[10rem] border-l border-border bg-amber-100 px-2 py-2 text-center font-semibold whitespace-nowrap dark:bg-amber-950">
                 작성일자
@@ -4212,7 +4250,7 @@ function BillingComposePage() {
           <TableBody>
             {unbilledInvoiceStats.count === 0 && (
               <TableRow>
-                <TableCell colSpan={unbilledTableColSpan} className="py-6 text-center text-sm text-muted-foreground whitespace-nowrap">
+                <TableCell colSpan={unbilledConfirmTableColSpan} className="py-6 text-center text-sm text-muted-foreground whitespace-nowrap">
                   미청구 건이 없습니다.
                 </TableCell>
               </TableRow>
@@ -4246,6 +4284,7 @@ function BillingComposePage() {
                   </WfColumn>
                   <TableCell className="text-center tabular-nums whitespace-nowrap">{formatKRW(row.vat)}</TableCell>
                   <TableCell className="text-center tabular-nums font-semibold whitespace-nowrap">{formatKRW(row.total + wfAmount)}</TableCell>
+                  <InvoiceRemarksCell text={row.remarks ?? ""} />
                   <TableCell className="text-center text-sm text-muted-foreground">-</TableCell>
                   <TableCell className="border-l border-border bg-amber-50/80 px-2 dark:bg-amber-950/25">
                     <SalesDatePicker
@@ -4330,6 +4369,7 @@ function BillingComposePage() {
                   <TableCell className="text-center tabular-nums font-semibold whitespace-nowrap">
                     {formatKRW(invoicePurchaseGrandTotal(inv, invoiceWfAmounts))}
                   </TableCell>
+                  <InvoiceRemarksCell text={invoiceRemarksText(inv)} />
                   <TableCell className="text-center text-sm">
                     {line ? formatPayeeLineForDisplay(line, account) : "-"}
                   </TableCell>
@@ -4389,6 +4429,7 @@ function BillingComposePage() {
                 </WfColumn>
                 <TableCell className="text-center tabular-nums whitespace-nowrap">{formatKRW(unbilledInvoiceStats.vat)}</TableCell>
                 <TableCell className="text-center tabular-nums whitespace-nowrap">{formatKRW(unbilledInvoiceStats.total)}</TableCell>
+                <TableCell />
                 <TableCell colSpan={4} />
               </TableRow>
             </TableFooter>
@@ -5472,6 +5513,9 @@ function BillingComposePage() {
                       <TableHead className="bg-card text-center align-middle whitespace-nowrap border-b border-border">
                         매입 총합계
                       </TableHead>
+                      <TableHead className="min-w-[10rem] bg-card text-center align-middle whitespace-nowrap border-b border-border">
+                        비고
+                      </TableHead>
                       <TableHead className="min-w-[14rem] bg-card text-center align-middle whitespace-nowrap border-l border-muted border-b border-border">
                         입금처
                       </TableHead>
@@ -5594,6 +5638,7 @@ function BillingComposePage() {
                                     >
                                       {formatKRW(grandTotal)}
                                     </TableCell>
+                                    <InvoiceRemarksCell text={entryRemarks(entry)} rowSpan={splitCount} />
                                     {payeeSpan.isFirst ? (
                                       <TableCell
                                         rowSpan={payeeSpan.rowSpan}
@@ -5710,6 +5755,7 @@ function BillingComposePage() {
                         </WfColumn>
                         <TableCell className="text-center tabular-nums whitespace-nowrap">{formatKRW(billingListTotals.vat)}</TableCell>
                         <TableCell className="text-center tabular-nums whitespace-nowrap">{formatKRW(billingListTotals.total)}</TableCell>
+                        <TableCell />
                         <TableCell />
                         <TableCell />
                         <TableCell />
@@ -6872,6 +6918,7 @@ function ManualInvoiceForm({
       : `${initial.year}-`,
   );
   const [itemName, setItemName] = useState(draft.item_name ?? "");
+  const [remarks, setRemarks] = useState(draft.remarks ?? "");
   const [supplyAmount, setSupplyAmount] = useState(initialAmount(draft.supply_amount));
   const [vatAmount, setVatAmount] = useState(initialAmount(draft.vat_amount) || "0");
   const [totalAmount, setTotalAmount] = useState(initialAmount(draft.total_amount));
@@ -6942,6 +6989,7 @@ function ManualInvoiceForm({
           supplier_business_no: digitsOnly(supplierBizNo),
           issue_date: issueDate,
           item_name: itemName.trim(),
+          remarks: remarks.trim() || null,
           supply_amount: supply,
           vat_amount: vat,
           total_amount: total,
@@ -7046,6 +7094,13 @@ function ManualInvoiceForm({
           />
         </F>
       </div>
+      <F label="비고">
+        <Input
+          value={remarks}
+          placeholder="계산서 비고 (BL 번호 등)"
+          onChange={(e) => setRemarks(e.target.value)}
+        />
+      </F>
       <div className="grid grid-cols-3 gap-3">
         <F label="공급가액*">
           <Input
@@ -7176,6 +7231,7 @@ function normalizeInvoiceInput(
     approval_no?: string;
     issue_date?: string;
     item_name?: string;
+    remarks?: string;
     supply_amount?: number;
     vat_amount?: number;
     total_amount?: number;
@@ -7195,6 +7251,7 @@ function normalizeInvoiceInput(
     supplier_business_no: biz.length >= 3 ? biz : null,
     issue_date: normalizeOcrIssueDate(inv.issue_date) || inv.issue_date?.trim() || today,
     item_name: inv.item_name?.trim() || null,
+    remarks: inv.remarks?.trim() || null,
     supply_amount: supply,
     vat_amount: vat,
     total_amount: total,

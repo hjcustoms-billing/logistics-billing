@@ -399,6 +399,7 @@ const InvoiceItemSchema = z.object({
   approval_no: z.coerce.string().default(""),
   issue_date: z.coerce.string().default(""),
   item_name: z.coerce.string().default(""),
+  remarks: z.coerce.string().default(""),
   supply_amount: optionalAmount.default(null),
   vat_amount: optionalAmount.default(null),
   total_amount: optionalAmount.default(null),
@@ -454,7 +455,8 @@ const OCR_PROMPT =
   "document_kind는 tax_invoice(전자세금계산서) 또는 fire_insurance(화재보험료 영수증·납입증명서·보세화물 화재보험 등) 중 하나로 넣으세요. " +
   "세금계산서: supplier_name·supplier_business_no는 **공급자**, recipient_name·recipient_business_no는 **공급받는자**, approval_no는 승인번호(발급번호)로, 하이픈 포함 숫자·문자 그대로 읽으세요. " +
   "화재보험료: supplier_name은 보험사/협회명, recipient_name은 납부자(관세법인한주 등), issue_date는 납부일/발행일, " +
-  "supply_amount·total_amount는 보험료(부가세 없으면 vat_amount=0), item_name은 품목·비고. " +
+  "supply_amount·total_amount는 보험료(부가세 없으면 vat_amount=0), item_name은 품목, remarks는 비고. " +
+  "세금계산서 품목 표: item_name은 **품목** 칸만, remarks는 **비고** 칸만 넣으세요. 비고에는 BL 번호 등이 자주 있습니다. 품목과 비고를 한 칸에 합치지 마세요. 비고가 없으면 remarks는 빈 문자열. " +
   "사업자등록번호는 숫자 10자리(하이픈 없이). 금액은 숫자만. " +
   "작성일자는 년·월·일 칸을 각각 읽고 YYYY-MM-DD로 넣으세요. 년 칸이 26이면 2026년입니다. 두 자리 연도(24~29)는 20xx로 풀고, 오늘 날짜나 스캔한 날짜로 바꾸지 마세요. " +
   "세금계산서 필요적 기재사항이 안 보이거나 훼손되면 추측하지 말고 빈 문자열/null. " +

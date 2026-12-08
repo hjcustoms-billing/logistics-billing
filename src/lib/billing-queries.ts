@@ -26,6 +26,7 @@ import { groupedSalesAmount, salesBundleKey, withConsecutiveSalesGroups } from "
 import { billingItemSupplierName } from "@/lib/billing-item-label";
 import { foldWfCostItems } from "@/lib/wf-cost";
 import { fetchInvoiceWfFileUrls } from "@/lib/wf-files";
+import { invoiceRemarksText } from "@/lib/invoice-remarks";
 
 export type BillingListRow = {
   id: string;
@@ -81,6 +82,8 @@ export type BillingItemRow = {
     total_amount: number;
     source_file_url?: string | null;
     wf_file_url?: string | null;
+    remarks?: string | null;
+    ocr_raw?: unknown;
   } | null;
 };
 
@@ -138,7 +141,7 @@ const ITEMS_SELECT_FULL = `
   sales_invoice_issue_date,sales_invoice_recipient,sales_invoice_amount,sales_confirmed_at,sales_confirm_status,
   supplier:companies!billing_items_supplier_id_fkey(name,business_no,erp_vendor_code),
   payee:bank_accounts!billing_items_payee_account_id_fkey(payee_name,bank_name,account_number,account_holder),
-  invoice:purchase_invoices!billing_items_purchase_invoice_id_fkey(issue_date,supplier_name,supplier_business_no,total_amount,source_file_url)
+  invoice:purchase_invoices!billing_items_purchase_invoice_id_fkey(issue_date,supplier_name,supplier_business_no,total_amount,source_file_url,ocr_raw)
 `;
 
 const ITEMS_SELECT_BASE = `
@@ -146,7 +149,7 @@ const ITEMS_SELECT_BASE = `
   sales_confirmed_at,sales_confirm_status,
   supplier:companies!billing_items_supplier_id_fkey(name,business_no),
   payee:bank_accounts!billing_items_payee_account_id_fkey(payee_name,bank_name,account_number,account_holder),
-  invoice:purchase_invoices!billing_items_purchase_invoice_id_fkey(issue_date,supplier_name,supplier_business_no,total_amount,source_file_url)
+  invoice:purchase_invoices!billing_items_purchase_invoice_id_fkey(issue_date,supplier_name,supplier_business_no,total_amount,source_file_url,ocr_raw)
 `;
 
 const ITEMS_SELECT_MINIMAL = `
@@ -192,6 +195,8 @@ type PurchaseInvoiceRef = {
   supplier_business_no?: string | null;
   item_name?: string | null;
   source_file_url?: string | null;
+  remarks?: string | null;
+  ocr_raw?: unknown;
 };
 
 function relatedInvoice(value: PurchaseInvoiceRef | PurchaseInvoiceRef[] | null | undefined) {
@@ -207,6 +212,7 @@ export type PendingScheduledSalesItem = {
   supplierName: string;
   supplierBusinessNo: string | null;
   itemName: string | null;
+  remarks: string | null;
   sourceFileUrl: string | null;
   supply: number;
   vat: number;
@@ -245,9 +251,9 @@ export async function fetchMyPendingScheduledSales(userId: string): Promise<Pend
   const billingById = new Map(billingRows.map((row) => [row.id, row]));
   const ids = billingRows.map((row) => row.id);
   const fullSelect =
-    "id,billing_id,purchase_invoice_id,supply_amount,vat_amount,total_amount,sales_invoice_issue_date,sales_confirm_status,sales_confirmed_at,supplier:companies!billing_items_supplier_id_fkey(name),invoice:purchase_invoices!billing_items_purchase_invoice_id_fkey(id,issue_date,supplier_name,supplier_business_no,item_name,source_file_url)";
+    "id,billing_id,purchase_invoice_id,supply_amount,vat_amount,total_amount,sales_invoice_issue_date,sales_confirm_status,sales_confirmed_at,supplier:companies!billing_items_supplier_id_fkey(name),invoice:purchase_invoices!billing_items_purchase_invoice_id_fkey(id,issue_date,supplier_name,supplier_business_no,item_name,source_file_url,ocr_raw)";
   const baseSelect =
-    "id,billing_id,purchase_invoice_id,supply_amount,vat_amount,total_amount,sales_invoice_issue_date,sales_confirmed_at,supplier:companies!billing_items_supplier_id_fkey(name),invoice:purchase_invoices!billing_items_purchase_invoice_id_fkey(id,issue_date,supplier_name,supplier_business_no,item_name,source_file_url)";
+    "id,billing_id,purchase_invoice_id,supply_amount,vat_amount,total_amount,sales_invoice_issue_date,sales_confirmed_at,supplier:companies!billing_items_supplier_id_fkey(name),invoice:purchase_invoices!billing_items_purchase_invoice_id_fkey(id,issue_date,supplier_name,supplier_business_no,item_name,source_file_url,ocr_raw)";
   let { data, error } = await supabase.from("billing_items").select(fullSelect).in("billing_id", ids);
   if (error && (isMissingBillingItemsSalesColumn(error) || error.message?.includes("sales_confirm_status"))) {
     ({ data, error } = await supabase.from("billing_items").select(baseSelect).in("billing_id", ids));
@@ -291,6 +297,7 @@ export async function fetchMyPendingScheduledSales(userId: string): Promise<Pend
       supplierName: relatedName(item.supplier) || invoice?.supplier_name || "-",
       supplierBusinessNo: invoice?.supplier_business_no ?? null,
       itemName: invoice?.item_name ?? null,
+      remarks: invoiceRemarksText(invoice) || null,
       sourceFileUrl: invoice?.source_file_url ?? null,
       supply: Number(item.supply_amount || 0),
       vat: Number(item.vat_amount || 0),
@@ -423,6 +430,7 @@ async function fetchBillingItemsForBilling(billingId: string): Promise<BillingIt
                 ...invoice,
                 source_file_url: invoice.source_file_url ?? null,
                 wf_file_url: wfPath,
+                remarks: invoiceRemarksText(invoice) || null,
               }
             : null,
         };

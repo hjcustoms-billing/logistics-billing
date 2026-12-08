@@ -24,6 +24,7 @@ export type InvoiceInputDraft = {
   supplier_business_no?: string | null;
   issue_date?: string;
   item_name?: string | null;
+  remarks?: string | null;
   supply_amount?: number;
   vat_amount?: number;
   total_amount?: number;

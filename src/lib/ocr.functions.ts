@@ -11,6 +11,8 @@ export type OcrInvoiceItem = {
   approval_no: string;
   issue_date: string;
   item_name: string;
+  /** 세금계산서 품목 행의 비고 (BL 번호 등) */
+  remarks?: string;
   supply_amount: number | null;
   vat_amount: number | null;
   /** 합계금액은 필요적 기재사항이 아님. 잘려도 null/0 가능 */
