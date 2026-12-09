@@ -11,6 +11,7 @@ import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Input } from "@/components/ui/input";
 import { BILLING_STATUSES, formatKRW, formatYearMonth, labelOf, previousMonthYm } from "@/lib/domain";
 import { listBillingMonthsFromPast } from "@/lib/billing-month-cutoffs";
 import { getBillingMonthCutoffs } from "@/lib/billing-month-cutoffs.functions";
@@ -35,7 +36,7 @@ import {
 import { isAdminProfile, useMyProfile } from "@/lib/user-admin-queries";
 import { compareTeamName } from "@/lib/team-order";
 import { cn } from "@/lib/utils";
-import { ArrowDown, ArrowUp, ArrowUpDown, CheckCircle2, FileSpreadsheet, Paperclip, Undo2 } from "lucide-react";
+import { ArrowDown, ArrowUp, ArrowUpDown, CheckCircle2, FileSpreadsheet, Paperclip, Search, Undo2 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
@@ -43,16 +44,35 @@ export const Route = createFileRoute("/_authenticated/admin/billings")({
   component: AdminBillingsPage,
 });
 
-type StatusFilter = "rejected" | "review" | "pending_payment" | "paid";
+type StatusFilter = "all" | "rejected" | "review" | "pending_payment" | "paid";
 type SortKey = "team" | "manager" | "shipper" | "submitted" | "status";
 type SortDir = "asc" | "desc";
 
 const TAB_DESCRIPTIONS: Record<StatusFilter, string> = {
+  all: "반려와 검토중 청구서를 한 목록에서 확인하고 검색합니다",
   rejected: "반려된 청구서와 담당자에게 전달한 수정 의견입니다",
   review: "담당자가 제출한 청구서를 검토하고, 완료하거나 반려합니다",
   pending_payment: "관리자 검토가 끝난 청구서입니다. 매입 익월 말일에 지급되고, 말일이 휴일이면 전날에 지급완료가 됩니다",
   paid: "매입 익월 말일(휴일이면 전날)이 지난 청구서입니다",
 };
+
+function statusFilterLabel(filter: StatusFilter) {
+  if (filter === "all") return "전체";
+  return labelOf(BILLING_STATUSES, filter);
+}
+
+function billingSearchHaystack(row: BillingListRow) {
+  return [
+    teamNameFromBilling(row),
+    row.manager_name,
+    row.shipper?.name,
+    labelOf(BILLING_STATUSES, row.status),
+    row.status,
+    row.review_comment,
+  ]
+    .filter(Boolean)
+    .join(" ");
+}
 
 function currentYearMonth() {
   const now = new Date();
@@ -132,7 +152,8 @@ function AdminBillingsPage() {
   const isAdmin = isAdminProfile(myProfile);
 
   const callGetBillingMonthCutoffs = getBillingMonthCutoffs;
-  const [statusFilter, setStatusFilter] = useState<StatusFilter>("review");
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
+  const [search, setSearch] = useState("");
   const [billingMonth, setBillingMonth] = useState(() => previousMonthYm(currentYearMonth()));
   const monthPickedRef = useRef(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -213,10 +234,15 @@ function AdminBillingsPage() {
     [billings, billingMonth, purchaseIssueMonths],
   );
 
-  const filtered = useMemo(
-    () => monthBillings.filter((b) => b.status === statusFilter),
-    [monthBillings, statusFilter],
-  );
+  const filtered = useMemo(() => {
+    const byStatus =
+      statusFilter === "all"
+        ? monthBillings.filter((b) => b.status === "rejected" || b.status === "review")
+        : monthBillings.filter((b) => b.status === statusFilter);
+    const q = search.trim().toLowerCase();
+    if (!q) return byStatus;
+    return byStatus.filter((row) => billingSearchHaystack(row).toLowerCase().includes(q));
+  }, [monthBillings, statusFilter, search]);
 
   const sorted = useMemo(() => {
     const rows = [...filtered];
@@ -356,7 +382,7 @@ function AdminBillingsPage() {
       const sources = await fetchInvoiceZipSourcesForBillings(filtered);
       const result = await downloadInvoiceZipSources(
         sources,
-        `매입계산서_${billingMonth}_${labelOf(BILLING_STATUSES, statusFilter)}.zip`,
+        `매입계산서_${billingMonth}_${statusFilterLabel(statusFilter)}.zip`,
       );
       if (result.failed > 0) {
         toast.warning(`매입계산서 ${result.downloaded}건 다운로드 · ${result.failed}건 실패`, {
@@ -424,14 +450,27 @@ function AdminBillingsPage() {
         }
       />
 
-      <Tabs value={statusFilter} onValueChange={(v) => setStatusFilter(v as StatusFilter)} className="mb-4">
-        <TabsList>
-          <TabsTrigger value="rejected">반려 ({counts.rejected})</TabsTrigger>
-          <TabsTrigger value="review">검토중 ({counts.review})</TabsTrigger>
-          <TabsTrigger value="pending_payment">지급대기 ({counts.pending_payment})</TabsTrigger>
-          <TabsTrigger value="paid">지급완료 ({counts.paid})</TabsTrigger>
-        </TabsList>
-      </Tabs>
+      <div className="mb-4 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+        <Tabs value={statusFilter} onValueChange={(v) => setStatusFilter(v as StatusFilter)}>
+          <TabsList className="h-auto flex-wrap justify-start">
+            <TabsTrigger value="all">전체 ({counts.rejected + counts.review})</TabsTrigger>
+            <TabsTrigger value="rejected">반려 ({counts.rejected})</TabsTrigger>
+            <TabsTrigger value="review">검토중 ({counts.review})</TabsTrigger>
+            <TabsTrigger value="pending_payment">지급대기 ({counts.pending_payment})</TabsTrigger>
+            <TabsTrigger value="paid">지급완료 ({counts.paid})</TabsTrigger>
+          </TabsList>
+        </Tabs>
+        <div className="relative w-full max-w-md">
+          <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+          <Input
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="팀·담당자·화주·상태로 검색"
+            className="pl-9"
+            aria-label="청구서 검색"
+          />
+        </div>
+      </div>
 
       <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between rounded-2xl border bg-card p-4">
         <div>
@@ -458,7 +497,7 @@ function AdminBillingsPage() {
         <div>
           <div className="text-sm font-semibold">매입계산서 원본</div>
           <p className="text-sm text-muted-foreground mt-1">
-            {formatYearMonth(billingMonth)} {labelOf(BILLING_STATUSES, statusFilter)} {filtered.length}건에
+            {formatYearMonth(billingMonth)} {statusFilterLabel(statusFilter)} {filtered.length}건에
             첨부된 매입계산서를 ZIP으로 받습니다
           </p>
         </div>
@@ -521,14 +560,19 @@ function AdminBillingsPage() {
               {!isFetching && filtered.length === 0 && (
                 <TableRow>
                   <TableCell colSpan={5} className="py-12 text-center text-muted-foreground">
-                    {formatYearMonth(billingMonth)}{" "}
-                    {statusFilter === "rejected"
-                      ? "반려된 청구서가 없습니다"
-                      : statusFilter === "review"
-                        ? "검토 대기 중인 청구서가 없습니다"
-                        : statusFilter === "pending_payment"
-                          ? "지급대기 청구서가 없습니다"
-                          : "지급완료 청구서가 없습니다"}
+                    {search.trim()
+                      ? "검색 결과가 없습니다"
+                      : `${formatYearMonth(billingMonth)} ${
+                          statusFilter === "all"
+                            ? "청구서가 없습니다"
+                            : statusFilter === "rejected"
+                              ? "반려된 청구서가 없습니다"
+                              : statusFilter === "review"
+                                ? "검토 대기 중인 청구서가 없습니다"
+                                : statusFilter === "pending_payment"
+                                  ? "지급대기 청구서가 없습니다"
+                                  : "지급완료 청구서가 없습니다"
+                        }`}
                   </TableCell>
                 </TableRow>
               )}
