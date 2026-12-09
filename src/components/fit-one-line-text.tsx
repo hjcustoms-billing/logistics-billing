@@ -48,7 +48,14 @@ export function FitOneLineText({
   }, [fit]);
 
   return (
-    <span ref={ref} className={cn("min-w-0 overflow-hidden whitespace-nowrap", className)} title={text}>
+    <span
+      ref={ref}
+      className={cn(
+        "min-w-0 overflow-hidden whitespace-nowrap print:whitespace-normal print:overflow-visible",
+        className,
+      )}
+      title={text}
+    >
       {text}
     </span>
   );

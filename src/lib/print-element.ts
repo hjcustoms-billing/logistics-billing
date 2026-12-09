@@ -59,10 +59,31 @@ ${styles}
   }
   .print\\:hidden { display: none !important; }
   .billing-print-heading { display: block !important; }
-  .billing-print-root { max-width: none !important; }
+  .billing-print-root { max-width: none !important; overflow: visible !important; }
   .billing-print-root .rounded-2xl { border-radius: 0; }
-  table { width: 100% !important; }
-  th, td { min-width: 0 !important; }
+  .billing-print-root table {
+    width: 100% !important;
+    table-layout: fixed !important;
+    font-size: 10px !important;
+  }
+  .billing-print-root th,
+  .billing-print-root td {
+    min-width: 0 !important;
+    max-width: none !important;
+    padding: 3px 4px !important;
+    overflow: hidden !important;
+    white-space: normal !important;
+    overflow-wrap: anywhere !important;
+    word-break: break-word !important;
+    line-height: 1.25 !important;
+  }
+  .billing-print-root th *,
+  .billing-print-root td * {
+    white-space: inherit !important;
+    overflow-wrap: inherit !important;
+    word-break: inherit !important;
+    max-width: 100% !important;
+  }
   .invoice-print-page {
     break-before: page;
     page-break-before: always;

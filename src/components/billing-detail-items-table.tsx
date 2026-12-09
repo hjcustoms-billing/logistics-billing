@@ -77,11 +77,11 @@ function payeeDestinationSpan(
 function PayeeCell({ payee }: { payee: BillingItemRow["payee"] }) {
   if (!payee) return <span>-</span>;
   const number = formatAccountNumber(payee.bank_name, payee.account_number);
-  const first = [payee.bank_name?.trim(), number].filter(Boolean).join(", ");
   return (
-    <div className="flex flex-col items-center justify-center gap-0.5 break-keep leading-snug">
-      <div>{first || "-"}</div>
-      <div>{payee.account_holder?.trim() || "-"}</div>
+    <div className="flex flex-col items-center justify-center gap-0.5 break-words leading-snug">
+      {payee.bank_name?.trim() ? <div>{payee.bank_name.trim()}</div> : null}
+      {number ? <div className="break-all">{number}</div> : null}
+      {payee.account_holder?.trim() ? <div>{payee.account_holder.trim()}</div> : null}
     </div>
   );
 }
@@ -135,17 +135,17 @@ export function BillingDetailItemsTable({
       >
         <colgroup>
           <col className="w-[4%]" />
-          <col className="w-[8%]" />
-          <col className={showWfColumn ? "w-[12%]" : "w-[15%]"} />
-          <col className="w-[8%]" />
-          {showWfColumn ? <col className="w-[8%]" /> : null}
           <col className="w-[7%]" />
-          <col className="w-[8%]" />
-          <col className={showWfColumn ? "w-[10%]" : "w-[11%]"} />
-          <col className={showWfColumn ? "w-[10%]" : "w-[11%]"} />
-          <col className="w-[8%]" />
-          <col className={showWfColumn ? "w-[11%]" : "w-[12%]"} />
           <col className={showWfColumn ? "w-[11%]" : "w-[13%]"} />
+          <col className="w-[7%]" />
+          {showWfColumn ? <col className="w-[7%]" /> : null}
+          <col className="w-[6%]" />
+          <col className="w-[8%]" />
+          <col className="w-[8%]" />
+          <col className={showWfColumn ? "w-[13%]" : "w-[14%]"} />
+          <col className="w-[8%]" />
+          <col className={showWfColumn ? "w-[12%]" : "w-[14%]"} />
+          <col className="w-[9%]" />
         </colgroup>
         <TableHeader>
           <TableRow className="hover:bg-card">
@@ -325,7 +325,7 @@ export function BillingDetailItemsTable({
                             </TableCell>
                             <TableCell
                               rowSpan={group?.rowSpan}
-                              className="align-middle px-1.5 bg-amber-50/80 text-center break-keep dark:bg-amber-950/25"
+                              className="align-middle px-1.5 bg-amber-50/80 text-center break-words dark:bg-amber-950/25"
                             >
                               {recipient}
                             </TableCell>
@@ -348,7 +348,7 @@ export function BillingDetailItemsTable({
                             </TableCell>
                             <TableCell
                               className={cn(
-                                "align-middle px-1.5 bg-amber-50/80 text-center break-keep dark:bg-amber-950/25",
+                                "align-middle px-1.5 bg-amber-50/80 text-center break-words dark:bg-amber-950/25",
                                 splitIndex > 0 && "border-t border-border",
                               )}
                             >
@@ -373,7 +373,7 @@ export function BillingDetailItemsTable({
                                 미지정
                               </Badge>
                             </TableCell>
-                            <TableCell className="align-middle px-1.5 bg-amber-50/80 text-center break-keep dark:bg-amber-950/25">
+                            <TableCell className="align-middle px-1.5 bg-amber-50/80 text-center break-words dark:bg-amber-950/25">
                               {recipient}
                             </TableCell>
                             <TableCell className="align-middle px-1.5 bg-amber-50/80 text-center tabular-nums dark:bg-amber-950/25">

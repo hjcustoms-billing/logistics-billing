@@ -6259,11 +6259,11 @@ function formatPayeeLineForDisplay(line: ComposeLine, account?: Account) {
   const number = formatAccountNumber(src.bank_name, src.account_number);
   const holder = src.account_holder?.trim() ?? "";
   if (!bank && !number && !holder) return "-";
-  const first = [bank, number].filter(Boolean).join(", ");
   return (
-    <div className="flex flex-col items-center justify-center gap-0.5 leading-snug">
-      <div className="whitespace-nowrap">{first || "-"}</div>
-      <div>{holder || "-"}</div>
+    <div className="flex flex-col items-center justify-center gap-0.5 break-words leading-snug">
+      {bank ? <div>{bank}</div> : null}
+      {number ? <div className="break-all">{number}</div> : null}
+      {holder ? <div>{holder}</div> : null}
     </div>
   );
 }

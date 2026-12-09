@@ -195,13 +195,21 @@
     animation: none !important;
   }
 
-  .billing-print-root,
-  .billing-print-root * {
+  .billing-print-root {
     overflow: visible !important;
   }
 
   .billing-print-root table {
     width: 100% !important;
+    table-layout: fixed !important;
+  }
+
+  .billing-print-root th,
+  .billing-print-root td {
+    overflow: hidden !important;
+    white-space: normal !important;
+    overflow-wrap: anywhere !important;
+    word-break: break-word !important;
   }
 }
 

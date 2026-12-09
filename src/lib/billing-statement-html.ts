@@ -102,8 +102,15 @@ export function buildBillingStatementHtml(detail: BillingDetail) {
   body { font-family: "Malgun Gothic", sans-serif; color: #111; margin: 16px; }
   h1 { font-size: 20px; margin: 0 0 8px; }
   .meta { font-size: 13px; margin-bottom: 16px; color: #333; }
-  table { border-collapse: collapse; width: 100%; font-size: 12px; }
-  th, td { border: 1px solid #ccc; padding: 6px 8px; text-align: center; vertical-align: middle; }
+  table { border-collapse: collapse; width: 100%; table-layout: fixed; font-size: 10px; }
+  th, td {
+    border: 1px solid #ccc;
+    padding: 4px 5px;
+    text-align: center;
+    vertical-align: middle;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+  }
   th { background: #f4f4f5; }
   th.sales, td.sales { background: #fef3c7; }
   .num { font-variant-numeric: tabular-nums; }
