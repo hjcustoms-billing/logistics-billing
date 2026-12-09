@@ -211,9 +211,11 @@
   .billing-print-root th,
   .billing-print-root td {
     vertical-align: middle !important;
-    white-space: nowrap !important;
     overflow: hidden !important;
-    text-overflow: ellipsis !important;
+  }
+
+  .billing-print-root .tabular-nums {
+    white-space: nowrap !important;
   }
 }
 

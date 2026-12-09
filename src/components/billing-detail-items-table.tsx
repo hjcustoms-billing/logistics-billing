@@ -74,11 +74,25 @@ function payeeDestinationSpan(
   return { isFirst: true, rowSpan: span };
 }
 
+function StackCell({ lines }: { lines: string[] }) {
+  const rows = lines.map((line) => line.trim()).filter(Boolean);
+  if (rows.length === 0) return <span>-</span>;
+  return (
+    <div className="stack-cell inline-flex max-w-full flex-col items-center justify-center leading-tight">
+      {rows.map((line) => (
+        <div key={line} className="stack-line max-w-full overflow-hidden text-ellipsis whitespace-nowrap">
+          {line}
+        </div>
+      ))}
+    </div>
+  );
+}
+
 function PayeeCell({ payee }: { payee: BillingItemRow["payee"] }) {
   if (!payee) return <span>-</span>;
   const number = formatAccountNumber(payee.bank_name, payee.account_number);
-  const text = [payee.bank_name?.trim(), number, payee.account_holder?.trim()].filter(Boolean).join(" ");
-  return <FitOneLineText text={text || "-"} />;
+  const bankLine = [payee.bank_name?.trim(), number].filter(Boolean).join(" ");
+  return <StackCell lines={[bankLine, payee.account_holder?.trim() || ""]} />;
 }
 
 function SalesDateLabel({ date, pending }: { date: string; pending: boolean }) {
@@ -129,18 +143,18 @@ export function BillingDetailItemsTable({
         containerClassName="overflow-visible rounded-2xl print:overflow-visible"
       >
         <colgroup>
-          <col className="w-[4%]" />
+          <col className="w-[3.5%]" />
           <col className="w-[7%]" />
-          <col className={showWfColumn ? "w-[11%]" : "w-[13%]"} />
-          <col className="w-[7%]" />
+          <col className={showWfColumn ? "w-[13%]" : "w-[15%]"} />
+          <col className="w-[7.5%]" />
           {showWfColumn ? <col className="w-[7%]" /> : null}
+          <col className="w-[6.5%]" />
+          <col className="w-[8%]" />
           <col className="w-[6%]" />
+          <col className={showWfColumn ? "w-[14%]" : "w-[15%]"} />
+          <col className="w-[7.5%]" />
+          <col className={showWfColumn ? "w-[12%]" : "w-[13%]"} />
           <col className="w-[8%]" />
-          <col className="w-[8%]" />
-          <col className={showWfColumn ? "w-[13%]" : "w-[14%]"} />
-          <col className="w-[8%]" />
-          <col className={showWfColumn ? "w-[12%]" : "w-[14%]"} />
-          <col className="w-[9%]" />
         </colgroup>
         <TableHeader>
           <TableRow className="hover:bg-card">
@@ -242,15 +256,18 @@ export function BillingDetailItemsTable({
                               rowSpan={splitCount}
                               className="align-middle font-medium text-center"
                             >
-                              <div className="flex w-full items-center justify-center gap-0.5">
-                                <FitOneLineText
-                                  text={[supplierNameOf(item), supplierBizNoOf(item)].filter(Boolean).join(" ")}
-                                />
-                                {item.invoice?.source_file_url ? (
-                                  <span className="inline-flex shrink-0 items-center print:hidden">
-                                    <InvoiceFileButton path={item.invoice.source_file_url} iconOnly />
-                                  </span>
-                                ) : null}
+                              <div className="stack-cell inline-flex max-w-full flex-col items-center justify-center leading-tight">
+                                <div className="flex max-w-full items-center justify-center gap-0.5">
+                                  <FitOneLineText text={supplierNameOf(item)} />
+                                  {item.invoice?.source_file_url ? (
+                                    <span className="inline-flex shrink-0 items-center print:hidden">
+                                      <InvoiceFileButton path={item.invoice.source_file_url} iconOnly />
+                                    </span>
+                                  ) : null}
+                                </div>
+                                <div className="stack-line max-w-full overflow-hidden text-ellipsis whitespace-nowrap text-xs font-normal text-muted-foreground">
+                                  {supplierBizNoOf(item) || "-"}
+                                </div>
                               </div>
                             </TableCell>
                             <TableCell
@@ -314,9 +331,9 @@ export function BillingDetailItemsTable({
                             </TableCell>
                             <TableCell
                               rowSpan={group?.rowSpan}
-                              className="align-middle px-1.5 bg-amber-50/80 text-center dark:bg-amber-950/25"
+                              className="align-middle px-1.5 bg-amber-50/80 text-center break-words leading-tight dark:bg-amber-950/25"
                             >
-                              <FitOneLineText text={recipient} />
+                              {recipient}
                             </TableCell>
                             <TableCell
                               rowSpan={group?.rowSpan}
@@ -337,11 +354,11 @@ export function BillingDetailItemsTable({
                             </TableCell>
                             <TableCell
                               className={cn(
-                                "align-middle px-1.5 bg-amber-50/80 text-center dark:bg-amber-950/25",
+                                "align-middle px-1.5 bg-amber-50/80 text-center break-words leading-tight dark:bg-amber-950/25",
                                 splitIndex > 0 && "border-t border-border",
                               )}
                               >
-                              <FitOneLineText text={recipient} />
+                              {recipient}
                             </TableCell>
                             <TableCell
                               className={cn(
@@ -362,8 +379,8 @@ export function BillingDetailItemsTable({
                                 미지정
                               </Badge>
                             </TableCell>
-                            <TableCell className="align-middle px-1.5 bg-amber-50/80 text-center dark:bg-amber-950/25">
-                              <FitOneLineText text={recipient} />
+                            <TableCell className="align-middle px-1.5 bg-amber-50/80 text-center break-words leading-tight dark:bg-amber-950/25">
+                              {recipient}
                             </TableCell>
                             <TableCell className="align-middle px-1.5 bg-amber-50/80 text-center tabular-nums whitespace-nowrap dark:bg-amber-950/25">
                               -

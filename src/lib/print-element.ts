@@ -80,23 +80,24 @@ ${styles}
   .billing-print-root th,
   .billing-print-root td {
     min-width: 0 !important;
-    max-width: 0 !important;
     padding: 2px 4px !important;
     vertical-align: middle !important;
-    white-space: nowrap !important;
     overflow: hidden !important;
-    text-overflow: ellipsis !important;
-    word-break: keep-all !important;
-    overflow-wrap: normal !important;
   }
-  .billing-print-root th *,
-  .billing-print-root td * {
+  .billing-print-root .tabular-nums {
     white-space: nowrap !important;
+  }
+  .billing-print-root .stack-cell {
+    white-space: normal !important;
     overflow: hidden !important;
     max-width: 100% !important;
+  }
+  .billing-print-root .stack-line {
+    display: block !important;
+    white-space: nowrap !important;
+    overflow: hidden !important;
     text-overflow: ellipsis !important;
-    word-break: keep-all !important;
-    overflow-wrap: normal !important;
+    max-width: 100% !important;
   }
   .invoice-print-page {
     break-before: page;

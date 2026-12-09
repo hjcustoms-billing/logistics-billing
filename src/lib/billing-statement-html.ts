@@ -14,11 +14,14 @@ function escapeHtml(value: string) {
     .replace(/"/g, "&quot;");
 }
 
-function payeeText(item: BillingItemRow) {
+function payeeHtml(item: BillingItemRow) {
   const payee = item.payee;
   if (!payee) return "-";
   const number = formatAccountNumber(payee.bank_name, payee.account_number);
-  return [payee.bank_name?.trim(), number, payee.account_holder?.trim()].filter(Boolean).join(" ") || "-";
+  const bankLine = [payee.bank_name?.trim(), number].filter(Boolean).join(" ");
+  const holder = payee.account_holder?.trim() ?? "";
+  if (!bankLine && !holder) return "-";
+  return `<div class="stack">${escapeHtml(bankLine || "-")}<br /><span class="sub">${escapeHtml(holder || "-")}</span></div>`;
 }
 
 function salesParts(item: BillingItemRow) {
@@ -73,9 +76,9 @@ export function buildBillingStatementHtml(detail: BillingDetail) {
 
   const body = items
     .map((item, idx) => {
-      const supplier = `${escapeHtml(
-        [billingItemSupplierName(item), billingItemSupplierSubLabel(item)].filter(Boolean).join(" "),
-      )}`;
+      const supplier = `<div class="stack">${escapeHtml(billingItemSupplierName(item))}<br /><span class="sub">${escapeHtml(
+        billingItemSupplierSubLabel(item) || "-",
+      )}</span></div>`;
       return `<tr>
         <td>${idx + 1}</td>
         <td>${escapeHtml(purchaseDate(item))}</td>
@@ -85,7 +88,7 @@ export function buildBillingStatementHtml(detail: BillingDetail) {
         <td class="num">${formatKRW(item.vat_amount)}</td>
         <td class="num"><b>${formatKRW(item.total_amount)}</b></td>
         <td>${escapeHtml(invoiceRemarksText(item.invoice) || "-")}</td>
-        <td>${escapeHtml(payeeText(item))}</td>
+        <td>${payeeHtml(item)}</td>
         <td class="sales">${escapeHtml(salesDateText(item))}</td>
         <td class="sales">${escapeHtml(item.sales_invoice_recipient?.trim() || shipper)}</td>
         <td class="sales num">${salesAmountText(item)}</td>
@@ -108,13 +111,14 @@ export function buildBillingStatementHtml(detail: BillingDetail) {
     padding: 4px 5px;
     text-align: center;
     vertical-align: middle;
-    white-space: nowrap;
+    overflow: hidden;
   }
   th { background: #f4f4f5; }
   th.sales, td.sales { background: #fef3c7; }
-  .num { font-variant-numeric: tabular-nums; }
+  .num { font-variant-numeric: tabular-nums; white-space: nowrap; }
   .wf { color: #92400e; }
   .sub { color: #6b7280; font-size: 11px; font-weight: normal; }
+  .stack { line-height: 1.25; }
   tfoot td { background: #f4f4f5; font-weight: 600; }
 </style>
 </head>
