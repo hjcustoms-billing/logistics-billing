@@ -77,13 +77,8 @@ function payeeDestinationSpan(
 function PayeeCell({ payee }: { payee: BillingItemRow["payee"] }) {
   if (!payee) return <span>-</span>;
   const number = formatAccountNumber(payee.bank_name, payee.account_number);
-  return (
-    <div className="flex flex-col items-center justify-center gap-0.5 break-words leading-snug">
-      {payee.bank_name?.trim() ? <div>{payee.bank_name.trim()}</div> : null}
-      {number ? <div className="break-all">{number}</div> : null}
-      {payee.account_holder?.trim() ? <div>{payee.account_holder.trim()}</div> : null}
-    </div>
-  );
+  const text = [payee.bank_name?.trim(), number, payee.account_holder?.trim()].filter(Boolean).join(" ");
+  return <FitOneLineText text={text || "-"} />;
 }
 
 function SalesDateLabel({ date, pending }: { date: string; pending: boolean }) {
@@ -239,7 +234,7 @@ export function BillingDetailItemsTable({
                             </TableCell>
                             <TableCell
                               rowSpan={splitCount}
-                              className="align-middle text-center tabular-nums"
+                              className="align-middle text-center tabular-nums whitespace-nowrap"
                             >
                               {purchaseIssueDateOf(item) ? formatIssueDate(purchaseIssueDateOf(item)) : "-"}
                             </TableCell>
@@ -248,53 +243,47 @@ export function BillingDetailItemsTable({
                               className="align-middle font-medium text-center"
                             >
                               <div className="flex w-full items-center justify-center gap-0.5">
-                                <FitOneLineText text={supplierNameOf(item)} />
+                                <FitOneLineText
+                                  text={[supplierNameOf(item), supplierBizNoOf(item)].filter(Boolean).join(" ")}
+                                />
                                 {item.invoice?.source_file_url ? (
                                   <span className="inline-flex shrink-0 items-center print:hidden">
                                     <InvoiceFileButton path={item.invoice.source_file_url} iconOnly />
                                   </span>
                                 ) : null}
                               </div>
-                              <div className="text-xs font-normal text-muted-foreground">
-                                {supplierBizNoOf(item) || "-"}
-                              </div>
                             </TableCell>
                             <TableCell
                               rowSpan={splitCount}
-                              className="align-middle text-center tabular-nums"
+                              className="align-middle text-center tabular-nums whitespace-nowrap"
                             >
                               {formatKRW(item.supply_amount)}
                             </TableCell>
                             <WfColumn show={showWfColumn}>
                               <TableCell
                                 rowSpan={splitCount}
-                                className="align-middle text-center tabular-nums"
+                                className="align-middle text-center tabular-nums whitespace-nowrap"
                               >
                                 <WfCostAmount amount={item.wf_amount} filePath={item.invoice?.wf_file_url} />
                               </TableCell>
                             </WfColumn>
                             <TableCell
                               rowSpan={splitCount}
-                              className="align-middle text-center tabular-nums"
+                              className="align-middle text-center tabular-nums whitespace-nowrap"
                             >
                               {formatKRW(item.vat_amount)}
                             </TableCell>
                             <TableCell
                               rowSpan={splitCount}
-                              className="align-middle text-center tabular-nums font-semibold"
+                              className="align-middle text-center tabular-nums font-semibold whitespace-nowrap"
                             >
                               {formatKRW(item.total_amount)}
                             </TableCell>
                             <TableCell
                               rowSpan={splitCount}
-                              className="align-middle px-1.5 text-center text-sm leading-snug"
+                              className="align-middle px-1.5 text-center"
                             >
-                              <div
-                                className="line-clamp-3 break-words whitespace-pre-wrap"
-                                title={invoiceRemarksText(item.invoice) || undefined}
-                              >
-                                {invoiceRemarksText(item.invoice) || "-"}
-                              </div>
+                              <FitOneLineText text={invoiceRemarksText(item.invoice) || "-"} />
                             </TableCell>
                             {payeeSpan.isFirst ? (
                               <TableCell
@@ -310,7 +299,7 @@ export function BillingDetailItemsTable({
                           <>
                             <TableCell
                               rowSpan={group?.rowSpan}
-                              className="align-middle px-1.5 border-l border-border bg-amber-50/80 text-center tabular-nums dark:bg-amber-950/25"
+                              className="align-middle px-1.5 border-l border-border bg-amber-50/80 text-center tabular-nums whitespace-nowrap dark:bg-amber-950/25"
                             >
                               {bundleDate ? (
                                 <SalesDateLabel date={bundleDate} pending={pendingScheduled} />
@@ -325,13 +314,13 @@ export function BillingDetailItemsTable({
                             </TableCell>
                             <TableCell
                               rowSpan={group?.rowSpan}
-                              className="align-middle px-1.5 bg-amber-50/80 text-center break-words dark:bg-amber-950/25"
+                              className="align-middle px-1.5 bg-amber-50/80 text-center dark:bg-amber-950/25"
                             >
-                              {recipient}
+                              <FitOneLineText text={recipient} />
                             </TableCell>
                             <TableCell
                               rowSpan={group?.rowSpan}
-                              className="align-middle px-1.5 bg-amber-50/80 text-center tabular-nums dark:bg-amber-950/25"
+                              className="align-middle px-1.5 bg-amber-50/80 text-center tabular-nums whitespace-nowrap dark:bg-amber-950/25"
                             >
                               {bundleAmount > 0 ? formatKRW(bundleAmount) : "-"}
                             </TableCell>
@@ -340,7 +329,7 @@ export function BillingDetailItemsTable({
                           <>
                             <TableCell
                               className={cn(
-                                "align-middle px-1.5 border-l border-border bg-amber-50/80 text-center tabular-nums dark:bg-amber-950/25",
+                                "align-middle px-1.5 border-l border-border bg-amber-50/80 text-center tabular-nums whitespace-nowrap dark:bg-amber-950/25",
                                 splitIndex > 0 && "border-t border-border",
                               )}
                             >
@@ -348,15 +337,15 @@ export function BillingDetailItemsTable({
                             </TableCell>
                             <TableCell
                               className={cn(
-                                "align-middle px-1.5 bg-amber-50/80 text-center break-words dark:bg-amber-950/25",
+                                "align-middle px-1.5 bg-amber-50/80 text-center dark:bg-amber-950/25",
                                 splitIndex > 0 && "border-t border-border",
                               )}
-                            >
-                              {recipient}
+                              >
+                              <FitOneLineText text={recipient} />
                             </TableCell>
                             <TableCell
                               className={cn(
-                                "align-middle px-1.5 bg-amber-50/80 text-center tabular-nums dark:bg-amber-950/25",
+                                "align-middle px-1.5 bg-amber-50/80 text-center tabular-nums whitespace-nowrap dark:bg-amber-950/25",
                                 splitIndex > 0 && "border-t border-border",
                               )}
                             >
@@ -373,10 +362,10 @@ export function BillingDetailItemsTable({
                                 미지정
                               </Badge>
                             </TableCell>
-                            <TableCell className="align-middle px-1.5 bg-amber-50/80 text-center break-words dark:bg-amber-950/25">
-                              {recipient}
+                            <TableCell className="align-middle px-1.5 bg-amber-50/80 text-center dark:bg-amber-950/25">
+                              <FitOneLineText text={recipient} />
                             </TableCell>
-                            <TableCell className="align-middle px-1.5 bg-amber-50/80 text-center tabular-nums dark:bg-amber-950/25">
+                            <TableCell className="align-middle px-1.5 bg-amber-50/80 text-center tabular-nums whitespace-nowrap dark:bg-amber-950/25">
                               -
                             </TableCell>
                           </>

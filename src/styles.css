@@ -206,10 +206,11 @@
 
   .billing-print-root th,
   .billing-print-root td {
-    overflow: hidden !important;
-    white-space: normal !important;
-    overflow-wrap: anywhere !important;
-    word-break: break-word !important;
+    vertical-align: middle !important;
+    white-space: nowrap !important;
+    overflow: visible !important;
+    word-break: normal !important;
+    overflow-wrap: normal !important;
   }
 }
 

@@ -12,11 +12,14 @@ export function printElement(element: HTMLElement, title: string, options?: Prin
   iframe.setAttribute("title", "인쇄");
   Object.assign(iframe.style, {
     position: "fixed",
-    right: "0",
-    bottom: "0",
-    width: "0",
-    height: "0",
+    left: "0",
+    top: "0",
+    width: "1123px",
+    height: "794px",
+    opacity: "0",
+    pointerEvents: "none",
     border: "0",
+    zIndex: "-1",
   });
   document.body.appendChild(iframe);
 
@@ -64,25 +67,23 @@ ${styles}
   .billing-print-root table {
     width: 100% !important;
     table-layout: fixed !important;
-    font-size: 10px !important;
+    font-size: 11px !important;
   }
   .billing-print-root th,
   .billing-print-root td {
     min-width: 0 !important;
-    max-width: none !important;
-    padding: 3px 4px !important;
-    overflow: hidden !important;
-    white-space: normal !important;
-    overflow-wrap: anywhere !important;
-    word-break: break-word !important;
-    line-height: 1.25 !important;
+    padding: 4px 5px !important;
+    vertical-align: middle !important;
+    white-space: nowrap !important;
+    overflow: visible !important;
+    word-break: normal !important;
+    overflow-wrap: normal !important;
   }
   .billing-print-root th *,
   .billing-print-root td * {
-    white-space: inherit !important;
-    overflow-wrap: inherit !important;
-    word-break: inherit !important;
-    max-width: 100% !important;
+    white-space: nowrap !important;
+    word-break: normal !important;
+    overflow-wrap: normal !important;
   }
   .invoice-print-page {
     break-before: page;
@@ -162,7 +163,7 @@ ${styles}
     );
   };
 
-  void waitForAssets().then(() => window.setTimeout(printWhenReady, 50));
+  void waitForAssets().then(() => window.setTimeout(printWhenReady, 250));
   window.setTimeout(printWhenReady, options?.extraHtml ? 20000 : 1500);
 }
 

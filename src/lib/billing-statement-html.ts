@@ -18,7 +18,7 @@ function payeeText(item: BillingItemRow) {
   const payee = item.payee;
   if (!payee) return "-";
   const number = formatAccountNumber(payee.bank_name, payee.account_number);
-  return [payee.bank_name?.trim(), number, payee.account_holder?.trim()].filter(Boolean).join(" / ") || "-";
+  return [payee.bank_name?.trim(), number, payee.account_holder?.trim()].filter(Boolean).join(" ") || "-";
 }
 
 function salesParts(item: BillingItemRow) {
@@ -73,9 +73,9 @@ export function buildBillingStatementHtml(detail: BillingDetail) {
 
   const body = items
     .map((item, idx) => {
-      const supplier = `${escapeHtml(billingItemSupplierName(item))}<br /><span class="sub">${escapeHtml(
-        billingItemSupplierSubLabel(item),
-      )}</span>`;
+      const supplier = `${escapeHtml(
+        [billingItemSupplierName(item), billingItemSupplierSubLabel(item)].filter(Boolean).join(" "),
+      )}`;
       return `<tr>
         <td>${idx + 1}</td>
         <td>${escapeHtml(purchaseDate(item))}</td>
@@ -102,14 +102,13 @@ export function buildBillingStatementHtml(detail: BillingDetail) {
   body { font-family: "Malgun Gothic", sans-serif; color: #111; margin: 16px; }
   h1 { font-size: 20px; margin: 0 0 8px; }
   .meta { font-size: 13px; margin-bottom: 16px; color: #333; }
-  table { border-collapse: collapse; width: 100%; table-layout: fixed; font-size: 10px; }
+  table { border-collapse: collapse; width: 100%; table-layout: fixed; font-size: 11px; }
   th, td {
     border: 1px solid #ccc;
     padding: 4px 5px;
     text-align: center;
     vertical-align: middle;
-    overflow-wrap: anywhere;
-    word-break: break-word;
+    white-space: nowrap;
   }
   th { background: #f4f4f5; }
   th.sales, td.sales { background: #fef3c7; }
