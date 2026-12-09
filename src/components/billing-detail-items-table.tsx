@@ -143,23 +143,23 @@ export function BillingDetailItemsTable({
       >
         <colgroup>
           <col className="w-[3.5%]" />
-          <col className="w-[7%]" />
-          <col className={showWfColumn ? "w-[13%]" : "w-[15%]"} />
-          <col className="w-[7.5%]" />
-          {showWfColumn ? <col className="w-[7%]" /> : null}
-          <col className="w-[6.5%]" />
-          <col className="w-[8%]" />
-          <col className={showWfColumn ? "w-[18%]" : "w-[19%]"} />
-          <col className="w-[8%]" />
+          <col className="w-[10%]" />
           <col className={showWfColumn ? "w-[13%]" : "w-[14%]"} />
           <col className="w-[8%]" />
+          {showWfColumn ? <col className="w-[7%]" /> : null}
+          <col className="w-[7%]" />
+          <col className="w-[8.5%]" />
+          <col className={showWfColumn ? "w-[15%]" : "w-[16%]"} />
+          <col className="w-[10%]" />
+          <col className={showWfColumn ? "w-[11%]" : "w-[12%]"} />
+          <col className="w-[8.5%]" />
         </colgroup>
         <TableHeader>
           <TableRow className="hover:bg-card">
             <TableHead className="bg-card text-center align-middle border-b border-border">
               연번
             </TableHead>
-            <TableHead className="bg-card text-center align-middle border-b border-border">
+            <TableHead className="min-w-[7.5rem] bg-card text-center align-middle border-b border-border">
               작성일자
             </TableHead>
             <TableHead className="bg-card text-center align-middle border-b border-border">
@@ -182,7 +182,7 @@ export function BillingDetailItemsTable({
             <TableHead className="bg-card text-center align-middle border-l border-muted border-b border-border">
               입금처
             </TableHead>
-            <TableHead className="border-l border-border bg-amber-100 px-1.5 py-2 text-center font-semibold align-middle text-foreground border-b border-border dark:bg-amber-950">
+            <TableHead className="min-w-[7.5rem] border-l border-border bg-amber-100 px-1.5 py-2 text-center font-semibold align-middle text-foreground border-b border-border dark:bg-amber-950">
               작성일자
             </TableHead>
             <TableHead className="bg-amber-100 px-1.5 py-2 text-center font-semibold align-middle text-foreground border-b border-border dark:bg-amber-950">
@@ -243,7 +243,7 @@ export function BillingDetailItemsTable({
                             </TableCell>
                             <TableCell
                               rowSpan={splitCount}
-                              className="align-middle text-center tabular-nums whitespace-nowrap"
+                              className="min-w-[7.5rem] align-middle text-center tabular-nums whitespace-nowrap"
                             >
                               {purchaseIssueDateOf(item) ? formatIssueDate(purchaseIssueDateOf(item)) : "-"}
                             </TableCell>
@@ -305,7 +305,7 @@ export function BillingDetailItemsTable({
                           <>
                             <TableCell
                               rowSpan={group?.rowSpan}
-                              className="align-middle px-1.5 border-l border-border bg-amber-50/80 text-center tabular-nums whitespace-nowrap dark:bg-amber-950/25"
+                              className="min-w-[7.5rem] align-middle px-1.5 border-l border-border bg-amber-50/80 text-center tabular-nums whitespace-nowrap dark:bg-amber-950/25"
                             >
                               {bundleDate ? (
                                 <SalesDateLabel date={bundleDate} pending={pendingScheduled} />
@@ -335,7 +335,7 @@ export function BillingDetailItemsTable({
                           <>
                             <TableCell
                               className={cn(
-                                "align-middle px-1.5 border-l border-border bg-amber-50/80 text-center tabular-nums whitespace-nowrap dark:bg-amber-950/25",
+                                "min-w-[7.5rem] align-middle px-1.5 border-l border-border bg-amber-50/80 text-center tabular-nums whitespace-nowrap dark:bg-amber-950/25",
                                 splitIndex > 0 && "border-t border-border",
                               )}
                             >
@@ -360,7 +360,7 @@ export function BillingDetailItemsTable({
                           </>
                         ) : (
                           <>
-                            <TableCell className="align-middle px-1.5 border-l border-border bg-amber-50/80 text-center tabular-nums dark:bg-amber-950/25">
+                            <TableCell className="min-w-[7.5rem] align-middle px-1.5 border-l border-border bg-amber-50/80 text-center tabular-nums dark:bg-amber-950/25">
                               <Badge
                                 variant="outline"
                                 className="border-amber-500 text-amber-700 dark:text-amber-400"

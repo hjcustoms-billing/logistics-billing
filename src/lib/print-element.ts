@@ -14,8 +14,8 @@ export function printElement(element: HTMLElement, title: string, options?: Prin
     position: "fixed",
     left: "0",
     top: "0",
-    width: "1123px",
-    height: "794px",
+    width: "2400px",
+    height: "1600px",
     opacity: "0",
     pointerEvents: "none",
     border: "0",
@@ -52,6 +52,9 @@ ${styles}
   @page portrait { size: A4 portrait; margin: 8mm; }
   html, body {
     margin: 0;
+    width: max-content;
+    max-width: none;
+    overflow: visible;
     background: #fff !important;
     color: #111 !important;
     color-scheme: light only;
@@ -63,41 +66,47 @@ ${styles}
   .print\\:hidden { display: none !important; }
   .billing-print-heading { display: block !important; }
   .billing-print-root {
+    width: max-content !important;
     max-width: none !important;
-    overflow: hidden !important;
+    overflow: visible !important;
     page-break-inside: avoid !important;
     break-inside: avoid !important;
   }
-  .billing-print-root .rounded-2xl { border-radius: 0; overflow: hidden !important; }
+  .billing-print-root .rounded-2xl { border-radius: 0; overflow: visible !important; }
   .billing-print-root table {
-    width: 100% !important;
-    table-layout: fixed !important;
-    font-size: 10px !important;
+    width: max-content !important;
+    max-width: none !important;
+    table-layout: auto !important;
+    font-size: 11px !important;
     page-break-inside: avoid !important;
     break-inside: avoid !important;
   }
+  .billing-print-root col { width: auto !important; }
   .billing-print-root tr { height: auto !important; min-height: 0 !important; }
   .billing-print-root th,
   .billing-print-root td {
-    min-width: 0 !important;
-    padding: 2px 4px !important;
+    min-width: max-content !important;
+    max-width: none !important;
+    padding: 3px 6px !important;
     vertical-align: middle !important;
-    overflow: hidden !important;
+    overflow: visible !important;
+    white-space: nowrap !important;
   }
   .billing-print-root .tabular-nums {
     white-space: nowrap !important;
   }
   .billing-print-root .stack-cell {
+    display: flex !important;
+    max-width: none !important;
+    overflow: visible !important;
     white-space: normal !important;
-    overflow: hidden !important;
-    max-width: 100% !important;
   }
   .billing-print-root .stack-line {
     display: block !important;
+    max-width: none !important;
+    overflow: visible !important;
+    text-overflow: clip !important;
     white-space: nowrap !important;
-    overflow: hidden !important;
-    text-overflow: ellipsis !important;
-    max-width: 100% !important;
   }
   .invoice-print-page {
     break-before: page;
@@ -189,12 +198,30 @@ const PRINT_PAGE_HEIGHT_PX = ((210 - 12) * 96) / 25.4;
 function fitBillingStatementToPage(doc: Document) {
   const root = doc.querySelector(".billing-print-root");
   if (!(root instanceof HTMLElement)) return;
+
   root.style.zoom = "1";
+  root.style.width = "max-content";
+  root.style.maxWidth = "none";
+  root.style.overflow = "visible";
+
+  for (const el of root.querySelectorAll<HTMLElement>("span, div, td, th")) {
+    el.style.maxWidth = "none";
+    el.style.overflow = "visible";
+    if (el.style.fontSize) el.style.fontSize = "";
+  }
+
   const table = root.querySelector("table");
-  const width = Math.max(root.scrollWidth, table?.scrollWidth ?? 0, 1);
-  const height = Math.max(root.scrollHeight, table?.scrollHeight ?? 0, 1);
-  const scale = Math.min(1, PRINT_PAGE_WIDTH_PX / width, PRINT_PAGE_HEIGHT_PX / height);
-  root.style.zoom = String(Math.max(0.35, scale * 0.98));
+  if (table instanceof HTMLElement) {
+    table.style.width = "max-content";
+    table.style.maxWidth = "none";
+    table.style.tableLayout = "auto";
+  }
+
+  void root.offsetWidth;
+  const width = Math.max(root.scrollWidth, table instanceof HTMLElement ? table.scrollWidth : 0, 1);
+  const height = Math.max(root.scrollHeight, table instanceof HTMLElement ? table.scrollHeight : 0, 1);
+  const scale = Math.min(PRINT_PAGE_WIDTH_PX / width, PRINT_PAGE_HEIGHT_PX / height, 1);
+  root.style.zoom = String(Math.max(0.22, scale * 0.9));
 }
 
 function escapeHtml(value: string) {

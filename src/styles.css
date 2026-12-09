@@ -196,22 +196,27 @@
   }
 
   .billing-print-root {
-    overflow: hidden !important;
+    width: max-content !important;
+    max-width: none !important;
+    overflow: visible !important;
     page-break-inside: avoid !important;
     break-inside: avoid !important;
   }
 
   .billing-print-root table {
-    width: 100% !important;
-    table-layout: fixed !important;
+    width: max-content !important;
+    max-width: none !important;
+    table-layout: auto !important;
     page-break-inside: avoid !important;
     break-inside: avoid !important;
   }
 
   .billing-print-root th,
   .billing-print-root td {
+    min-width: max-content !important;
+    overflow: visible !important;
     vertical-align: middle !important;
-    overflow: hidden !important;
+    white-space: nowrap !important;
   }
 
   .billing-print-root .tabular-nums {
