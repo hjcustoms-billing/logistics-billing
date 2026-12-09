@@ -48,7 +48,7 @@ export function printElement(element: HTMLElement, title: string, options?: Prin
 <title>${escapeHtml(title)}</title>
 ${styles}
 <style>
-  @page { size: A4 landscape; margin: 8mm; }
+  @page { size: A4 landscape; margin: 6mm; }
   @page portrait { size: A4 portrait; margin: 8mm; }
   html, body {
     margin: 0;
@@ -62,27 +62,40 @@ ${styles}
   }
   .print\\:hidden { display: none !important; }
   .billing-print-heading { display: block !important; }
-  .billing-print-root { max-width: none !important; overflow: visible !important; }
-  .billing-print-root .rounded-2xl { border-radius: 0; }
+  .billing-print-root {
+    max-width: none !important;
+    overflow: hidden !important;
+    page-break-inside: avoid !important;
+    break-inside: avoid !important;
+  }
+  .billing-print-root .rounded-2xl { border-radius: 0; overflow: hidden !important; }
   .billing-print-root table {
     width: 100% !important;
     table-layout: fixed !important;
-    font-size: 11px !important;
+    font-size: 10px !important;
+    page-break-inside: avoid !important;
+    break-inside: avoid !important;
   }
+  .billing-print-root tr { height: auto !important; min-height: 0 !important; }
   .billing-print-root th,
   .billing-print-root td {
     min-width: 0 !important;
-    padding: 4px 5px !important;
+    max-width: 0 !important;
+    padding: 2px 4px !important;
     vertical-align: middle !important;
     white-space: nowrap !important;
-    overflow: visible !important;
-    word-break: normal !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+    word-break: keep-all !important;
     overflow-wrap: normal !important;
   }
   .billing-print-root th *,
   .billing-print-root td * {
     white-space: nowrap !important;
-    word-break: normal !important;
+    overflow: hidden !important;
+    max-width: 100% !important;
+    text-overflow: ellipsis !important;
+    word-break: keep-all !important;
     overflow-wrap: normal !important;
   }
   .invoice-print-page {
@@ -130,6 +143,7 @@ ${styles}
   const printWhenReady = () => {
     if (printed) return;
     printed = true;
+    fitBillingStatementToPage(doc);
     win.focus();
     win.print();
     window.setTimeout(() => cleanup(false), 120000);
@@ -165,6 +179,21 @@ ${styles}
 
   void waitForAssets().then(() => window.setTimeout(printWhenReady, 250));
   window.setTimeout(printWhenReady, options?.extraHtml ? 20000 : 1500);
+}
+
+/** A4 가로에서 여백을 뺀 인쇄 영역(px, 96dpi). */
+const PRINT_PAGE_WIDTH_PX = ((297 - 12) * 96) / 25.4;
+const PRINT_PAGE_HEIGHT_PX = ((210 - 12) * 96) / 25.4;
+
+function fitBillingStatementToPage(doc: Document) {
+  const root = doc.querySelector(".billing-print-root");
+  if (!(root instanceof HTMLElement)) return;
+  root.style.zoom = "1";
+  const table = root.querySelector("table");
+  const width = Math.max(root.scrollWidth, table?.scrollWidth ?? 0, 1);
+  const height = Math.max(root.scrollHeight, table?.scrollHeight ?? 0, 1);
+  const scale = Math.min(1, PRINT_PAGE_WIDTH_PX / width, PRINT_PAGE_HEIGHT_PX / height);
+  root.style.zoom = String(Math.max(0.35, scale * 0.98));
 }
 
 function escapeHtml(value: string) {

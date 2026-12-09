@@ -158,7 +158,7 @@
 @media print {
   @page {
     size: A4 landscape;
-    margin: 8mm;
+    margin: 6mm;
   }
 
   * {
@@ -196,21 +196,24 @@
   }
 
   .billing-print-root {
-    overflow: visible !important;
+    overflow: hidden !important;
+    page-break-inside: avoid !important;
+    break-inside: avoid !important;
   }
 
   .billing-print-root table {
     width: 100% !important;
     table-layout: fixed !important;
+    page-break-inside: avoid !important;
+    break-inside: avoid !important;
   }
 
   .billing-print-root th,
   .billing-print-root td {
     vertical-align: middle !important;
     white-space: nowrap !important;
-    overflow: visible !important;
-    word-break: normal !important;
-    overflow-wrap: normal !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
   }
 }
 
