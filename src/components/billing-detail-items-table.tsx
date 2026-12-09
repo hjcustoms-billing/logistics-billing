@@ -11,7 +11,6 @@ import { formatAccountNumber, formatIssueDate, formatKRW } from "@/lib/domain";
 import { formatSalesIssueDateDisplay, isSalesIssueScheduled } from "@/lib/sales-invoice";
 import { groupedSalesAmount, salesBundleKey, withConsecutiveSalesGroups } from "@/lib/sales-groups";
 import type { SalesSplit } from "@/lib/sales-splits";
-import { invoiceRemarksText } from "@/lib/invoice-remarks";
 import { cn } from "@/lib/utils";
 import { Fragment, useMemo } from "react";
 
@@ -134,7 +133,7 @@ export function BillingDetailItemsTable({
     [rows],
   );
   const showWfColumn = totals.wf > 0;
-  const detailColSpan = showWfColumn ? 12 : 11;
+  const detailColSpan = showWfColumn ? 11 : 10;
 
   return (
     <div className="rounded-2xl border bg-card">
@@ -150,10 +149,9 @@ export function BillingDetailItemsTable({
           {showWfColumn ? <col className="w-[7%]" /> : null}
           <col className="w-[6.5%]" />
           <col className="w-[8%]" />
-          <col className="w-[6%]" />
-          <col className={showWfColumn ? "w-[14%]" : "w-[15%]"} />
-          <col className="w-[7.5%]" />
-          <col className={showWfColumn ? "w-[12%]" : "w-[13%]"} />
+          <col className={showWfColumn ? "w-[18%]" : "w-[19%]"} />
+          <col className="w-[8%]" />
+          <col className={showWfColumn ? "w-[13%]" : "w-[14%]"} />
           <col className="w-[8%]" />
         </colgroup>
         <TableHeader>
@@ -180,9 +178,6 @@ export function BillingDetailItemsTable({
             </TableHead>
             <TableHead className="bg-card text-center align-middle border-b border-border">
               매입 총합계
-            </TableHead>
-            <TableHead className="bg-card text-center align-middle border-b border-border">
-              비고
             </TableHead>
             <TableHead className="bg-card text-center align-middle border-l border-muted border-b border-border">
               입금처
@@ -296,12 +291,6 @@ export function BillingDetailItemsTable({
                             >
                               {formatKRW(item.total_amount)}
                             </TableCell>
-                            <TableCell
-                              rowSpan={splitCount}
-                              className="align-middle px-1.5 text-center"
-                            >
-                              <FitOneLineText text={invoiceRemarksText(item.invoice) || "-"} />
-                            </TableCell>
                             {payeeSpan.isFirst ? (
                               <TableCell
                                 rowSpan={payeeSpan.rowSpan}
@@ -407,7 +396,6 @@ export function BillingDetailItemsTable({
               </WfColumn>
               <TableCell className="text-center tabular-nums whitespace-nowrap">{formatKRW(totals.vat)}</TableCell>
               <TableCell className="text-center tabular-nums whitespace-nowrap">{formatKRW(totals.total)}</TableCell>
-              <TableCell />
               <TableCell />
               <TableCell />
               <TableCell />
