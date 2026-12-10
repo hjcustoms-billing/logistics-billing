@@ -14,6 +14,7 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
+import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { SalesDatePicker } from "@/components/sales-date-picker";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -35,7 +36,8 @@ import {
 } from "@/lib/billing-queries";
 import type { SalesSplit } from "@/lib/sales-splits";
 import { isAdminProfile, useMyProfile } from "@/lib/user-admin-queries";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { ChevronDown, ChevronRight, Search } from "lucide-react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
 export const Route = createFileRoute("/_authenticated/admin/sales-confirm")({
@@ -48,6 +50,7 @@ function currentYearMonth() {
 }
 
 type StatusFilter = "all" | "pending" | SalesConfirmStatus;
+type GroupStatus = SalesConfirmStatus | "mixed" | null;
 
 type MonthLine = {
   id: string;
@@ -90,6 +93,104 @@ function formatSalesDate(value: string) {
   return value;
 }
 
+type ShipperClaimGroup = {
+  key: string;
+  shipperName: string;
+  salesDate: string;
+  salesAmount: number;
+  purchaseTotal: number;
+  teamNames: string[];
+  managerNames: string[];
+  lines: MonthLine[];
+  confirmableIds: string[];
+  requiredIds: string[];
+  confirmStatus: GroupStatus;
+};
+
+function salesDateKey(value: string) {
+  if (!value || isScheduledSalesDate(value) || value === "발행예정") return "발행예정";
+  return value;
+}
+
+function uniquePush(list: string[], value: string) {
+  const text = value.trim();
+  if (!text || list.includes(text)) return;
+  list.push(text);
+}
+
+function groupConfirmStatus(lines: MonthLine[]): GroupStatus {
+  const statuses = lines.filter((line) => line.confirmable).map((line) => line.confirmStatus);
+  if (statuses.length === 0) return null;
+  const first = statuses[0];
+  return statuses.every((status) => status === first) ? first : "mixed";
+}
+
+function buildShipperClaimGroups(rows: MonthLine[]): ShipperClaimGroup[] {
+  const parts: { row: MonthLine; salesDate: string; salesAmount: number; purchaseShare: number }[] = [];
+  for (const row of rows) {
+    const splits = row.salesSplits?.length ? row.salesSplits : null;
+    if (splits) {
+      const splitTotal = splits.reduce((sum, split) => sum + Number(split.amount || 0), 0);
+      splits.forEach((split, index) => {
+        const salesAmount = Number(split.amount || 0);
+        const purchaseShare =
+          splitTotal > 0 ? (row.purchaseTotal * salesAmount) / splitTotal : index === 0 ? row.purchaseTotal : 0;
+        parts.push({ row, salesDate: salesDateKey(split.issue_date), salesAmount, purchaseShare });
+      });
+    } else {
+      parts.push({
+        row,
+        salesDate: salesDateKey(row.salesDate),
+        salesAmount: row.salesAmount,
+        purchaseShare: row.purchaseTotal,
+      });
+    }
+  }
+
+  const groups = new Map<string, ShipperClaimGroup>();
+  for (const part of parts) {
+    const shipperName = part.row.shipperName || "-";
+    const key = `${shipperName}\0${part.salesDate}`;
+    let group = groups.get(key);
+    if (!group) {
+      group = {
+        key,
+        shipperName,
+        salesDate: part.salesDate,
+        salesAmount: 0,
+        purchaseTotal: 0,
+        teamNames: [],
+        managerNames: [],
+        lines: [],
+        confirmableIds: [],
+        requiredIds: [],
+        confirmStatus: null,
+      };
+      groups.set(key, group);
+    }
+    group.salesAmount += part.salesAmount;
+    group.purchaseTotal += part.purchaseShare;
+    uniquePush(group.teamNames, part.row.teamName);
+    uniquePush(group.managerNames, part.row.managerName);
+    if (!group.lines.some((line) => line.id === part.row.id)) group.lines.push(part.row);
+    if (part.row.confirmable) uniquePush(group.confirmableIds, part.row.id);
+    if (part.row.confirmable && part.row.requireSelect && !part.row.confirmStatus) {
+      uniquePush(group.requiredIds, part.row.id);
+    }
+  }
+
+  return [...groups.values()]
+    .map((group) => ({
+      ...group,
+      confirmStatus: groupConfirmStatus(group.lines),
+      lines: [...group.lines].sort(sortMonthLines),
+    }))
+    .sort(
+      (a, b) =>
+        a.shipperName.localeCompare(b.shipperName, "ko") || a.salesDate.localeCompare(b.salesDate, "ko"),
+    );
+}
+
 function sortMonthLines(a: MonthLine, b: MonthLine) {
   const aDone = a.confirmStatus ? 1 : 0;
   const bDone = b.confirmStatus ? 1 : 0;
@@ -129,6 +230,7 @@ function SalesConfirmPage() {
     status: SalesConfirmStatus | "pending";
   } | null>(null);
   const [confirmSalesDate, setConfirmSalesDate] = useState(localToday);
+  const [search, setSearch] = useState("");
 
   useEffect(() => {
     if (!profileLoading && myProfile && !isAdmin) {
@@ -249,10 +351,21 @@ function SalesConfirmPage() {
   }, [allRows]);
 
   const filteredRows = useMemo(() => {
-    if (statusFilter === "all") return allRows;
-    if (statusFilter === "pending") return allRows.filter((row) => !row.confirmStatus);
-    return allRows.filter((row) => row.confirmStatus === statusFilter);
-  }, [allRows, statusFilter]);
+    const byStatus =
+      statusFilter === "all"
+        ? allRows
+        : statusFilter === "pending"
+          ? allRows.filter((row) => !row.confirmStatus)
+          : allRows.filter((row) => row.confirmStatus === statusFilter);
+    const q = search.trim().toLowerCase();
+    if (!q) return byStatus;
+    return byStatus.filter((row) =>
+      [row.shipperName, row.teamName, row.managerName, row.supplierName, formatSalesDate(row.salesDate)]
+        .join(" ")
+        .toLowerCase()
+        .includes(q),
+    );
+  }, [allRows, statusFilter, search]);
 
   const selectionSyncKey = useMemo(
     () =>
@@ -357,7 +470,7 @@ function SalesConfirmPage() {
     <div>
       <PageHeader
         title="청구 확인"
-        description="처리 상태로 필터링하고, 여러 건을 선택한 뒤 청구 완료·청구이월·청구대상아님으로 반영합니다. 이미 처리한 건도 상태 변경·미처리 되돌리기가 가능합니다. 발행예정 미처리 건은 처리 시 항상 선택됩니다."
+        description="화주별로 매출 청구일자·청구금액·그에 해당하는 매입 금액을 맞춰 봅니다. 매출계산서와 비교한 뒤 청구 완료·청구이월·청구대상아님으로 반영하세요."
         action={
           <div className="flex flex-wrap items-end gap-3">
             <div className="space-y-1">
@@ -395,6 +508,19 @@ function SalesConfirmPage() {
                   ))}
                 </SelectContent>
               </Select>
+            </div>
+            <div className="space-y-1">
+              <Label className="text-xs text-muted-foreground whitespace-nowrap">검색</Label>
+              <div className="relative w-[240px]">
+                <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+                <Input
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder="화주·담당자·공급자 검색"
+                  className="pl-9"
+                  aria-label="청구 확인 검색"
+                />
+              </div>
             </div>
           </div>
         }
@@ -481,6 +607,12 @@ function SalesConfirmPage() {
   );
 }
 
+function statusLabel(status: GroupStatus) {
+  if (status === "mixed") return "상태 다름";
+  if (!status) return null;
+  return SALES_CONFIRM_STATUSES[status];
+}
+
 function MonthTableSection({
   rows,
   loading,
@@ -498,6 +630,8 @@ function MonthTableSection({
   onSelectedChange: (next: Set<string>) => void;
   onApply: (ids: string[], status: SalesConfirmStatus | "pending") => void;
 }) {
+  const groups = useMemo(() => buildShipperClaimGroups(rows), [rows]);
+  const [openKeys, setOpenKeys] = useState<Set<string>>(new Set());
   const confirmableIds = rows.filter((row) => row.confirmable).map((row) => row.id);
   const requiredIds = rows.filter((row) => row.confirmable && row.requireSelect && !row.confirmStatus).map((row) => row.id);
   const selectedConfirmable = confirmableIds.filter((id) => selectedIds.has(id));
@@ -505,8 +639,8 @@ function MonthTableSection({
     .filter((row) => row.confirmable && row.confirmStatus && selectedIds.has(row.id))
     .map((row) => row.id);
   const allSelected = confirmableIds.length > 0 && confirmableIds.every((id) => selectedIds.has(id));
-  const purchaseTotal = rows.reduce((sum, row) => sum + row.purchaseTotal, 0);
-  const salesTotal = rows.reduce((sum, row) => sum + row.salesAmount, 0);
+  const purchaseTotal = groups.reduce((sum, group) => sum + group.purchaseTotal, 0);
+  const salesTotal = groups.reduce((sum, group) => sum + group.salesAmount, 0);
   const busy = pendingKey !== "";
 
   function toggleAll(checked: boolean) {
@@ -514,13 +648,24 @@ function MonthTableSection({
     else onSelectedChange(new Set(requiredIds));
   }
 
-  function toggleOne(id: string, checked: boolean, locked: boolean) {
-    if (locked && !checked) return;
+  function toggleIds(ids: string[], checked: boolean, lockedIds: string[]) {
+    if (!checked && ids.every((id) => lockedIds.includes(id))) return;
     const next = new Set(selectedIds);
-    if (checked) next.add(id);
-    else next.delete(id);
+    for (const id of ids) {
+      if (checked) next.add(id);
+      else if (!lockedIds.includes(id)) next.delete(id);
+    }
     for (const requiredId of requiredIds) next.add(requiredId);
     onSelectedChange(next);
+  }
+
+  function toggleOpen(key: string) {
+    setOpenKeys((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
   }
 
   if (loading && rows.length === 0) {
@@ -534,8 +679,9 @@ function MonthTableSection({
     <section className="rounded-2xl border bg-card overflow-hidden">
       <div className="flex flex-wrap items-center justify-between gap-3 border-b px-4 py-3">
         <p className="text-sm tabular-nums text-muted-foreground">
-          {rows.length.toLocaleString("ko-KR")}건 · 선택 {selectedConfirmable.length.toLocaleString("ko-KR")}건 · 매입{" "}
-          {formatKRW(purchaseTotal)} · 청구 {formatKRW(salesTotal)}
+          화주 청구 {groups.length.toLocaleString("ko-KR")}건 · 매입 {rows.length.toLocaleString("ko-KR")}건 · 선택{" "}
+          {selectedConfirmable.length.toLocaleString("ko-KR")}건 · 청구 {formatKRW(salesTotal)} · 매입{" "}
+          {formatKRW(purchaseTotal)}
           {requiredIds.length > 0 ? ` · 발행예정 ${requiredIds.length}건 필수선택` : ""}
         </p>
         <div className="flex flex-wrap gap-2">
@@ -566,6 +712,7 @@ function MonthTableSection({
       <Table>
         <TableHeader>
           <TableRow>
+            <TableHead className="w-10" />
             <TableHead className="w-12">
               <Checkbox
                 checked={allSelected}
@@ -574,91 +721,140 @@ function MonthTableSection({
                 aria-label="전체 선택"
               />
             </TableHead>
-            <TableHead>팀</TableHead>
-            <TableHead>담당자</TableHead>
-            <TableHead>실화주</TableHead>
-            <TableHead>작성일</TableHead>
-            <TableHead>공급자</TableHead>
-            <TableHead className="text-right">매입 합계</TableHead>
-            <TableHead>매출계산서 일자</TableHead>
+            <TableHead>화주</TableHead>
+            <TableHead>매출 청구일자</TableHead>
             <TableHead className="text-right">청구금액</TableHead>
+            <TableHead className="text-right">매입 금액</TableHead>
+            <TableHead>팀 / 담당자</TableHead>
             <TableHead className="min-w-[280px]">처리</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
-          {rows.map((row) => {
-            const locked = row.confirmable && row.requireSelect && !row.confirmStatus;
-            const checked = selectedIds.has(row.id) || locked;
+          {groups.map((group) => {
+            const open = openKeys.has(group.key);
+            const lockedIds = group.requiredIds;
+            const groupChecked =
+              group.confirmableIds.length > 0 && group.confirmableIds.every((id) => selectedIds.has(id) || lockedIds.includes(id));
+            const groupLabel = statusLabel(group.confirmStatus);
             return (
-              <TableRow key={row.id} data-state={checked ? "selected" : undefined}>
-                <TableCell>
-                  <Checkbox
-                    checked={checked}
-                    disabled={!row.confirmable || busy || locked}
-                    onCheckedChange={(value) => toggleOne(row.id, value === true, locked)}
-                    aria-label={locked ? "발행예정 필수 선택" : "선택"}
-                  />
-                </TableCell>
-                <TableCell>{row.teamName || "팀 미등록"}</TableCell>
-                <TableCell>{row.managerName || "담당자 미지정"}</TableCell>
-                <TableCell className="font-medium">{row.shipperName || "-"}</TableCell>
-                <TableCell className="tabular-nums">{row.issueDate ? formatIssueDate(row.issueDate) : "-"}</TableCell>
-                <TableCell>{row.supplierName}</TableCell>
-                <TableCell className="text-right tabular-nums">{formatKRW(row.purchaseTotal)}</TableCell>
-                {row.salesSplits?.length ? (
-                  <>
-                    <TableCell className="tabular-nums">
-                      {row.salesSplits.map((split, i) => (
-                        <div key={i}>{formatSalesDate(split.issue_date)}</div>
-                      ))}
-                    </TableCell>
-                    <TableCell className="text-right tabular-nums font-medium">
-                      {row.salesSplits.map((split, i) => (
-                        <div key={i}>{split.amount != null ? formatKRW(split.amount) : "-"}</div>
-                      ))}
-                    </TableCell>
-                  </>
-                ) : (
-                  <>
-                    <TableCell className="tabular-nums">{formatSalesDate(row.salesDate)}</TableCell>
-                    <TableCell className="text-right tabular-nums font-medium">{formatKRW(row.salesAmount)}</TableCell>
-                  </>
-                )}
-                <TableCell>
-                  {row.confirmable ? (
-                    <div className="flex flex-wrap items-center gap-1">
-                      {row.confirmStatus && (
-                        <Badge variant={row.confirmStatus === "completed" ? "default" : "secondary"}>
-                          {SALES_CONFIRM_STATUSES[row.confirmStatus]}
-                        </Badge>
-                      )}
-                      {STATUS_ACTIONS.filter(({ status }) => status !== row.confirmStatus).map(({ status, label }) => (
-                        <Button
-                          key={status}
-                          size="sm"
-                          variant="outline"
-                          disabled={busy}
-                          onClick={() => onApply([row.id], status)}
-                        >
-                          {label}
-                        </Button>
-                      ))}
-                      {row.confirmStatus && (
-                        <Button
-                          size="sm"
-                          variant="secondary"
-                          disabled={busy}
-                          onClick={() => onApply([row.id], "pending")}
-                        >
-                          미처리로
-                        </Button>
-                      )}
-                    </div>
-                  ) : (
-                    <span className="text-xs text-muted-foreground">청구서 없음</span>
-                  )}
-                </TableCell>
-              </TableRow>
+              <Fragment key={group.key}>
+                <TableRow className="bg-muted/30" data-state={groupChecked ? "selected" : undefined}>
+                  <TableCell>
+                    <Button
+                      type="button"
+                      size="icon"
+                      variant="ghost"
+                      className="size-8"
+                      onClick={() => toggleOpen(group.key)}
+                      aria-label={open ? "매입 내역 접기" : "매입 내역 펼치기"}
+                    >
+                      {open ? <ChevronDown className="size-4" /> : <ChevronRight className="size-4" />}
+                    </Button>
+                  </TableCell>
+                  <TableCell>
+                    <Checkbox
+                      checked={groupChecked}
+                      disabled={group.confirmableIds.length === 0 || busy}
+                      onCheckedChange={(value) => toggleIds(group.confirmableIds, value === true, lockedIds)}
+                      aria-label={`${group.shipperName} 선택`}
+                    />
+                  </TableCell>
+                  <TableCell className="font-medium">{group.shipperName}</TableCell>
+                  <TableCell className="tabular-nums">{formatSalesDate(group.salesDate)}</TableCell>
+                  <TableCell className="text-right tabular-nums font-semibold">{formatKRW(group.salesAmount)}</TableCell>
+                  <TableCell className="text-right tabular-nums">{formatKRW(group.purchaseTotal)}</TableCell>
+                  <TableCell className="text-sm text-muted-foreground">
+                    {[group.teamNames.join(", ") || "팀 미등록", group.managerNames.join(", ") || "담당자 미지정"].join(" · ")}
+                    <span className="ml-1">· 매입 {group.lines.length}건</span>
+                  </TableCell>
+                  <TableCell>
+                    {group.confirmableIds.length > 0 ? (
+                      <div className="flex flex-wrap items-center gap-1">
+                        {groupLabel && (
+                          <Badge variant={group.confirmStatus === "completed" ? "default" : "secondary"}>{groupLabel}</Badge>
+                        )}
+                        {STATUS_ACTIONS.filter(({ status }) => status !== group.confirmStatus).map(({ status, label }) => (
+                          <Button
+                            key={status}
+                            size="sm"
+                            variant="outline"
+                            disabled={busy}
+                            onClick={() => onApply(group.confirmableIds, status)}
+                          >
+                            {label}
+                          </Button>
+                        ))}
+                        {group.confirmStatus && group.confirmStatus !== "mixed" && (
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            disabled={busy}
+                            onClick={() => onApply(group.confirmableIds, "pending")}
+                          >
+                            미처리로
+                          </Button>
+                        )}
+                      </div>
+                    ) : (
+                      <span className="text-xs text-muted-foreground">청구서 없음</span>
+                    )}
+                  </TableCell>
+                </TableRow>
+                {open
+                  ? group.lines.map((row) => {
+                      const locked = row.confirmable && row.requireSelect && !row.confirmStatus;
+                      const checked = selectedIds.has(row.id) || locked;
+                      return (
+                        <TableRow key={`${group.key}-${row.id}`} className="bg-background" data-state={checked ? "selected" : undefined}>
+                          <TableCell />
+                          <TableCell>
+                            <Checkbox
+                              checked={checked}
+                              disabled={!row.confirmable || busy || locked}
+                              onCheckedChange={(value) => toggleIds([row.id], value === true, locked ? [row.id] : [])}
+                              aria-label={locked ? "발행예정 필수 선택" : "선택"}
+                            />
+                          </TableCell>
+                          <TableCell colSpan={2} className="text-sm text-muted-foreground">
+                            {row.supplierName}
+                            <span className="ml-2 tabular-nums">
+                              {row.issueDate ? formatIssueDate(row.issueDate) : "-"}
+                            </span>
+                          </TableCell>
+                          <TableCell />
+                          <TableCell className="text-right tabular-nums text-sm">{formatKRW(row.purchaseTotal)}</TableCell>
+                          <TableCell className="text-sm text-muted-foreground">
+                            {[row.teamName || "팀 미등록", row.managerName || "담당자 미지정"].join(" · ")}
+                          </TableCell>
+                          <TableCell>
+                            {row.confirmable ? (
+                              <div className="flex flex-wrap items-center gap-1">
+                                {row.confirmStatus && (
+                                  <Badge variant={row.confirmStatus === "completed" ? "default" : "secondary"}>
+                                    {SALES_CONFIRM_STATUSES[row.confirmStatus]}
+                                  </Badge>
+                                )}
+                                {STATUS_ACTIONS.filter(({ status }) => status !== row.confirmStatus).map(({ status, label }) => (
+                                  <Button
+                                    key={status}
+                                    size="sm"
+                                    variant="outline"
+                                    disabled={busy}
+                                    onClick={() => onApply([row.id], status)}
+                                  >
+                                    {label}
+                                  </Button>
+                                ))}
+                              </div>
+                            ) : (
+                              <span className="text-xs text-muted-foreground">청구서 없음</span>
+                            )}
+                          </TableCell>
+                        </TableRow>
+                      );
+                    })
+                  : null}
+              </Fragment>
             );
           })}
         </TableBody>
