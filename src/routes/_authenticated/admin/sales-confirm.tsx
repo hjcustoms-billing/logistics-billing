@@ -157,7 +157,8 @@ function buildShipperClaimGroups(rows: MonthLine[], salesMonth?: string): Shippe
     const splits = row.salesSplits?.length ? row.salesSplits : null;
     if (splits) {
       const splitTotal = splits.reduce((sum, split) => sum + Number(split.amount || 0), 0);
-      splits.forEach((split, index) => {
+      for (let index = 0; index < splits.length; index++) {
+        const split = splits[index];
         const salesAmount = Number(split.amount || 0);
         const purchaseShare =
           splitTotal > 0 ? (row.purchaseTotal * salesAmount) / splitTotal : index === 0 ? row.purchaseTotal : 0;
@@ -165,7 +166,7 @@ function buildShipperClaimGroups(rows: MonthLine[], salesMonth?: string): Shippe
           row.statusDerived && isScheduledClaimDate(split.issue_date) ? "청구 예정" : salesDateKey(split.issue_date);
         if (salesMonth && (!hasRealSalesDate(splitDate) || splitDate.slice(0, 7) !== salesMonth)) continue;
         parts.push({ row, salesDate: splitDate, salesAmount, purchaseShare });
-      });
+      }
     } else {
       const date = salesDateKey(row.salesDate);
       if (salesMonth && (!hasRealSalesDate(date) || date.slice(0, 7) !== salesMonth)) continue;
