@@ -195,20 +195,28 @@
     animation: none !important;
   }
 
-  .billing-print-root {
-    width: max-content !important;
-    max-width: none !important;
-    overflow: visible !important;
+  .billing-print-heading {
+    page-break-after: avoid !important;
+    break-after: avoid !important;
+  }
+
+  .billing-print-scale {
     page-break-inside: avoid !important;
     break-inside: avoid !important;
+  }
+
+  .billing-print-root {
+    overflow: visible !important;
   }
 
   .billing-print-root table {
     width: max-content !important;
     max-width: none !important;
     table-layout: auto !important;
-    page-break-inside: avoid !important;
-    break-inside: avoid !important;
+    page-break-before: avoid !important;
+    break-before: avoid !important;
+    page-break-inside: auto !important;
+    break-inside: auto !important;
   }
 
   .billing-print-root th,

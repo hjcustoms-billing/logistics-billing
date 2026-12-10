@@ -104,7 +104,7 @@ export function BillingDetailDialog({
         {loading || !detail ? (
           <p className="py-8 text-center text-muted-foreground">불러오는 중...</p>
         ) : (
-          <div ref={printRootRef} className="billing-print-root space-y-6">
+          <div ref={printRootRef} className="billing-print-root space-y-6 print:space-y-2">
             <div className="billing-print-heading mb-4 hidden print:block">
               <h1 className="text-xl font-bold tracking-tight">물류비용 청구서</h1>
               <p className="mt-2 text-sm">

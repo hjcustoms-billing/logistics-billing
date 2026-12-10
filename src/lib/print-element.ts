@@ -52,9 +52,6 @@ ${styles}
   @page portrait { size: A4 portrait; margin: 8mm; }
   html, body {
     margin: 0;
-    width: max-content;
-    max-width: none;
-    overflow: visible;
     background: #fff !important;
     color: #111 !important;
     color-scheme: light only;
@@ -64,22 +61,37 @@ ${styles}
     print-color-adjust: exact !important;
   }
   .print\\:hidden { display: none !important; }
-  .billing-print-heading { display: block !important; }
-  .billing-print-root {
-    width: max-content !important;
-    max-width: none !important;
-    overflow: visible !important;
+  .billing-print-heading {
+    display: block !important;
+    margin: 0 0 8px !important;
+    page-break-after: avoid !important;
+    break-after: avoid !important;
+  }
+  .billing-print-scale {
     page-break-inside: avoid !important;
     break-inside: avoid !important;
   }
-  .billing-print-root .rounded-2xl { border-radius: 0; overflow: visible !important; }
+  .billing-print-root {
+    overflow: visible !important;
+  }
+  .billing-print-root.space-y-6 > :not([hidden]) ~ * {
+    margin-top: 8px !important;
+  }
+  .billing-print-root .rounded-2xl {
+    border-radius: 0;
+    overflow: visible !important;
+    page-break-before: avoid !important;
+    break-before: avoid !important;
+  }
   .billing-print-root table {
     width: max-content !important;
     max-width: none !important;
     table-layout: auto !important;
     font-size: 11px !important;
-    page-break-inside: avoid !important;
-    break-inside: avoid !important;
+    page-break-before: avoid !important;
+    break-before: avoid !important;
+    page-break-inside: auto !important;
+    break-inside: auto !important;
   }
   .billing-print-root col { width: auto !important; }
   .billing-print-root tr { height: auto !important; min-height: 0 !important; }
@@ -200,6 +212,7 @@ function fitBillingStatementToPage(doc: Document) {
   if (!(root instanceof HTMLElement)) return;
 
   root.style.zoom = "1";
+  root.style.transform = "none";
   root.style.width = "max-content";
   root.style.maxWidth = "none";
   root.style.overflow = "visible";
@@ -220,8 +233,32 @@ function fitBillingStatementToPage(doc: Document) {
   void root.offsetWidth;
   const width = Math.max(root.scrollWidth, table instanceof HTMLElement ? table.scrollWidth : 0, 1);
   const height = Math.max(root.scrollHeight, table instanceof HTMLElement ? table.scrollHeight : 0, 1);
-  const scale = Math.min(PRINT_PAGE_WIDTH_PX / width, PRINT_PAGE_HEIGHT_PX / height, 1);
-  root.style.zoom = String(Math.max(0.22, scale * 0.9));
+  const scale = Math.max(0.22, Math.min(PRINT_PAGE_WIDTH_PX / width, PRINT_PAGE_HEIGHT_PX / height, 1) * 0.92);
+  const scaledWidth = Math.ceil(width * scale);
+  const scaledHeight = Math.ceil(height * scale);
+
+  let wrap = root.parentElement;
+  if (!wrap?.classList.contains("billing-print-scale")) {
+    wrap = doc.createElement("div");
+    wrap.className = "billing-print-scale";
+    root.replaceWith(wrap);
+    wrap.appendChild(root);
+  }
+  wrap.style.width = `${scaledWidth}px`;
+  wrap.style.height = `${scaledHeight}px`;
+  wrap.style.overflow = "hidden";
+  wrap.style.pageBreakInside = "avoid";
+  wrap.style.breakInside = "avoid";
+
+  root.style.transformOrigin = "top left";
+  root.style.transform = `scale(${scale})`;
+  root.style.width = `${width}px`;
+
+  doc.documentElement.style.width = `${scaledWidth}px`;
+  doc.body.style.width = `${scaledWidth}px`;
+  doc.body.style.height = `${scaledHeight}px`;
+  doc.body.style.margin = "0";
+  doc.body.style.overflow = "hidden";
 }
 
 function escapeHtml(value: string) {
