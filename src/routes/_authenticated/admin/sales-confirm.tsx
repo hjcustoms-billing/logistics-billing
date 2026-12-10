@@ -66,6 +66,7 @@ type MonthLine = {
   confirmable: boolean;
   requireSelect: boolean;
   confirmStatus: SalesConfirmStatus | null;
+  statusDerived?: boolean;
 };
 
 const STATUS_ACTIONS: { status: SalesConfirmStatus; label: string }[] = [
@@ -86,8 +87,13 @@ function hasRealSalesDate(value: string) {
   return /^\d{4}-\d{2}-\d{2}$/.test(value);
 }
 
+function isScheduledClaimDate(value: string) {
+  return !value || isScheduledSalesDate(value) || value === "발행예정" || value === "청구 예정";
+}
+
 function formatSalesDate(value: string) {
   if (!value) return "-";
+  if (value === "청구 예정") return "청구 예정";
   if (isScheduledSalesDate(value) || value === "발행예정") return "발행예정";
   if (hasRealSalesDate(value)) return formatIssueDate(value);
   return value;
@@ -108,6 +114,7 @@ type ShipperClaimGroup = {
 };
 
 function salesDateKey(value: string) {
+  if (value === "청구 예정") return "청구 예정";
   if (!value || isScheduledSalesDate(value) || value === "발행예정") return "발행예정";
   return value;
 }
@@ -135,7 +142,9 @@ function buildShipperClaimGroups(rows: MonthLine[]): ShipperClaimGroup[] {
         const salesAmount = Number(split.amount || 0);
         const purchaseShare =
           splitTotal > 0 ? (row.purchaseTotal * salesAmount) / splitTotal : index === 0 ? row.purchaseTotal : 0;
-        parts.push({ row, salesDate: salesDateKey(split.issue_date), salesAmount, purchaseShare });
+        const splitDate =
+          row.statusDerived && isScheduledClaimDate(split.issue_date) ? "청구 예정" : salesDateKey(split.issue_date);
+        parts.push({ row, salesDate: splitDate, salesAmount, purchaseShare });
       });
     } else {
       parts.push({
@@ -275,11 +284,14 @@ function SalesConfirmPage() {
   }, [month, monthOptions]);
 
   const allRows = useMemo(() => {
+    const thisMonth = month === currentYearMonth();
     const billingPending = confirmLines
       .filter((line) => !isSalesConfirmResolved(line) && line.purchaseIssueDate.slice(0, 7) === month)
       .filter((line) => isScheduledSalesDate(line.salesDate) || !line.salesDate || (hasRealSalesDate(line.salesDate) && line.salesAmount > 0))
       .map((line) => {
-        const salesDate = line.salesDate || "발행예정";
+        const scheduled = isScheduledClaimDate(line.salesDate);
+        const asPlanned = thisMonth && scheduled;
+        const salesDate = asPlanned ? "청구 예정" : line.salesDate || "발행예정";
         return {
           id: line.id,
           teamName: line.teamName,
@@ -292,8 +304,9 @@ function SalesConfirmPage() {
           salesAmount: line.salesAmount,
           salesSplits: line.salesSplits,
           confirmable: true,
-          requireSelect: !hasRealSalesDate(salesDate),
-          confirmStatus: null as SalesConfirmStatus | null,
+          requireSelect: scheduled && !asPlanned,
+          confirmStatus: asPlanned ? ("carried_over" as SalesConfirmStatus) : null,
+          statusDerived: asPlanned,
         };
       });
 
@@ -455,7 +468,7 @@ function SalesConfirmPage() {
     confirmTarget?.status === "completed" &&
     confirmTarget.ids.some((id) => {
       const row = allRows.find((line) => line.id === id);
-      return row ? isScheduledSalesDate(row.salesDate) || !hasRealSalesDate(row.salesDate) : false;
+      return row ? isScheduledClaimDate(row.salesDate) : false;
     });
 
   if (profileLoading || !isAdmin) {
@@ -470,7 +483,7 @@ function SalesConfirmPage() {
     <div>
       <PageHeader
         title="청구 확인"
-        description="화주별로 매출 청구일자·청구금액·그에 해당하는 매입 금액을 맞춰 봅니다. 매출계산서와 비교한 뒤 청구 완료·청구 예정·청구대상아님으로 반영하세요."
+        description="화주별로 매출 청구일자·청구금액·그에 해당하는 매입 금액을 맞춰 봅니다. 당월 발행예정은 청구 예정으로 봅니다. 매출계산서와 비교한 뒤 청구 완료·청구 예정·청구대상아님으로 반영하세요."
         action={
           <div className="flex flex-wrap items-end gap-3">
             <div className="space-y-1">
@@ -636,7 +649,7 @@ function MonthTableSection({
   const requiredIds = rows.filter((row) => row.confirmable && row.requireSelect && !row.confirmStatus).map((row) => row.id);
   const selectedConfirmable = confirmableIds.filter((id) => selectedIds.has(id));
   const selectedProcessed = rows
-    .filter((row) => row.confirmable && row.confirmStatus && selectedIds.has(row.id))
+    .filter((row) => row.confirmable && row.confirmStatus && !row.statusDerived && selectedIds.has(row.id))
     .map((row) => row.id);
   const allSelected = confirmableIds.length > 0 && confirmableIds.every((id) => selectedIds.has(id));
   const purchaseTotal = groups.reduce((sum, group) => sum + group.purchaseTotal, 0);
@@ -736,6 +749,7 @@ function MonthTableSection({
             const groupChecked =
               group.confirmableIds.length > 0 && group.confirmableIds.every((id) => selectedIds.has(id) || lockedIds.includes(id));
             const groupLabel = statusLabel(group.confirmStatus);
+            const canRevert = group.lines.some((line) => line.confirmable && line.confirmStatus && !line.statusDerived);
             return (
               <Fragment key={group.key}>
                 <TableRow className="bg-muted/30" data-state={groupChecked ? "selected" : undefined}>
@@ -784,7 +798,7 @@ function MonthTableSection({
                             {label}
                           </Button>
                         ))}
-                        {group.confirmStatus && group.confirmStatus !== "mixed" && (
+                        {canRevert && group.confirmStatus && group.confirmStatus !== "mixed" && (
                           <Button
                             size="sm"
                             variant="secondary"
