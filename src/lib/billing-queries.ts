@@ -851,7 +851,7 @@ export async function exportBillingExcelById(id: string) {
 
 export const SALES_CONFIRM_STATUSES = {
   completed: "청구 완료",
-  carried_over: "청구이월",
+  carried_over: "청구 예정",
   not_applicable: "청구대상아님",
 } as const;
 

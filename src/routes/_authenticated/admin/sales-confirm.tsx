@@ -470,7 +470,7 @@ function SalesConfirmPage() {
     <div>
       <PageHeader
         title="청구 확인"
-        description="화주별로 매출 청구일자·청구금액·그에 해당하는 매입 금액을 맞춰 봅니다. 매출계산서와 비교한 뒤 청구 완료·청구이월·청구대상아님으로 반영하세요."
+        description="화주별로 매출 청구일자·청구금액·그에 해당하는 매입 금액을 맞춰 봅니다. 매출계산서와 비교한 뒤 청구 완료·청구 예정·청구대상아님으로 반영하세요."
         action={
           <div className="flex flex-wrap items-end gap-3">
             <div className="space-y-1">
