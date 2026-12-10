@@ -50,7 +50,6 @@ function currentYearMonth() {
 }
 
 type StatusFilter = "all" | "pending" | SalesConfirmStatus;
-type MonthBasis = "purchase" | "sales";
 type GroupStatus = SalesConfirmStatus | "mixed" | null;
 
 type MonthLine = {
@@ -68,6 +67,7 @@ type MonthLine = {
   requireSelect: boolean;
   confirmStatus: SalesConfirmStatus | null;
   statusDerived?: boolean;
+  fromPriorMonth?: boolean;
 };
 
 const STATUS_ACTIONS: { status: SalesConfirmStatus; label: string }[] = [
@@ -108,34 +108,38 @@ type ShipperClaimGroup = {
   purchaseTotal: number;
   teamNames: string[];
   managerNames: string[];
-  purchaseMonths: string[];
+  fromPriorMonth: boolean;
   lines: MonthLine[];
   confirmableIds: string[];
   requiredIds: string[];
   confirmStatus: GroupStatus;
 };
 
+function realSalesMonths(line: { salesDate: string; salesSplits?: SalesSplit[] | null }) {
+  const dates = line.salesSplits?.length ? line.salesSplits.map((split) => split.issue_date) : [line.salesDate];
+  return dates.filter((value) => /^\d{4}-\d{2}-\d{2}$/.test(value)).map((value) => value.slice(0, 7));
+}
+
+function belongsToMonth(
+  line: { purchaseIssueDate: string; salesDate: string; salesSplits?: SalesSplit[] | null },
+  month: string,
+) {
+  if (line.purchaseIssueDate.slice(0, 7) === month) return true;
+  return realSalesMonths(line).includes(month);
+}
+
+function isPriorUnbilledBilledInMonth(
+  line: { purchaseIssueDate: string; salesDate: string; salesSplits?: SalesSplit[] | null },
+  month: string,
+) {
+  const purchaseMonth = line.purchaseIssueDate.slice(0, 7);
+  return !!purchaseMonth && purchaseMonth < month && realSalesMonths(line).includes(month);
+}
+
 function salesDateKey(value: string) {
   if (value === "청구 예정") return "청구 예정";
   if (!value || isScheduledSalesDate(value) || value === "발행예정") return "발행예정";
   return value;
-}
-
-function salesMonthsOf(line: { salesDate: string; salesSplits?: SalesSplit[] | null }) {
-  if (line.salesSplits?.length) {
-    return [...new Set(line.salesSplits.map((split) => split.issue_date?.slice(0, 7) ?? "").filter((value) => /^\d{4}-\d{2}$/.test(value)))];
-  }
-  if (hasRealSalesDate(line.salesDate)) return [line.salesDate.slice(0, 7)];
-  return [];
-}
-
-function matchesConfirmMonth(
-  line: { purchaseIssueDate?: string; issueDate?: string; salesDate: string; salesSplits?: SalesSplit[] | null },
-  month: string,
-  basis: MonthBasis,
-) {
-  if (basis === "purchase") return (line.purchaseIssueDate || line.issueDate || "").slice(0, 7) === month;
-  return salesMonthsOf(line).includes(month);
 }
 
 function uniquePush(list: string[], value: string) {
@@ -151,28 +155,24 @@ function groupConfirmStatus(lines: MonthLine[]): GroupStatus {
   return statuses.every((status) => status === first) ? first : "mixed";
 }
 
-function buildShipperClaimGroups(rows: MonthLine[], salesMonth?: string): ShipperClaimGroup[] {
+function buildShipperClaimGroups(rows: MonthLine[]): ShipperClaimGroup[] {
   const parts: { row: MonthLine; salesDate: string; salesAmount: number; purchaseShare: number }[] = [];
   for (const row of rows) {
     const splits = row.salesSplits?.length ? row.salesSplits : null;
     if (splits) {
       const splitTotal = splits.reduce((sum, split) => sum + Number(split.amount || 0), 0);
-      for (let index = 0; index < splits.length; index++) {
-        const split = splits[index];
+      splits.forEach((split, index) => {
         const salesAmount = Number(split.amount || 0);
         const purchaseShare =
           splitTotal > 0 ? (row.purchaseTotal * salesAmount) / splitTotal : index === 0 ? row.purchaseTotal : 0;
         const splitDate =
           row.statusDerived && isScheduledClaimDate(split.issue_date) ? "청구 예정" : salesDateKey(split.issue_date);
-        if (salesMonth && (!hasRealSalesDate(splitDate) || splitDate.slice(0, 7) !== salesMonth)) continue;
         parts.push({ row, salesDate: splitDate, salesAmount, purchaseShare });
-      }
+      });
     } else {
-      const date = salesDateKey(row.salesDate);
-      if (salesMonth && (!hasRealSalesDate(date) || date.slice(0, 7) !== salesMonth)) continue;
       parts.push({
         row,
-        salesDate: date,
+        salesDate: salesDateKey(row.salesDate),
         salesAmount: row.salesAmount,
         purchaseShare: row.purchaseTotal,
       });
@@ -193,7 +193,7 @@ function buildShipperClaimGroups(rows: MonthLine[], salesMonth?: string): Shippe
         purchaseTotal: 0,
         teamNames: [],
         managerNames: [],
-        purchaseMonths: [],
+        fromPriorMonth: false,
         lines: [],
         confirmableIds: [],
         requiredIds: [],
@@ -205,7 +205,7 @@ function buildShipperClaimGroups(rows: MonthLine[], salesMonth?: string): Shippe
     group.purchaseTotal += part.purchaseShare;
     uniquePush(group.teamNames, part.row.teamName);
     uniquePush(group.managerNames, part.row.managerName);
-    uniquePush(group.purchaseMonths, part.row.issueDate.slice(0, 7));
+    if (part.row.fromPriorMonth) group.fromPriorMonth = true;
     if (!group.lines.some((line) => line.id === part.row.id)) group.lines.push(part.row);
     if (part.row.confirmable) uniquePush(group.confirmableIds, part.row.id);
     if (part.row.confirmable && part.row.requireSelect && !part.row.confirmStatus) {
@@ -265,7 +265,6 @@ function SalesConfirmPage() {
   } | null>(null);
   const [confirmSalesDate, setConfirmSalesDate] = useState(localToday);
   const [search, setSearch] = useState("");
-  const [monthBasis, setMonthBasis] = useState<MonthBasis>("sales");
 
   useEffect(() => {
     if (!profileLoading && myProfile && !isAdmin) {
@@ -295,13 +294,9 @@ function SalesConfirmPage() {
     const months = [currentYearMonth()];
     for (const line of confirmLines) {
       if (line.purchaseIssueDate) months.push(line.purchaseIssueDate);
-      months.push(...salesMonthsOf(line));
+      months.push(...realSalesMonths(line));
     }
-    for (const line of plannedLines) {
-      if (line.issueDate) months.push(line.issueDate);
-      const planned = line.note.match(/^\d{4}-\d{2}/)?.[0];
-      if (planned) months.push(planned);
-    }
+    for (const line of plannedLines) if (line.issueDate) months.push(line.issueDate);
     return listBillingMonthsFromPast(months, billingMonthCutoffs, previousMonthYm(currentYearMonth()), currentYearMonth());
   }, [confirmLines, plannedLines, billingMonthCutoffs]);
 
@@ -319,11 +314,11 @@ function SalesConfirmPage() {
   const allRows = useMemo(() => {
     const thisMonth = month === currentYearMonth();
     const billingPending = confirmLines
-      .filter((line) => !isSalesConfirmResolved(line) && matchesConfirmMonth(line, month, monthBasis))
+      .filter((line) => !isSalesConfirmResolved(line) && belongsToMonth(line, month))
       .filter((line) => isScheduledSalesDate(line.salesDate) || !line.salesDate || (hasRealSalesDate(line.salesDate) && line.salesAmount > 0))
       .map((line) => {
         const scheduled = isScheduledClaimDate(line.salesDate);
-        const asPlanned = monthBasis === "purchase" && thisMonth && scheduled;
+        const asPlanned = thisMonth && scheduled && line.purchaseIssueDate.slice(0, 7) === month;
         const salesDate = asPlanned ? "청구 예정" : line.salesDate || "발행예정";
         return {
           id: line.id,
@@ -340,11 +335,12 @@ function SalesConfirmPage() {
           requireSelect: scheduled && !asPlanned,
           confirmStatus: asPlanned ? ("carried_over" as SalesConfirmStatus) : null,
           statusDerived: asPlanned,
+          fromPriorMonth: isPriorUnbilledBilledInMonth(line, month),
         };
       });
 
     const billingProcessed = confirmLines
-      .filter((line) => isSalesConfirmResolved(line) && matchesConfirmMonth(line, month, monthBasis))
+      .filter((line) => isSalesConfirmResolved(line) && belongsToMonth(line, month))
       .map((line) => ({
         id: line.id,
         teamName: line.teamName,
@@ -359,14 +355,11 @@ function SalesConfirmPage() {
         confirmable: true,
         requireSelect: false,
         confirmStatus: line.confirmStatus,
+        fromPriorMonth: isPriorUnbilledBilledInMonth(line, month),
       }));
 
     const unbilled = plannedLines
-      .filter((line) =>
-        monthBasis === "purchase"
-          ? line.issueDate.slice(0, 7) === month
-          : (line.note.match(/^\d{4}-\d{2}/)?.[0] ?? "") === month,
-      )
+      .filter((line) => line.issueDate.slice(0, 7) === month)
       .map((line) => ({
         id: line.id,
         teamName: line.teamName,
@@ -383,7 +376,7 @@ function SalesConfirmPage() {
       }));
 
     return [...billingPending, ...billingProcessed, ...unbilled].sort(sortMonthLines);
-  }, [confirmLines, plannedLines, month, monthBasis]);
+  }, [confirmLines, plannedLines, month]);
 
   const filterCounts = useMemo(() => {
     const counts: Record<StatusFilter, number> = {
@@ -520,25 +513,11 @@ function SalesConfirmPage() {
     <div>
       <PageHeader
         title="청구 확인"
-        description="매출 청구일 기준으로 보면, 전월 미청구를 당월 매출계산서로 청구한 건도 확인할 수 있습니다. 당월 발행예정은 매입계산서 기준에서 청구 예정으로 봅니다."
+        description="화주별로 매출 청구일자·청구금액·그에 해당하는 매입 금액을 맞춰 봅니다. 전월 미청구를 이 달에 매출 청구한 건도 함께 보입니다. 당월 발행예정은 청구 예정으로 봅니다."
         action={
           <div className="flex flex-wrap items-end gap-3">
             <div className="space-y-1">
-              <Label className="text-xs text-muted-foreground whitespace-nowrap">월 기준</Label>
-              <Select value={monthBasis} onValueChange={(value) => setMonthBasis(value as MonthBasis)}>
-                <SelectTrigger className="w-[160px]">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="sales">매출 청구일</SelectItem>
-                  <SelectItem value="purchase">매입계산서</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="space-y-1">
-              <Label className="text-xs text-muted-foreground whitespace-nowrap">
-                {monthBasis === "sales" ? "기준월(매출 청구일)" : "기준월(매입계산서)"}
-              </Label>
+              <Label className="text-xs text-muted-foreground whitespace-nowrap">기준월(매입·매출 청구)</Label>
               <Select
                 value={month}
                 onValueChange={(value) => {
@@ -607,7 +586,6 @@ function SalesConfirmPage() {
         rows={filteredRows}
         loading={confirmFetching || plannedFetching}
         emptyText={`${formatYearMonth(month)} · ${FILTER_OPTIONS.find((option) => option.value === statusFilter)?.label ?? "선택"} 건이 없습니다.`}
-        salesMonth={monthBasis === "sales" ? month : undefined}
         selectedIds={selectedIds}
         pendingKey={pendingKey}
         onSelectedChange={setSelectedIds}
@@ -682,7 +660,6 @@ function MonthTableSection({
   rows,
   loading,
   emptyText,
-  salesMonth,
   selectedIds,
   pendingKey,
   onSelectedChange,
@@ -691,13 +668,12 @@ function MonthTableSection({
   rows: MonthLine[];
   loading: boolean;
   emptyText: string;
-  salesMonth?: string;
   selectedIds: Set<string>;
   pendingKey: string;
   onSelectedChange: (next: Set<string>) => void;
   onApply: (ids: string[], status: SalesConfirmStatus | "pending") => void;
 }) {
-  const groups = useMemo(() => buildShipperClaimGroups(rows, salesMonth), [rows, salesMonth]);
+  const groups = useMemo(() => buildShipperClaimGroups(rows), [rows]);
   const [openKeys, setOpenKeys] = useState<Set<string>>(new Set());
   const confirmableIds = rows.filter((row) => row.confirmable).map((row) => row.id);
   const requiredIds = rows.filter((row) => row.confirmable && row.requireSelect && !row.confirmStatus).map((row) => row.id);
@@ -792,7 +768,6 @@ function MonthTableSection({
             <TableHead>매출 청구일자</TableHead>
             <TableHead className="text-right">청구금액</TableHead>
             <TableHead className="text-right">매입 금액</TableHead>
-            <TableHead>매입월</TableHead>
             <TableHead>팀 / 담당자</TableHead>
             <TableHead className="min-w-[280px]">처리</TableHead>
           </TableRow>
@@ -828,13 +803,15 @@ function MonthTableSection({
                       aria-label={`${group.shipperName} 선택`}
                     />
                   </TableCell>
-                  <TableCell className="font-medium">{group.shipperName}</TableCell>
+                  <TableCell className="font-medium">
+                    <span className="inline-flex flex-wrap items-center gap-1.5">
+                      {group.shipperName}
+                      {group.fromPriorMonth ? <Badge variant="outline">전월 미청구</Badge> : null}
+                    </span>
+                  </TableCell>
                   <TableCell className="tabular-nums">{formatSalesDate(group.salesDate)}</TableCell>
                   <TableCell className="text-right tabular-nums font-semibold">{formatKRW(group.salesAmount)}</TableCell>
                   <TableCell className="text-right tabular-nums">{formatKRW(group.purchaseTotal)}</TableCell>
-                  <TableCell className="tabular-nums text-sm text-muted-foreground">
-                    {group.purchaseMonths.filter(Boolean).map((value) => formatYearMonth(value)).join(", ") || "-"}
-                  </TableCell>
                   <TableCell className="text-sm text-muted-foreground">
                     {[group.teamNames.join(", ") || "팀 미등록", group.managerNames.join(", ") || "담당자 미지정"].join(" · ")}
                     <span className="ml-1">· 매입 {group.lines.length}건</span>
@@ -892,12 +869,14 @@ function MonthTableSection({
                             <span className="ml-2 tabular-nums">
                               {row.issueDate ? formatIssueDate(row.issueDate) : "-"}
                             </span>
+                            {row.fromPriorMonth ? (
+                              <Badge variant="outline" className="ml-2">
+                                전월 미청구
+                              </Badge>
+                            ) : null}
                           </TableCell>
                           <TableCell />
                           <TableCell className="text-right tabular-nums text-sm">{formatKRW(row.purchaseTotal)}</TableCell>
-                          <TableCell className="tabular-nums text-sm text-muted-foreground">
-                            {row.issueDate ? formatYearMonth(row.issueDate) : "-"}
-                          </TableCell>
                           <TableCell className="text-sm text-muted-foreground">
                             {[row.teamName || "팀 미등록", row.managerName || "담당자 미지정"].join(" · ")}
                           </TableCell>
