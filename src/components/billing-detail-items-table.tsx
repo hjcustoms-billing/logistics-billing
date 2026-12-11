@@ -9,7 +9,7 @@ import { WfColumn, WfCostAmount, WfCostColumnLabel, WF_COST_TEXT_CLASS } from "@
 import { BILLING_SALES_COLUMNS_SETUP_HINT } from "@/lib/errors";
 import { formatAccountNumber, formatIssueDate, formatKRW } from "@/lib/domain";
 import { formatSalesIssueDateDisplay, isSalesIssueScheduled } from "@/lib/sales-invoice";
-import { groupedSalesAmount, salesBundleKey, withConsecutiveSalesGroups } from "@/lib/sales-groups";
+import { groupedSalesAmount, representativeSalesParts, salesBundleKey, withConsecutiveSalesGroups } from "@/lib/sales-groups";
 import type { SalesSplit } from "@/lib/sales-splits";
 import { cn } from "@/lib/utils";
 import { Fragment, useMemo } from "react";
@@ -208,6 +208,9 @@ export function BillingDetailItemsTable({
           ) : (
             rows.map(({ item, group }, idx) => {
               const bundled = !!group;
+              const bundleParts = group
+                ? representativeSalesParts(group.members, salesPartsOf)
+                : [];
               const parts = bundled ? [] : salesPartsOf(item);
               const splitCount = Math.max(1, parts.length);
               const pendingScheduled = isPendingScheduledSales(item);
@@ -301,7 +304,46 @@ export function BillingDetailItemsTable({
                             ) : null}
                           </>
                         ) : null}
-                        {group && !group.isFirst ? null : bundled ? (
+                        {group && !group.isFirst ? null : bundled && bundleParts.length >= 2 ? (
+                          <>
+                            <TableCell
+                              rowSpan={group?.rowSpan}
+                              className="min-w-[7.5rem] align-middle px-1.5 border-l border-border bg-amber-50/80 text-center tabular-nums whitespace-nowrap dark:bg-amber-950/25"
+                            >
+                              <div className="flex flex-col">
+                                {bundleParts.map((part, partIndex) => (
+                                  <div
+                                    key={`${item.id}-date-${partIndex}`}
+                                    className={cn("py-0.5", partIndex > 0 && "border-t border-border")}
+                                  >
+                                    <SalesDateLabel date={part.issue_date} pending={pendingScheduled} />
+                                  </div>
+                                ))}
+                              </div>
+                            </TableCell>
+                            <TableCell
+                              rowSpan={group?.rowSpan}
+                              className="align-middle px-1.5 bg-amber-50/80 text-center break-words leading-tight dark:bg-amber-950/25"
+                            >
+                              {recipient}
+                            </TableCell>
+                            <TableCell
+                              rowSpan={group?.rowSpan}
+                              className="align-middle px-1.5 bg-amber-50/80 text-center tabular-nums whitespace-nowrap dark:bg-amber-950/25"
+                            >
+                              <div className="flex flex-col">
+                                {bundleParts.map((part, partIndex) => (
+                                  <div
+                                    key={`${item.id}-amt-${partIndex}`}
+                                    className={cn("py-0.5", partIndex > 0 && "border-t border-border")}
+                                  >
+                                    {part.amount != null && part.amount > 0 ? formatKRW(part.amount) : "-"}
+                                  </div>
+                                ))}
+                              </div>
+                            </TableCell>
+                          </>
+                        ) : bundled ? (
                           <>
                             <TableCell
                               rowSpan={group?.rowSpan}

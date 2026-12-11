@@ -5,6 +5,7 @@ import {
   type ComposeLineDraft,
   type FireInsuranceItemDraft,
 } from "@/lib/billing-compose-draft";
+import { salesDatesKey } from "@/lib/sales-groups";
 import { fetchSalesSplitsByItemIds, type SalesSplit } from "@/lib/sales-splits";
 import { createClientId } from "@/lib/utils";
 import { WF_COST_LABEL } from "@/lib/wf-cost";
@@ -65,9 +66,8 @@ function rebuildSalesBillingGroups(items: ReopenItemRow[]) {
 }
 
 function salesGroupKey(item: ReopenItemRow) {
-  const date = item.sales_invoice_issue_date ?? "";
-  if (!date || !item.purchase_invoice_id || item.sales_splits?.length) return "";
-  return date;
+  if (!item.purchase_invoice_id) return "";
+  return salesDatesKey(item.sales_splits, item.sales_invoice_issue_date);
 }
 
 const ITEM_SELECT = `

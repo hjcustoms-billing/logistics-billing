@@ -164,7 +164,7 @@ function buildShipperClaimGroups(rows: MonthLine[]): ShipperClaimGroup[] {
       splits.forEach((split, index) => {
         const salesAmount = Number(split.amount || 0);
         const purchaseShare =
-          splitTotal > 0 ? (row.purchaseTotal * salesAmount) / splitTotal : index === 0 ? row.purchaseTotal : 0;
+          splitTotal > 0 ? (row.purchaseTotal * salesAmount) / splitTotal : row.purchaseTotal;
         const splitDate =
           row.statusDerived && isScheduledClaimDate(split.issue_date) ? "청구 예정" : salesDateKey(split.issue_date);
         parts.push({ row, salesDate: splitDate, salesAmount, purchaseShare });

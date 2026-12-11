@@ -117,6 +117,7 @@ import {
 } from "@/lib/purchase-invoice-insert";
 import { fetchMyPendingScheduledSales } from "@/lib/billing-queries";
 import { invoiceRemarksText, withRemarksInOcrRaw } from "@/lib/invoice-remarks";
+import { representativeSalesParts } from "@/lib/sales-groups";
 import {
   aggregateSalesSplits,
   isMissingSalesSplitsColumn,
@@ -2100,30 +2101,60 @@ function BillingComposePage() {
     setEditingSalesSplit(null);
   }
 
-  function writeSalesPartsToEntry(entryId: string, parts: SalesSplit[]) {
-    setSalesBillingGroups((prev) => {
-      if (!prev[entryId]) return prev;
-      const next = { ...prev };
-      delete next[entryId];
-      return next;
-    });
+  function salesMemberIds(entryId: string) {
+    const groupId = salesBillingGroups[entryId];
+    if (!groupId) return [entryId];
+    const ids = payeeStepEntries.filter((entry) => salesBillingGroups[entry.id] === groupId).map((entry) => entry.id);
+    return ids.length > 0 ? ids : [entryId];
+  }
+
+  function orderedSalesTargetIds(targetIds: string[]) {
+    const ordered = payeeOrderedEntries.map((entry) => entry.id).filter((id) => targetIds.includes(id));
+    return ordered.length > 0 ? ordered : targetIds;
+  }
+
+  function composeLineForEntry(entryId: string, lineMap: Record<string, ComposeLine>) {
+    if (lineMap[entryId]) return lineMap[entryId];
+    const entry = sortedSelectedEntries.find((e) => e.id === entryId);
+    if (!entry) return null;
+    if (entry.kind === "invoice") return buildLine(entry.invoice);
+    if (entry.kind === "fire_insurance") return buildLineFromFireInsurance(entry.item);
+    return buildLineFromWfCost(entry.item);
+  }
+
+  function applySalesPartsToIds(
+    targetIds: string[],
+    partsFor: (id: string, current: SalesSplit[]) => SalesSplit[],
+    groupMode: "keep" | "ungroup" | "regroup",
+  ) {
+    const ids = orderedSalesTargetIds(targetIds);
+    if (ids.length === 0) return;
+    if (groupMode === "ungroup") {
+      setSalesBillingGroups((prev) => {
+        if (!ids.some((id) => prev[id])) return prev;
+        const next = { ...prev };
+        for (const id of ids) delete next[id];
+        return next;
+      });
+    } else if (groupMode === "regroup" && ids.length > 1) {
+      const groupId = `sales:${Date.now()}:${ids.join(",")}`;
+      setSalesBillingGroups((prev) => {
+        const next = { ...prev };
+        for (const id of ids) next[id] = groupId;
+        return next;
+      });
+    }
     setLines((prev) => {
       const next = { ...prev };
-      const entry = sortedSelectedEntries.find((e) => e.id === entryId);
-      const base =
-        next[entryId] ??
-        (entry?.kind === "invoice"
-          ? buildLine(entry.invoice)
-          : entry?.kind === "fire_insurance"
-            ? buildLineFromFireInsurance(entry.item)
-            : entry?.kind === "wf_cost"
-              ? buildLineFromWfCost(entry.item)
-              : null);
-      if (!base || !entry) return prev;
-      const updated = withSalesParts(base, parts);
-      next[entryId] = updated;
-      if (entry.kind === "invoice" && Number(invoiceWfAmounts[entryId] || 0) > 0 && updated.sales_issue_date) {
-        syncInvoiceSalesToWf(next, entryId, updated.sales_issue_date, sortedSelectedEntries, 0);
+      for (const id of ids) {
+        const entry = sortedSelectedEntries.find((e) => e.id === id);
+        const base = composeLineForEntry(id, next);
+        if (!base || !entry) continue;
+        const updated = withSalesParts(base, partsFor(id, lineSalesParts(next[id] ?? base)));
+        next[id] = updated;
+        if (entry.kind === "invoice" && Number(invoiceWfAmounts[id] || 0) > 0 && updated.sales_issue_date) {
+          syncInvoiceSalesToWf(next, id, updated.sales_issue_date, sortedSelectedEntries, 0);
+        }
       }
       return next;
     });
@@ -2134,7 +2165,10 @@ function BillingComposePage() {
       clearSalesBillingBar();
       return;
     }
-    const split = lineSalesParts(lines[entryId])[index];
+    const memberIds = salesMemberIds(entryId);
+    const split =
+      representativeSalesParts(memberIds, (id) => lineSalesParts(lines[id]))[index] ??
+      lineSalesParts(lines[entryId])[index];
     if (!split) return;
     const scheduled = isSalesIssueScheduled(split.issue_date);
     setEditingSalesSplit({ entryId, index });
@@ -2146,12 +2180,17 @@ function BillingComposePage() {
   }
 
   function deleteSalesSplit(entryId: string, index: number) {
-    const parts = lineSalesParts(lines[entryId]).filter((_, i) => i !== index);
-    writeSalesPartsToEntry(entryId, parts);
-    if (editingSalesSplit?.entryId === entryId) {
+    const ids = salesMemberIds(entryId);
+    applySalesPartsToIds(
+      ids,
+      (_id, current) => current.filter((_, i) => i !== index),
+      ids.length > 1 ? "keep" : "ungroup",
+    );
+    if (editingSalesSplit && ids.includes(editingSalesSplit.entryId)) {
       clearSalesBillingBar();
     }
-    toast.success(parts.length === 0 ? "매출 세금계산서를 지웠습니다" : "매출 세금계산서 한 장을 지웠습니다");
+    const remaining = lineSalesParts(lines[entryId]).length - 1;
+    toast.success(remaining <= 0 ? "매출 세금계산서를 지웠습니다" : "매출 세금계산서 한 장을 지웠습니다");
   }
 
   /** "반영" 버튼: 체크한 건에 입력한 청구일자·청구금액을 적용 */
@@ -2179,9 +2218,21 @@ function BillingComposePage() {
     }
 
     if (editingSalesSplit) {
-      const parts = [...lineSalesParts(lines[editingSalesSplit.entryId])];
-      parts[editingSalesSplit.index] = parsed;
-      writeSalesPartsToEntry(editingSalesSplit.entryId, parts);
+      const ids = salesMemberIds(editingSalesSplit.entryId);
+      const holderId = orderedSalesTargetIds(ids)[0] ?? editingSalesSplit.entryId;
+      applySalesPartsToIds(
+        ids,
+        (id, current) => {
+          const next = [...current];
+          if (!next[editingSalesSplit.index]) return current;
+          next[editingSalesSplit.index] = {
+            issue_date: parsed.issue_date,
+            amount: id === holderId ? parsed.amount : null,
+          };
+          return next;
+        },
+        ids.length > 1 ? "keep" : "ungroup",
+      );
       clearSalesBillingBar();
       toast.success("매출 세금계산서를 수정했습니다");
       return;
@@ -2189,18 +2240,23 @@ function BillingComposePage() {
 
     const currentTargets = [...salesBillingIds];
     const withExisting = currentTargets.filter((id) => lineSalesParts(lines[id]).length > 0);
-    if (withExisting.length > 1) {
-      toast.error("이미 반영된 건에 작성일자를 더 넣으려면 1건만 선택하세요");
-      return;
-    }
-    if (withExisting.length === 1) {
-      if (currentTargets.length > 1) {
-        toast.error("이미 반영된 건에 작성일자를 더 넣으려면 1건만 선택하세요");
-        return;
-      }
-      writeSalesPartsToEntry(withExisting[0], [...lineSalesParts(lines[withExisting[0]]), parsed]);
+    if (withExisting.length > 0) {
+      const ids = orderedSalesTargetIds(currentTargets);
+      const holderId = ids[0];
+      applySalesPartsToIds(
+        ids,
+        (id, current) => [
+          ...current,
+          { issue_date: parsed.issue_date, amount: id === holderId ? parsed.amount : null },
+        ],
+        ids.length > 1 ? "regroup" : "ungroup",
+      );
       clearSalesBillingBar();
-      toast.success("매출 세금계산서를 추가했습니다");
+      toast.success(
+        ids.length > 1
+          ? `${ids.length}건에 매출 세금계산서를 추가했습니다`
+          : "매출 세금계산서를 추가했습니다",
+      );
       return;
     }
 
@@ -5545,6 +5601,10 @@ function BillingComposePage() {
                         payeeDestinationKey(lines[entry.id]) !==
                           payeeDestinationKey(lines[billingTableRows[idx - 1].entry.id]);
                       const group = tableRow.billingGroup;
+                      const groupParts = group
+                        ? representativeSalesParts(group.entries, (item) => lineSalesParts(lines[item.id]))
+                        : [];
+                      const groupAnchorId = group?.entries[0]?.id ?? entry.id;
                       const parts = group ? [] : lineSalesParts(lines[entry.id]);
                       const splitCount = Math.max(1, parts.length);
                       const targets = group ? group.entries : [entry];
@@ -5703,6 +5763,78 @@ function BillingComposePage() {
                                           )}
                                         >
                                           {split.amount != null && split.amount > 0 ? formatKRW(split.amount) : "-"}
+                                        </TableCell>
+                                      </>
+                                    ) : groupParts.length >= 2 ? (
+                                      <>
+                                        <TableCell
+                                          rowSpan={group?.rowSpan}
+                                          className="align-middle min-w-[10rem] w-[14%] px-2 border-l border-border bg-amber-50/80 text-center tabular-nums whitespace-nowrap hover:bg-amber-50/80 dark:bg-amber-950/25"
+                                        >
+                                          <div className="flex flex-col">
+                                            {groupParts.map((part, partIndex) => {
+                                              const partSelected =
+                                                editingSalesSplit?.entryId === groupAnchorId &&
+                                                editingSalesSplit.index === partIndex;
+                                              return (
+                                                <div
+                                                  key={`${groupAnchorId}-${partIndex}`}
+                                                  className={cn(
+                                                    "flex items-center justify-center gap-0.5 py-1",
+                                                    partIndex > 0 && "border-t border-border",
+                                                  )}
+                                                >
+                                                  <Button
+                                                    type="button"
+                                                    variant="ghost"
+                                                    size="icon"
+                                                    className="size-6 text-muted-foreground hover:text-destructive"
+                                                    aria-label={`${isSalesIssueScheduled(part.issue_date) ? "발행예정" : part.issue_date} 삭제`}
+                                                    onClick={() => deleteSalesSplit(groupAnchorId, partIndex)}
+                                                  >
+                                                    <X className="size-3.5" />
+                                                  </Button>
+                                                  <button
+                                                    type="button"
+                                                    className={cn(
+                                                      "rounded px-1.5 hover:bg-amber-200 dark:hover:bg-amber-900",
+                                                      partSelected && "bg-amber-200 font-semibold dark:bg-amber-900",
+                                                    )}
+                                                    onClick={() => startEditSalesSplit(groupAnchorId, partIndex)}
+                                                  >
+                                                    {isSalesIssueScheduled(part.issue_date) ? (
+                                                      <span className="font-medium text-red-700 dark:text-red-300">
+                                                        발행예정
+                                                      </span>
+                                                    ) : (
+                                                      part.issue_date
+                                                    )}
+                                                  </button>
+                                                </div>
+                                              );
+                                            })}
+                                          </div>
+                                        </TableCell>
+                                        <TableCell
+                                          rowSpan={group?.rowSpan}
+                                          className="align-middle min-w-[10rem] px-2 bg-amber-50/80 text-center whitespace-nowrap hover:bg-amber-50/80 dark:bg-amber-950/25"
+                                        >
+                                          {shipperName || "-"}
+                                        </TableCell>
+                                        <TableCell
+                                          rowSpan={group?.rowSpan}
+                                          className="align-middle min-w-[12rem] w-[16%] px-4 bg-amber-50/80 text-center tabular-nums whitespace-nowrap hover:bg-amber-50/80 dark:bg-amber-950/25"
+                                        >
+                                          <div className="flex flex-col">
+                                            {groupParts.map((part, partIndex) => (
+                                              <div
+                                                key={`${groupAnchorId}-amt-${partIndex}`}
+                                                className={cn("py-1", partIndex > 0 && "border-t border-border")}
+                                              >
+                                                {part.amount != null && part.amount > 0 ? formatKRW(part.amount) : "-"}
+                                              </div>
+                                            ))}
+                                          </div>
                                         </TableCell>
                                       </>
                                     ) : (
