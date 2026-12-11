@@ -16,7 +16,8 @@ export type ComposeLineDraft = {
   payment_type: string;
   sales_issue_date?: string | null;
   sales_amount?: number | null;
-  sales_splits?: { issue_date: string; amount: number | null }[] | null;
+  sales_splits?: { issue_date: string; amount: number | null; partial?: boolean }[] | null;
+  sales_partial?: boolean;
 };
 
 export type InvoiceInputDraft = {
@@ -67,6 +68,7 @@ export type BillingComposeDraft = {
   salesBillingDate?: string;
   salesBillingAmount?: string;
   salesBillingScheduled?: boolean;
+  salesBillingPartial?: boolean;
   plannedBillingMonths?: Record<string, string>;
   plannedSalesAmounts?: Record<string, string>;
   /** 미청구 매입에 적용한 매출 청구일 */
@@ -121,6 +123,7 @@ function parseDraft(raw: unknown): BillingComposeDraft | null {
     salesBillingDate: typeof parsed.salesBillingDate === "string" ? parsed.salesBillingDate : "",
     salesBillingAmount: typeof parsed.salesBillingAmount === "string" ? parsed.salesBillingAmount : "",
     salesBillingScheduled: parsed.salesBillingScheduled === true,
+    salesBillingPartial: parsed.salesBillingPartial === true,
     plannedBillingMonths: recordOf(parsed.plannedBillingMonths),
     plannedSalesAmounts: recordOf(parsed.plannedSalesAmounts),
     unbilledSalesDates: recordOf(parsed.unbilledSalesDates),

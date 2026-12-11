@@ -16,6 +16,7 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { SalesClaimKindBadges } from "@/components/sales-claim-kind-badges";
 import { SalesDatePicker } from "@/components/sales-date-picker";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -63,6 +64,7 @@ type MonthLine = {
   salesDate: string;
   salesAmount: number;
   salesSplits?: SalesSplit[] | null;
+  salesPartial?: boolean;
   confirmable: boolean;
   requireSelect: boolean;
   confirmStatus: SalesConfirmStatus | null;
@@ -109,6 +111,8 @@ type ShipperClaimGroup = {
   teamNames: string[];
   managerNames: string[];
   fromPriorMonth: boolean;
+  splitClaim: boolean;
+  partialClaim: boolean;
   lines: MonthLine[];
   confirmableIds: string[];
   requiredIds: string[];
@@ -194,6 +198,8 @@ function buildShipperClaimGroups(rows: MonthLine[]): ShipperClaimGroup[] {
         teamNames: [],
         managerNames: [],
         fromPriorMonth: false,
+        splitClaim: false,
+        partialClaim: false,
         lines: [],
         confirmableIds: [],
         requiredIds: [],
@@ -206,6 +212,8 @@ function buildShipperClaimGroups(rows: MonthLine[]): ShipperClaimGroup[] {
     uniquePush(group.teamNames, part.row.teamName);
     uniquePush(group.managerNames, part.row.managerName);
     if (part.row.fromPriorMonth) group.fromPriorMonth = true;
+    if ((part.row.salesSplits?.length ?? 0) >= 2) group.splitClaim = true;
+    if (part.row.salesPartial) group.partialClaim = true;
     if (!group.lines.some((line) => line.id === part.row.id)) group.lines.push(part.row);
     if (part.row.confirmable) uniquePush(group.confirmableIds, part.row.id);
     if (part.row.confirmable && part.row.requireSelect && !part.row.confirmStatus) {
@@ -331,6 +339,7 @@ function SalesConfirmPage() {
           salesDate,
           salesAmount: line.salesAmount,
           salesSplits: line.salesSplits,
+          salesPartial: line.salesPartial,
           confirmable: true,
           requireSelect: scheduled && !asPlanned,
           confirmStatus: asPlanned ? ("carried_over" as SalesConfirmStatus) : null,
@@ -352,6 +361,7 @@ function SalesConfirmPage() {
         salesDate: line.salesDate || "발행예정",
         salesAmount: line.salesAmount,
         salesSplits: line.salesSplits,
+        salesPartial: line.salesPartial,
         confirmable: true,
         requireSelect: false,
         confirmStatus: line.confirmStatus,
@@ -403,7 +413,15 @@ function SalesConfirmPage() {
     const q = search.trim().toLowerCase();
     if (!q) return byStatus;
     return byStatus.filter((row) =>
-      [row.shipperName, row.teamName, row.managerName, row.supplierName, formatSalesDate(row.salesDate)]
+      [
+        row.shipperName,
+        row.teamName,
+        row.managerName,
+        row.supplierName,
+        formatSalesDate(row.salesDate),
+        (row.salesSplits?.length ?? 0) >= 2 ? "다건 청구" : "",
+        row.salesPartial ? "일부 청구" : "",
+      ]
         .join(" ")
         .toLowerCase()
         .includes(q),
@@ -513,7 +531,7 @@ function SalesConfirmPage() {
     <div>
       <PageHeader
         title="청구 확인"
-        description="화주별로 매출 청구일자·청구금액·그에 해당하는 매입 금액을 맞춰 봅니다. 전월 미청구를 이 달에 매출 청구한 건도 함께 보입니다. 당월 발행예정은 청구 예정으로 봅니다."
+        description="화주별로 매출 청구일자·청구금액·그에 해당하는 매입 금액을 맞춰 봅니다. 매출 발행금액은 매입과 비교하지 않습니다. 나머지 매출이 남아 있으면 일부 청구, 매출이 여러 장이면 다건 청구로 표시됩니다."
         action={
           <div className="flex flex-wrap items-end gap-3">
             <div className="space-y-1">
@@ -807,6 +825,7 @@ function MonthTableSection({
                     <span className="inline-flex flex-wrap items-center gap-1.5">
                       {group.shipperName}
                       {group.fromPriorMonth ? <Badge variant="outline">전월 미청구</Badge> : null}
+                      <SalesClaimKindBadges splitCount={group.splitClaim ? 2 : 1} partial={group.partialClaim} />
                     </span>
                   </TableCell>
                   <TableCell className="tabular-nums">{formatSalesDate(group.salesDate)}</TableCell>
@@ -874,6 +893,11 @@ function MonthTableSection({
                                 전월 미청구
                               </Badge>
                             ) : null}
+                            <SalesClaimKindBadges
+                              className="ml-2"
+                              splitCount={row.salesSplits?.length ?? 1}
+                              partial={row.salesPartial}
+                            />
                           </TableCell>
                           <TableCell />
                           <TableCell className="text-right tabular-nums text-sm">{formatKRW(row.purchaseTotal)}</TableCell>

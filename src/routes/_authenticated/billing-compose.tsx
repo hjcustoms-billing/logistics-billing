@@ -117,6 +117,7 @@ import {
 } from "@/lib/purchase-invoice-insert";
 import { fetchMyPendingScheduledSales } from "@/lib/billing-queries";
 import { invoiceRemarksText, withRemarksInOcrRaw } from "@/lib/invoice-remarks";
+import { SalesClaimKindBadges } from "@/components/sales-claim-kind-badges";
 import { representativeSalesParts } from "@/lib/sales-groups";
 import {
   aggregateSalesSplits,
@@ -124,6 +125,8 @@ import {
   issuedSalesSplitTotal,
   normalizeSalesSplits,
   resolveScheduledSalesSplits,
+  splitHasPartial,
+  withPartialFlag,
   type SalesSplit,
 } from "@/lib/sales-splits";
 
@@ -570,6 +573,8 @@ type ComposeLine = {
   sales_amount: number | null;
   /** 2장 이상 나눠 발행한 매출 세금계산서. 있으면 위 두 칸은 요약값이다. */
   sales_splits?: SalesSplit[] | null;
+  /** 이 매입의 나머지 매출을 아직 발행하지 않음. 매출·매입 금액 비교로 판단하지 않는다. */
+  sales_partial?: boolean;
 };
 
 function lineSalesParts(line: ComposeLine | undefined): SalesSplit[] {
@@ -604,14 +609,27 @@ function displayedSalesAmount(
 
 function withSalesParts(base: ComposeLine, parts: SalesSplit[]): ComposeLine {
   if (parts.length === 0) {
-    return { ...base, sales_issue_date: null, sales_amount: null, sales_splits: null };
+    return { ...base, sales_issue_date: null, sales_amount: null, sales_splits: null, sales_partial: false };
   }
-  const splits = normalizeSalesSplits(parts);
+  const flagged = withPartialFlag(parts, !!base.sales_partial);
+  const splits = normalizeSalesSplits(flagged);
   if (splits) {
     const summary = aggregateSalesSplits(splits);
-    return { ...base, sales_issue_date: summary.issue_date, sales_amount: summary.amount, sales_splits: splits };
+    return {
+      ...base,
+      sales_issue_date: summary.issue_date,
+      sales_amount: summary.amount,
+      sales_splits: splits,
+      sales_partial: !!base.sales_partial,
+    };
   }
-  return { ...base, sales_issue_date: parts[0].issue_date, sales_amount: parts[0].amount, sales_splits: null };
+  return {
+    ...base,
+    sales_issue_date: parts[0].issue_date,
+    sales_amount: parts[0].amount,
+    sales_splits: null,
+    sales_partial: false,
+  };
 }
 
 /** 엑셀 틀고정처럼 연번 머리글은 표 맨 위에 두고 1번 행부터 스크롤 */
@@ -699,6 +717,7 @@ function BillingComposePage() {
   const salesBillingAmountRef = useRef<HTMLInputElement>(null);
   const [salesBillingAmount, setSalesBillingAmount] = useState("");
   const [salesBillingScheduled, setSalesBillingScheduled] = useState(false);
+  const [salesBillingPartial, setSalesBillingPartial] = useState(false);
   const [editingSalesSplit, setEditingSalesSplit] = useState<{ entryId: string; index: number } | null>(null);
   const [plannedBillingMonths, setPlannedBillingMonths] = useState<Record<string, string>>({});
   const [plannedSalesAmounts, setPlannedSalesAmounts] = useState<Record<string, string>>({});
@@ -1033,6 +1052,7 @@ function BillingComposePage() {
     setSalesBillingDate(saved.salesBillingDate ?? "");
     setSalesBillingAmount("");
     setSalesBillingScheduled(!!saved.salesBillingScheduled);
+    setSalesBillingPartial(!!saved.salesBillingPartial);
     setSelectedUnbilledIds(new Set(saved.selectedUnbilledIds ?? []));
     if (saved.plannedBillingMonths) setPlannedBillingMonths(saved.plannedBillingMonths);
     if (saved.plannedSalesAmounts) setPlannedSalesAmounts(saved.plannedSalesAmounts);
@@ -1143,6 +1163,7 @@ function BillingComposePage() {
     salesBillingDate,
     salesBillingAmount,
     salesBillingScheduled,
+    salesBillingPartial,
     plannedBillingMonths,
     plannedSalesAmounts,
     unbilledSalesDates,
@@ -1856,6 +1877,11 @@ function BillingComposePage() {
   /** 선택이 바뀌면 작성일자 입력칸은 비워 둔다. 표의 날짜를 눌러 수정한다. */
   function syncSalesInputsToSelection(ids: Set<string>) {
     setEditingSalesSplit((cur) => (cur && ids.has(cur.entryId) ? cur : null));
+    const targets = [...ids];
+    const billed = targets.filter((id) => lineSalesParts(lines[id]).length > 0);
+    setSalesBillingPartial(
+      billed.length > 0 && billed.every((id) => !!lines[id]?.sales_partial || splitHasPartial(lineSalesParts(lines[id]))),
+    );
   }
 
   function toggleSalesBilling(id: string, checked: boolean) {
@@ -1976,7 +2002,11 @@ function BillingComposePage() {
                   : null);
           if (!base || !entry) continue;
           const salesAmount = amountFor(id);
-          next[id] = { ...base, sales_issue_date: issueDate, sales_amount: salesAmount, sales_splits: null };
+          const updated = withSalesParts(
+            { ...base, sales_partial: salesBillingPartial },
+            [{ issue_date: issueDate, amount: salesAmount }],
+          );
+          next[id] = updated;
           if (entry.kind === "invoice" && Number(invoiceWfAmounts[id] || 0) > 0) {
             // W/F 행도 같은 청구일을 받지만 청구금액은 매입 행에만 둔다 (두 번 합산되지 않게)
             syncInvoiceSalesToWf(next, id, issueDate, sortedSelectedEntries, 0);
@@ -2126,6 +2156,7 @@ function BillingComposePage() {
     targetIds: string[],
     partsFor: (id: string, current: SalesSplit[]) => SalesSplit[],
     groupMode: "keep" | "ungroup" | "regroup",
+    partial?: boolean,
   ) {
     const ids = orderedSalesTargetIds(targetIds);
     if (ids.length === 0) return;
@@ -2150,7 +2181,10 @@ function BillingComposePage() {
         const entry = sortedSelectedEntries.find((e) => e.id === id);
         const base = composeLineForEntry(id, next);
         if (!base || !entry) continue;
-        const updated = withSalesParts(base, partsFor(id, lineSalesParts(next[id] ?? base)));
+        const updated = withSalesParts(
+          { ...base, sales_partial: partial ?? !!base.sales_partial },
+          partsFor(id, lineSalesParts(next[id] ?? base)),
+        );
         next[id] = updated;
         if (entry.kind === "invoice" && Number(invoiceWfAmounts[id] || 0) > 0 && updated.sales_issue_date) {
           syncInvoiceSalesToWf(next, id, updated.sales_issue_date, sortedSelectedEntries, 0);
@@ -2177,6 +2211,7 @@ function BillingComposePage() {
     setSalesBillingDate(scheduled ? "" : split.issue_date);
     setSalesBillingDateText(scheduled ? "" : split.issue_date);
     setSalesBillingAmount(split.amount != null && split.amount > 0 ? String(split.amount) : "");
+    setSalesBillingPartial(!!lines[entryId]?.sales_partial || splitHasPartial(lineSalesParts(lines[entryId])));
   }
 
   function deleteSalesSplit(entryId: string, index: number) {
@@ -2232,6 +2267,7 @@ function BillingComposePage() {
           return next;
         },
         ids.length > 1 ? "keep" : "ungroup",
+        salesBillingPartial,
       );
       clearSalesBillingBar();
       toast.success("매출 세금계산서를 수정했습니다");
@@ -2250,6 +2286,7 @@ function BillingComposePage() {
           { issue_date: parsed.issue_date, amount: id === holderId ? parsed.amount : null },
         ],
         ids.length > 1 ? "regroup" : "ungroup",
+        salesBillingPartial,
       );
       clearSalesBillingBar();
       toast.success(
@@ -3611,7 +3648,7 @@ function BillingComposePage() {
         throw err;
       }
 
-      const hasSalesSplits = resolvedLines.some((it) => (it.sales_splits?.length ?? 0) >= 2);
+      const hasSalesSplits = resolvedLines.some((it) => normalizeSalesSplits(it.sales_splits) != null);
       const rows = resolvedLines.map((it, idx) => ({
         billing_id: billingId,
         purchase_invoice_id: storagePurchaseInvoiceId(it.purchase_invoice_id, sortedSelectedEntries),
@@ -5617,6 +5654,12 @@ function BillingComposePage() {
                       );
                       const date = lines[entry.id]?.sales_issue_date ?? "";
                       const scheduled = isSalesIssueScheduled(date);
+                      const groupPartial = group
+                        ? group.entries.some(
+                            (item) =>
+                              !!lines[item.id]?.sales_partial || splitHasPartial(lineSalesParts(lines[item.id])),
+                          )
+                        : !!lines[entry.id]?.sales_partial || splitHasPartial(parts);
 
                       return (
                         <Fragment key={entry.id}>
@@ -5754,7 +5797,15 @@ function BillingComposePage() {
                                             splitIndex > 0 && "border-t border-border",
                                           )}
                                         >
-                                          {shipperName || "-"}
+                                          <div className="flex flex-col items-center gap-1">
+                                            <span>{shipperName || "-"}</span>
+                                            {isFirstSplit ? (
+                                              <SalesClaimKindBadges
+                                                splitCount={Math.max(parts.length, 1)}
+                                                partial={groupPartial}
+                                              />
+                                            ) : null}
+                                          </div>
                                         </TableCell>
                                         <TableCell
                                           className={cn(
@@ -5819,7 +5870,10 @@ function BillingComposePage() {
                                           rowSpan={group?.rowSpan}
                                           className="align-middle min-w-[10rem] px-2 bg-amber-50/80 text-center whitespace-nowrap hover:bg-amber-50/80 dark:bg-amber-950/25"
                                         >
-                                          {shipperName || "-"}
+                                          <div className="flex flex-col items-center gap-1">
+                                            <span>{shipperName || "-"}</span>
+                                            <SalesClaimKindBadges splitCount={groupParts.length} partial={groupPartial} />
+                                          </div>
                                         </TableCell>
                                         <TableCell
                                           rowSpan={group?.rowSpan}
@@ -5858,7 +5912,13 @@ function BillingComposePage() {
                                           rowSpan={group?.rowSpan}
                                           className="align-middle min-w-[10rem] px-2 bg-amber-50/80 text-center whitespace-nowrap hover:bg-amber-50/80 dark:bg-amber-950/25"
                                         >
-                                          {shipperName || "-"}
+                                          <div className="flex flex-col items-center gap-1">
+                                            <span>{shipperName || "-"}</span>
+                                            <SalesClaimKindBadges
+                                              splitCount={Math.max(groupParts.length, date ? 1 : 0)}
+                                              partial={groupPartial}
+                                            />
+                                          </div>
                                         </TableCell>
                                         <TableCell
                                           rowSpan={group?.rowSpan}
@@ -5974,6 +6034,23 @@ function BillingComposePage() {
                     />
                   </div>
                 )}
+                <div className="flex items-start gap-2">
+                  <Checkbox
+                    id="sales-billing-partial"
+                    checked={salesBillingPartial}
+                    onCheckedChange={(value) => setSalesBillingPartial(value === true)}
+                    className="mt-2"
+                    aria-label="일부 청구"
+                  />
+                  <div className="flex flex-col gap-0.5 pt-1">
+                    <Label htmlFor="sales-billing-partial" className="text-sm font-medium cursor-pointer whitespace-nowrap">
+                      일부 청구
+                    </Label>
+                    <span className="text-[13px] leading-snug text-muted-foreground break-keep">
+                      이 매입의 나머지 매출은 아직 발행하지 않음. 매출 금액과 매입 금액은 비교하지 않습니다.
+                    </span>
+                  </div>
+                </div>
                 {editingSalesSplit && (
                   <Button type="button" variant="outline" className="h-10" onClick={clearSalesBillingBar}>
                     취소

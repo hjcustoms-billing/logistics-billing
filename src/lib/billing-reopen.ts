@@ -6,7 +6,7 @@ import {
   type FireInsuranceItemDraft,
 } from "@/lib/billing-compose-draft";
 import { salesDatesKey } from "@/lib/sales-groups";
-import { fetchSalesSplitsByItemIds, type SalesSplit } from "@/lib/sales-splits";
+import { fetchSalesSplitsByItemIds, splitHasPartial, type SalesSplit } from "@/lib/sales-splits";
 import { createClientId } from "@/lib/utils";
 import { WF_COST_LABEL } from "@/lib/wf-cost";
 
@@ -134,6 +134,7 @@ export async function reopenBillingAsDraft(billingId: string, userId: string) {
       sales_issue_date: item.sales_invoice_issue_date ?? null,
       sales_amount: item.sales_invoice_amount != null ? Number(item.sales_invoice_amount) : null,
       sales_splits: item.sales_splits ?? null,
+      sales_partial: splitHasPartial(item.sales_splits),
     };
     const base = {
       supplier_id: item.supplier_id,

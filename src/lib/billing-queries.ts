@@ -20,6 +20,7 @@ import {
   formatSalesSplitDates,
   isMissingSalesSplitsColumn,
   parseSalesSplits,
+  splitHasPartial,
   type SalesSplit,
 } from "@/lib/sales-splits";
 import { groupedSalesAmount, salesBundleKey, withConsecutiveSalesGroups } from "@/lib/sales-groups";
@@ -870,6 +871,7 @@ export type SalesConfirmLine = {
   salesDate: string;
   salesAmount: number;
   salesSplits: SalesSplit[] | null;
+  salesPartial: boolean;
   confirmedAt: string | null;
   confirmStatus: SalesConfirmStatus | null;
 };
@@ -935,22 +937,26 @@ export async function fetchSalesConfirmLines(): Promise<SalesConfirmLine[]> {
         (status === "review" || status === "pending_payment" || status === "paid")
       );
     })
-    .map((row) => ({
-      id: row.id,
-      billingId: row.billing_id,
-      billingMonth: row.billing?.billing_month ?? "",
-      teamName: row.billing?.team_name?.trim() || "",
-      managerName: row.billing?.manager_name?.trim() || "",
-      shipperName: row.sales_invoice_recipient?.trim() || row.billing?.shipper?.name || "-",
-      supplierName: row.supplier?.name || row.invoice?.supplier_name || "-",
-      purchaseIssueDate: row.invoice?.issue_date ?? "",
-      purchaseTotal: Number(row.invoice?.total_amount ?? row.total_amount ?? 0),
-      salesDate: row.sales_invoice_issue_date ?? "",
-      salesAmount: Number(row.sales_invoice_amount ?? 0),
-      salesSplits: parseSalesSplits(row.sales_invoice_splits),
-      confirmedAt: row.sales_confirmed_at,
-      confirmStatus: normalizeSalesConfirmStatus(row.sales_confirm_status, row.sales_confirmed_at),
-    }));
+    .map((row) => {
+      const parsed = parseSalesSplits(row.sales_invoice_splits);
+      return {
+        id: row.id,
+        billingId: row.billing_id,
+        billingMonth: row.billing?.billing_month ?? "",
+        teamName: row.billing?.team_name?.trim() || "",
+        managerName: row.billing?.manager_name?.trim() || "",
+        shipperName: row.sales_invoice_recipient?.trim() || row.billing?.shipper?.name || "-",
+        supplierName: row.supplier?.name || row.invoice?.supplier_name || "-",
+        purchaseIssueDate: row.invoice?.issue_date ?? "",
+        purchaseTotal: Number(row.invoice?.total_amount ?? row.total_amount ?? 0),
+        salesDate: row.sales_invoice_issue_date ?? "",
+        salesAmount: Number(row.sales_invoice_amount ?? 0),
+        salesSplits: parsed && parsed.length >= 2 ? parsed : null,
+        salesPartial: splitHasPartial(parsed),
+        confirmedAt: row.sales_confirmed_at,
+        confirmStatus: normalizeSalesConfirmStatus(row.sales_confirm_status, row.sales_confirmed_at),
+      };
+    });
 }
 
 export async function fetchPlannedSalesLines(): Promise<PlannedSalesLine[]> {

@@ -1,4 +1,5 @@
 import { FitOneLineText } from "@/components/fit-one-line-text";
+import { SalesClaimKindBadges } from "@/components/sales-claim-kind-badges";
 import { InvoiceFileButton } from "@/components/invoice-file-button";
 import { Badge } from "@/components/ui/badge";
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -10,7 +11,7 @@ import { BILLING_SALES_COLUMNS_SETUP_HINT } from "@/lib/errors";
 import { formatAccountNumber, formatIssueDate, formatKRW } from "@/lib/domain";
 import { formatSalesIssueDateDisplay, isSalesIssueScheduled } from "@/lib/sales-invoice";
 import { groupedSalesAmount, representativeSalesParts, salesBundleKey, withConsecutiveSalesGroups } from "@/lib/sales-groups";
-import type { SalesSplit } from "@/lib/sales-splits";
+import { splitHasPartial, type SalesSplit } from "@/lib/sales-splits";
 import { cn } from "@/lib/utils";
 import { Fragment, useMemo } from "react";
 
@@ -222,6 +223,10 @@ export function BillingDetailItemsTable({
                 "-";
               const bundleAmount = groupedSalesAmount(group?.members ?? [item], itemSalesAmount);
               const bundleDate = item.sales_invoice_issue_date ?? "";
+              const claimPartial = bundled
+                ? (group?.members ?? [item]).some((member) => splitHasPartial(salesPartsOf(member)))
+                : splitHasPartial(parts);
+              const claimSplitCount = bundled ? Math.max(bundleParts.length, bundleDate ? 1 : 0) : Math.max(parts.length, 1);
 
               return (
                 <Fragment key={item.id}>
@@ -325,7 +330,10 @@ export function BillingDetailItemsTable({
                               rowSpan={group?.rowSpan}
                               className="align-middle px-1.5 bg-amber-50/80 text-center break-words leading-tight dark:bg-amber-950/25"
                             >
-                              {recipient}
+                              <div className="flex flex-col items-center gap-1">
+                                <span>{recipient}</span>
+                                <SalesClaimKindBadges splitCount={claimSplitCount} partial={claimPartial} />
+                              </div>
                             </TableCell>
                             <TableCell
                               rowSpan={group?.rowSpan}
@@ -364,7 +372,10 @@ export function BillingDetailItemsTable({
                               rowSpan={group?.rowSpan}
                               className="align-middle px-1.5 bg-amber-50/80 text-center break-words leading-tight dark:bg-amber-950/25"
                             >
-                              {recipient}
+                              <div className="flex flex-col items-center gap-1">
+                                <span>{recipient}</span>
+                                <SalesClaimKindBadges splitCount={claimSplitCount} partial={claimPartial} />
+                              </div>
                             </TableCell>
                             <TableCell
                               rowSpan={group?.rowSpan}
@@ -389,7 +400,12 @@ export function BillingDetailItemsTable({
                                 splitIndex > 0 && "border-t border-border",
                               )}
                               >
-                              {recipient}
+                              <div className="flex flex-col items-center gap-1">
+                                <span>{recipient}</span>
+                                {splitIndex === 0 ? (
+                                  <SalesClaimKindBadges splitCount={claimSplitCount} partial={claimPartial} />
+                                ) : null}
+                              </div>
                             </TableCell>
                             <TableCell
                               className={cn(
