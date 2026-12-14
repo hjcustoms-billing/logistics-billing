@@ -60,7 +60,6 @@ type MonthLine = {
   shipperName: string;
   issueDate: string;
   supplierName: string;
-  purchaseTotal: number;
   purchaseSupply: number;
   salesDate: string;
   salesAmount: number;
@@ -110,9 +109,7 @@ type ShipperClaimGroup = {
   shipperName: string;
   salesDate: string;
   salesAmount: number;
-  /** 이 묶음에 속한 매입 계산서 합계(다건이어도 원금액) */
-  purchaseTotal: number;
-  /** 이 매출 청구일자에 해당하는 매입 금액. 발행예정·청구 예정은 0 */
+  /** 이 매출 청구일자에 해당하는 공급가액. 발행예정·청구 예정은 0 */
   billedPurchase: number;
   teamNames: string[];
   managerNames: string[];
@@ -205,7 +202,6 @@ function buildShipperClaimGroups(rows: MonthLine[]): ShipperClaimGroup[] {
         shipperName,
         salesDate: part.salesDate,
         salesAmount: 0,
-        purchaseTotal: 0,
         billedPurchase: 0,
         teamNames: [],
         managerNames: [],
@@ -239,7 +235,6 @@ function buildShipperClaimGroups(rows: MonthLine[]): ShipperClaimGroup[] {
     }
     if (!group.lines.some((line) => line.id === part.row.id)) {
       group.lines.push(part.row);
-      group.purchaseTotal += part.row.purchaseTotal;
     }
     if (part.row.confirmable) uniquePush(group.confirmableIds, part.row.id);
     if (part.row.confirmable && part.row.requireSelect && !part.row.confirmStatus) {
@@ -361,7 +356,6 @@ function SalesConfirmPage() {
           shipperName: line.shipperName,
           issueDate: line.purchaseIssueDate,
           supplierName: line.supplierName,
-          purchaseTotal: line.purchaseTotal,
           purchaseSupply: line.purchaseSupply,
           salesDate,
           salesAmount: line.salesAmount,
@@ -384,7 +378,6 @@ function SalesConfirmPage() {
         shipperName: line.shipperName,
         issueDate: line.purchaseIssueDate,
         supplierName: line.supplierName,
-        purchaseTotal: line.purchaseTotal,
         purchaseSupply: line.purchaseSupply,
         salesDate: line.salesDate || "발행예정",
         salesAmount: line.salesAmount,
@@ -405,7 +398,6 @@ function SalesConfirmPage() {
         shipperName: line.shipperName,
         issueDate: line.issueDate,
         supplierName: line.supplierName,
-        purchaseTotal: line.purchaseTotal,
         purchaseSupply: line.purchaseSupply,
         salesDate: line.note || "발행예정",
         salesAmount: line.salesAmount,
@@ -562,7 +554,7 @@ function SalesConfirmPage() {
     <div>
       <PageHeader
         title="청구 확인"
-        description="화주별로 매출 청구일자·청구금액·공급가액·매입 원금액을 맞춰 봅니다. 매출 발행금액은 매입과 비교하지 않습니다. 나머지 매출이 남아 있으면 일부 청구, 매출이 여러 장이면 다건 청구로 표시됩니다."
+        description="화주별로 매출 청구일자·청구금액·공급가액을 맞춰 봅니다. 매출 발행금액은 매입과 비교하지 않습니다. 나머지 매출이 남아 있으면 일부 청구, 매출이 여러 장이면 다건 청구로 표시됩니다."
         action={
           <div className="flex flex-wrap items-end gap-3">
             <div className="space-y-1">
@@ -731,7 +723,6 @@ function MonthTableSection({
     .filter((row) => row.confirmable && row.confirmStatus && !row.statusDerived && selectedIds.has(row.id))
     .map((row) => row.id);
   const allSelected = confirmableIds.length > 0 && confirmableIds.every((id) => selectedIds.has(id));
-  const purchaseTotal = rows.reduce((sum, row) => sum + row.purchaseTotal, 0);
   const billedPurchaseTotal = groups.reduce((sum, group) => sum + group.billedPurchase, 0);
   const salesTotal = groups.reduce((sum, group) => sum + group.salesAmount, 0);
   const busy = pendingKey !== "";
@@ -774,7 +765,7 @@ function MonthTableSection({
         <p className="text-sm tabular-nums text-muted-foreground">
           화주 청구 {groups.length.toLocaleString("ko-KR")}건 · 매입 {rows.length.toLocaleString("ko-KR")}건 · 선택{" "}
           {selectedConfirmable.length.toLocaleString("ko-KR")}건 · 청구 {formatKRW(salesTotal)} · 공급가액{" "}
-          {formatKRW(billedPurchaseTotal)} · 매입 {formatKRW(purchaseTotal)}
+          {formatKRW(billedPurchaseTotal)}
           {requiredIds.length > 0 ? ` · 발행예정 ${requiredIds.length}건 필수선택` : ""}
         </p>
         <div className="flex flex-wrap gap-2">
@@ -818,7 +809,6 @@ function MonthTableSection({
             <TableHead>매출 청구일자</TableHead>
             <TableHead className="text-right">청구금액</TableHead>
             <TableHead className="text-right">공급가액</TableHead>
-            <TableHead className="text-right">매입 금액</TableHead>
             <TableHead>팀 / 담당자</TableHead>
             <TableHead className="min-w-[280px]">처리</TableHead>
           </TableRow>
@@ -866,7 +856,6 @@ function MonthTableSection({
                   <TableCell className="text-right tabular-nums font-semibold">
                     {isBilledSalesDate(group.salesDate) ? formatKRW(group.billedPurchase) : "-"}
                   </TableCell>
-                  <TableCell className="text-right tabular-nums">{formatKRW(group.purchaseTotal)}</TableCell>
                   <TableCell className="text-sm text-muted-foreground">
                     {[group.teamNames.join(", ") || "팀 미등록", group.managerNames.join(", ") || "담당자 미지정"].join(" · ")}
                     <span className="ml-1">· 매입 {group.lines.length}건</span>
@@ -943,7 +932,6 @@ function MonthTableSection({
                           <TableCell className="text-right tabular-nums text-sm">
                             {billed && share ? formatKRW(share.purchaseShare) : "-"}
                           </TableCell>
-                          <TableCell className="text-right tabular-nums text-sm">{formatKRW(row.purchaseTotal)}</TableCell>
                           <TableCell className="text-sm text-muted-foreground">
                             {[row.teamName || "팀 미등록", row.managerName || "담당자 미지정"].join(" · ")}
                           </TableCell>
