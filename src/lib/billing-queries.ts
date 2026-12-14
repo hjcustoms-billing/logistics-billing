@@ -23,7 +23,7 @@ import {
   splitHasPartial,
   type SalesSplit,
 } from "@/lib/sales-splits";
-import { groupedSalesAmount, salesBundleKey, withConsecutiveSalesGroups } from "@/lib/sales-groups";
+import { groupedSalesAmount, salesAmountByBundleKey, salesBundleKey, withConsecutiveSalesGroups } from "@/lib/sales-groups";
 import { billingItemSupplierName } from "@/lib/billing-item-label";
 import { foldWfCostItems } from "@/lib/wf-cost";
 import { fetchInvoiceWfFileUrls } from "@/lib/wf-files";
@@ -818,35 +818,42 @@ export async function promoteDueBillingsToPaid(rows: BillingListRow[]): Promise<
 
 export async function exportBillingExcelById(id: string) {
   const row = await fetchBillingDetail(id);
+  const ordered = foldWfCostItems([...row.items]).sort((a, b) => a.sort_order - b.sort_order);
+  const amountByKey = salesAmountByBundleKey(ordered, salesBundleKey, (item) =>
+    Number(item.sales_invoice_amount || 0),
+  );
   downloadBillingExcel({
     billing_month: row.billing_month,
     issue_date: row.issue_date,
     manager_name: row.manager_name,
     team_name: teamNameFromBilling(row),
     shipper_name: row.shipper?.name,
-    items: withConsecutiveSalesGroups(
-      foldWfCostItems([...row.items]).sort((a, b) => a.sort_order - b.sort_order),
-      salesBundleKey,
-    ).map(({ item, group }, idx) => ({
-      sort_order: idx,
-      issue_date: item.invoice?.issue_date ?? row.issue_date,
-      supplier_name: billingItemSupplierName(item),
-      supply_amount: item.supply_amount,
-      vat_amount: item.vat_amount,
-      total_amount: item.total_amount,
-      payee_label: formatPayeeLabel(item.payee),
-      description: item.description,
-      invoice_issue_date: item.sales_invoice_splits?.length
-        ? formatSalesSplitDates(item.sales_invoice_splits)
-        : (item.sales_invoice_issue_date ?? null),
-      invoice_recipient: item.sales_invoice_recipient ?? row.shipper?.name ?? null,
-      invoice_amount:
-        group && !group.isFirst
-          ? ""
-          : group
-            ? groupedSalesAmount(group.members, (member) => Number(member.sales_invoice_amount || 0))
-            : (item.sales_invoice_amount ?? item.total_amount),
-    })),
+    items: withConsecutiveSalesGroups(ordered, salesBundleKey).map(({ item, group }, idx) => {
+      const key = salesBundleKey(item);
+      const bundleAmount = key ? amountByKey.get(key) || 0 : 0;
+      return {
+        sort_order: idx,
+        issue_date: item.invoice?.issue_date ?? row.issue_date,
+        supplier_name: billingItemSupplierName(item),
+        supply_amount: item.supply_amount,
+        vat_amount: item.vat_amount,
+        total_amount: item.total_amount,
+        payee_label: formatPayeeLabel(item.payee),
+        description: item.description,
+        invoice_issue_date: item.sales_invoice_splits?.length
+          ? formatSalesSplitDates(item.sales_invoice_splits)
+          : (item.sales_invoice_issue_date ?? null),
+        invoice_recipient: item.sales_invoice_recipient ?? row.shipper?.name ?? null,
+        invoice_amount:
+          group && !group.isFirst
+            ? ""
+            : bundleAmount > 0
+              ? bundleAmount
+              : group
+                ? groupedSalesAmount(group.members, (member) => Number(member.sales_invoice_amount || 0))
+                : (item.sales_invoice_amount ?? item.total_amount),
+      };
+    }),
   });
 }
 

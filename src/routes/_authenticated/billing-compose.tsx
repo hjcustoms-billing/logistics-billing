@@ -584,6 +584,20 @@ function lineSalesParts(line: ComposeLine | undefined): SalesSplit[] {
   return [];
 }
 
+function salesAmountOnSameDate(lineMap: Record<string, ComposeLine>, date: string) {
+  if (!date || isSalesIssueScheduled(date)) return 0;
+  return Object.values(lineMap).reduce((sum, line) => {
+    if ((line.sales_issue_date ?? "") !== date) return sum;
+    return (
+      sum +
+      lineSalesParts(line).reduce((partSum, part) => {
+        if (isSalesIssueScheduled(part.issue_date)) return partSum;
+        return partSum + Number(part.amount || 0);
+      }, 0)
+    );
+  }, 0);
+}
+
 /** 청구 표 합계 금액 칸에 실제로 보이는 값만 합친다. 미지정·발행예정은 넣지 않는다. */
 function displayedSalesAmount(
   entry: SelectedEntry,
@@ -591,20 +605,24 @@ function displayedSalesAmount(
   lineMap: Record<string, ComposeLine>,
   wfAmounts: Record<string, number>,
 ) {
+  const date = lineMap[entry.id]?.sales_issue_date ?? "";
   const parts = group ? [] : lineSalesParts(lineMap[entry.id]);
   if (parts.length > 0) {
-    return parts.reduce((sum, part) => {
+    const fromParts = parts.reduce((sum, part) => {
       if (isSalesIssueScheduled(part.issue_date)) return sum;
       return sum + Number(part.amount || 0);
     }, 0);
+    if (fromParts > 0) return fromParts;
+    return salesAmountOnSameDate(lineMap, date);
   }
   const targets = group ? group.entries : [entry];
   const done = group
     ? isGroupSalesComplete(group.entries, lineMap, wfAmounts)
     : isMergedSalesLineComplete(entry, lineMap, wfAmounts);
-  const date = lineMap[entry.id]?.sales_issue_date ?? "";
   if (!done || isSalesIssueScheduled(date)) return 0;
-  return targets.reduce((sum, item) => sum + Number(mergedSalesAmount(item, lineMap, wfAmounts) || 0), 0);
+  const local = targets.reduce((sum, item) => sum + Number(mergedSalesAmount(item, lineMap, wfAmounts) || 0), 0);
+  if (local > 0) return local;
+  return salesAmountOnSameDate(lineMap, date);
 }
 
 function hasBilledSalesDate(parts: SalesSplit[], fallbackDate: string) {
@@ -5684,10 +5702,7 @@ function BillingComposePage() {
                       const done = group
                         ? isGroupSalesComplete(group.entries, lines, invoiceWfAmounts)
                         : isMergedSalesLineComplete(entry, lines, invoiceWfAmounts);
-                      const amount = targets.reduce(
-                        (sum, e) => sum + Number(mergedSalesAmount(e, lines, invoiceWfAmounts) || 0),
-                        0,
-                      );
+                      const amount = displayedSalesAmount(entry, group, lines, invoiceWfAmounts);
                       const date = lines[entry.id]?.sales_issue_date ?? "";
                       const scheduled = isSalesIssueScheduled(date);
                       const groupPartial = group

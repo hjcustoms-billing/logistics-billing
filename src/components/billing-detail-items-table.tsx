@@ -10,7 +10,14 @@ import { WfColumn, WfCostAmount, WfCostColumnLabel, WF_COST_TEXT_CLASS } from "@
 import { BILLING_SALES_COLUMNS_SETUP_HINT } from "@/lib/errors";
 import { formatAccountNumber, formatIssueDate, formatKRW } from "@/lib/domain";
 import { formatSalesIssueDateDisplay, isSalesIssueScheduled } from "@/lib/sales-invoice";
-import { groupedSalesAmount, representativeSalesParts, salesBundleKey, withConsecutiveSalesGroups } from "@/lib/sales-groups";
+import {
+  peersOfBundle,
+  representativeSalesParts,
+  salesAmountByBundleKey,
+  salesBundleKey,
+  uniqueBundledSalesTotal,
+  withConsecutiveSalesGroups,
+} from "@/lib/sales-groups";
 import { splitHasPartial, type SalesSplit } from "@/lib/sales-splits";
 import { cn } from "@/lib/utils";
 import { Fragment, useMemo } from "react";
@@ -113,26 +120,30 @@ export function BillingDetailItemsTable({
   items: BillingItemRow[];
   shipperName?: string;
 }) {
+  const orderedItems = useMemo(() => billingItemsInTableOrder(items), [items]);
   const rows = useMemo(
-    () => withConsecutiveSalesGroups(billingItemsInTableOrder(items), salesBundleKey),
-    [items],
+    () => withConsecutiveSalesGroups(orderedItems, salesBundleKey),
+    [orderedItems],
   );
-  const totals = useMemo(
-    () =>
-      rows.reduce(
-        (acc, { item, group }) => ({
-          supply: acc.supply + Number(item.supply_amount || 0),
-          wf: acc.wf + Number(item.wf_amount || 0),
-          vat: acc.vat + Number(item.vat_amount || 0),
-          total: acc.total + Number(item.total_amount || 0),
-          sales:
-            acc.sales +
-            (group && !group.isFirst ? 0 : groupedSalesAmount(group?.members ?? [item], itemSalesAmount)),
-        }),
-        { supply: 0, wf: 0, vat: 0, total: 0, sales: 0 },
-      ),
-    [rows],
+  const amountByKey = useMemo(
+    () => salesAmountByBundleKey(orderedItems, salesBundleKey, itemSalesAmount),
+    [orderedItems],
   );
+  const totals = useMemo(() => {
+    const sums = orderedItems.reduce(
+      (acc, item) => ({
+        supply: acc.supply + Number(item.supply_amount || 0),
+        wf: acc.wf + Number(item.wf_amount || 0),
+        vat: acc.vat + Number(item.vat_amount || 0),
+        total: acc.total + Number(item.total_amount || 0),
+      }),
+      { supply: 0, wf: 0, vat: 0, total: 0 },
+    );
+    return {
+      ...sums,
+      sales: uniqueBundledSalesTotal(orderedItems, salesBundleKey, itemSalesAmount),
+    };
+  }, [orderedItems]);
   const showWfColumn = totals.wf > 0;
   const detailColSpan = showWfColumn ? 11 : 10;
 
@@ -209,8 +220,10 @@ export function BillingDetailItemsTable({
           ) : (
             rows.map(({ item, group }, idx) => {
               const bundled = !!group;
-              const bundleParts = group
-                ? representativeSalesParts(group.members, salesPartsOf)
+              const bundleKey = salesBundleKey(item);
+              const peers = peersOfBundle(orderedItems, item, salesBundleKey);
+              const bundleParts = bundled
+                ? representativeSalesParts(peers, salesPartsOf)
                 : [];
               const parts = bundled ? [] : salesPartsOf(item);
               const splitCount = Math.max(1, parts.length);
@@ -218,10 +231,10 @@ export function BillingDetailItemsTable({
               const payeeSpan = payeeDestinationSpan(rows, idx);
               const groupStart = idx > 0 && payeeKeyOf(item) !== payeeKeyOf(rows[idx - 1].item);
               const recipient =
-                (group?.members ?? [item]).find((row) => row.sales_invoice_recipient?.trim())?.sales_invoice_recipient?.trim() ||
+                peers.find((row) => row.sales_invoice_recipient?.trim())?.sales_invoice_recipient?.trim() ||
                 shipperName ||
                 "-";
-              const bundleAmount = groupedSalesAmount(group?.members ?? [item], itemSalesAmount);
+              const bundleAmount = bundleKey ? amountByKey.get(bundleKey) || 0 : itemSalesAmount(item);
               const bundleDate = item.sales_invoice_issue_date ?? "";
               const claimPartial = bundled
                 ? (group?.members ?? [item]).some((member) => splitHasPartial(salesPartsOf(member)))
@@ -345,7 +358,11 @@ export function BillingDetailItemsTable({
                                     key={`${item.id}-amt-${partIndex}`}
                                     className={cn("py-0.5", partIndex > 0 && "border-t border-border")}
                                   >
-                                    {part.amount != null && part.amount > 0 ? formatKRW(part.amount) : "-"}
+                                    {part.amount != null && part.amount > 0
+                                      ? formatKRW(part.amount)
+                                      : bundleAmount > 0
+                                        ? formatKRW(bundleAmount)
+                                        : "-"}
                                   </div>
                                 ))}
                               </div>
@@ -413,7 +430,11 @@ export function BillingDetailItemsTable({
                                 splitIndex > 0 && "border-t border-border",
                               )}
                             >
-                              {split.amount != null && split.amount > 0 ? formatKRW(split.amount) : "-"}
+                              {split.amount != null && split.amount > 0
+                                ? formatKRW(split.amount)
+                                : bundleAmount > 0
+                                  ? formatKRW(bundleAmount)
+                                  : "-"}
                             </TableCell>
                           </>
                         ) : (

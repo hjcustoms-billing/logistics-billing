@@ -71,3 +71,45 @@ export function groupedSalesAmount<T>(
 ) {
   return members.reduce((sum, item) => sum + amountOf(item), 0);
 }
+
+/** 같은 매출 묶음(작성일자)에 들어 있는 합계. 금액은 첫 행에만 있어도 전체를 본다 */
+export function salesAmountByBundleKey<T>(
+  items: T[],
+  keyOf: (item: T) => string,
+  amountOf: (item: T) => number,
+) {
+  const map = new Map<string, number>();
+  for (const item of items) {
+    const key = keyOf(item);
+    if (!key) continue;
+    map.set(key, (map.get(key) || 0) + Number(amountOf(item) || 0));
+  }
+  return map;
+}
+
+export function uniqueBundledSalesTotal<T>(
+  items: T[],
+  keyOf: (item: T) => string,
+  amountOf: (item: T) => number,
+) {
+  const byKey = salesAmountByBundleKey(items, keyOf, amountOf);
+  const seen = new Set<string>();
+  let sum = 0;
+  for (const item of items) {
+    const key = keyOf(item);
+    if (key) {
+      if (seen.has(key)) continue;
+      seen.add(key);
+      sum += byKey.get(key) || 0;
+      continue;
+    }
+    sum += Number(amountOf(item) || 0);
+  }
+  return sum;
+}
+
+export function peersOfBundle<T>(items: T[], item: T, keyOf: (row: T) => string) {
+  const key = keyOf(item);
+  if (!key) return [item];
+  return items.filter((row) => keyOf(row) === key);
+}
