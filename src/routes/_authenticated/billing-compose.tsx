@@ -607,6 +607,33 @@ function displayedSalesAmount(
   return targets.reduce((sum, item) => sum + Number(mergedSalesAmount(item, lineMap, wfAmounts) || 0), 0);
 }
 
+function hasBilledSalesDate(parts: SalesSplit[], fallbackDate: string) {
+  if (parts.some((part) => /^\d{4}-\d{2}-\d{2}$/.test(part.issue_date) && !isSalesIssueScheduled(part.issue_date))) {
+    return true;
+  }
+  return /^\d{4}-\d{2}-\d{2}$/.test(fallbackDate) && !isSalesIssueScheduled(fallbackDate);
+}
+
+/** 매출 작성일자가 들어간 매입 합계. 미지정·발행예정은 넣지 않는다. */
+function displayedBilledPurchase(
+  entry: SelectedEntry,
+  group: BillingTableRow["billingGroup"],
+  lineMap: Record<string, ComposeLine>,
+  wfAmounts: Record<string, number>,
+): number | null {
+  if (group && !group.isFirst) return null;
+  const targets = group ? group.entries : [entry];
+  const parts = group
+    ? representativeSalesParts(group.entries, (item) => lineSalesParts(lineMap[item.id]))
+    : lineSalesParts(lineMap[entry.id]);
+  const date = lineMap[entry.id]?.sales_issue_date ?? "";
+  const done = group
+    ? isGroupSalesComplete(group.entries, lineMap, wfAmounts)
+    : isMergedSalesLineComplete(entry, lineMap, wfAmounts);
+  if (!done || !hasBilledSalesDate(parts, date)) return null;
+  return targets.reduce((sum, item) => sum + entryPayeeGrandTotal(item, wfAmounts), 0);
+}
+
 function withSalesParts(base: ComposeLine, parts: SalesSplit[]): ComposeLine {
   if (parts.length === 0) {
     return { ...base, sales_issue_date: null, sales_amount: null, sales_splits: null, sales_partial: false };
@@ -1546,6 +1573,12 @@ function BillingComposePage() {
     return billingTableRows.reduce((sum, row) => {
       if (row.billingGroup && !row.billingGroup.isFirst) return sum;
       return sum + displayedSalesAmount(row.entry, row.billingGroup, lines, invoiceWfAmounts);
+    }, 0);
+  }, [billingTableRows, lines, invoiceWfAmounts]);
+  const displayedBilledPurchaseTotal = useMemo(() => {
+    return billingTableRows.reduce((sum, row) => {
+      const amount = displayedBilledPurchase(row.entry, row.billingGroup, lines, invoiceWfAmounts);
+      return amount == null ? sum : sum + amount;
     }, 0);
   }, [billingTableRows, lines, invoiceWfAmounts]);
   const confirmSelectionRows = useMemo(() => {
@@ -5609,16 +5642,19 @@ function BillingComposePage() {
                       <TableHead className="min-w-[10rem] bg-card text-center align-middle whitespace-nowrap border-b border-border">
                         비고
                       </TableHead>
-                      <TableHead className="min-w-[14rem] bg-card text-center align-middle whitespace-nowrap border-l border-muted border-b border-border">
+                      <TableHead className="min-w-[11rem] bg-card text-center align-middle whitespace-nowrap border-l border-muted border-b border-border">
                         입금처
                       </TableHead>
-                      <TableHead className="min-w-[10rem] w-[14%] border-l border-border bg-amber-100 px-2 py-2 text-center font-semibold align-middle whitespace-nowrap border-b border-border dark:bg-amber-950">
+                      <TableHead className="min-w-[8rem] w-[12%] border-l border-border bg-amber-100 px-2 py-2 text-center font-semibold align-middle whitespace-nowrap border-b border-border dark:bg-amber-950">
                         작성일자
                       </TableHead>
-                      <TableHead className="min-w-[10rem] bg-amber-100 px-2 py-2 text-center font-semibold align-middle whitespace-nowrap border-b border-border dark:bg-amber-950">
+                      <TableHead className="min-w-[7rem] bg-amber-100 px-2 py-2 text-center font-semibold align-middle whitespace-nowrap border-b border-border dark:bg-amber-950">
                         화주명
                       </TableHead>
-                      <TableHead className="min-w-[10rem] w-[16%] bg-amber-100 px-2 py-2 text-center font-semibold align-middle whitespace-nowrap border-b border-border dark:bg-amber-950">
+                      <TableHead className="min-w-[8rem] bg-amber-100 px-2 py-2 text-center font-semibold align-middle whitespace-nowrap border-b border-border dark:bg-amber-950">
+                        청구된 매입 금액
+                      </TableHead>
+                      <TableHead className="min-w-[8rem] w-[12%] bg-amber-100 px-2 py-2 text-center font-semibold align-middle whitespace-nowrap border-b border-border dark:bg-amber-950">
                         합계 금액
                       </TableHead>
                     </TableRow>
@@ -5660,6 +5696,7 @@ function BillingComposePage() {
                               !!lines[item.id]?.sales_partial || splitHasPartial(lineSalesParts(lines[item.id])),
                           )
                         : !!lines[entry.id]?.sales_partial || splitHasPartial(parts);
+                      const billedPurchase = displayedBilledPurchase(entry, group, lines, invoiceWfAmounts);
 
                       return (
                         <Fragment key={entry.id}>
@@ -5745,7 +5782,7 @@ function BillingComposePage() {
                                     {payeeSpan.isFirst ? (
                                       <TableCell
                                         rowSpan={payeeSpan.rowSpan}
-                                        className="align-middle min-w-[14rem] px-2 text-center text-sm leading-snug border-l border-muted"
+                                        className="align-middle min-w-[11rem] px-2 text-center text-sm leading-snug border-l border-muted"
                                       >
                                         {line ? formatPayeeLineForDisplay(line, account) : "-"}
                                       </TableCell>
@@ -5758,7 +5795,7 @@ function BillingComposePage() {
                                       <>
                                         <TableCell
                                           className={cn(
-                                            "align-middle min-w-[10rem] w-[14%] px-2 border-l border-border bg-amber-50/80 text-center tabular-nums whitespace-nowrap hover:bg-amber-50/80 dark:bg-amber-950/25",
+                                            "align-middle min-w-[8rem] w-[12%] px-2 border-l border-border bg-amber-50/80 text-center tabular-nums whitespace-nowrap hover:bg-amber-50/80 dark:bg-amber-950/25",
                                             splitIndex > 0 && "border-t border-border",
                                           )}
                                         >
@@ -5793,7 +5830,7 @@ function BillingComposePage() {
                                         </TableCell>
                                         <TableCell
                                           className={cn(
-                                            "align-middle min-w-[10rem] px-2 bg-amber-50/80 text-center whitespace-nowrap hover:bg-amber-50/80 dark:bg-amber-950/25",
+                                            "align-middle min-w-[7rem] px-2 bg-amber-50/80 text-center whitespace-nowrap hover:bg-amber-50/80 dark:bg-amber-950/25",
                                             splitIndex > 0 && "border-t border-border",
                                           )}
                                         >
@@ -5807,9 +5844,17 @@ function BillingComposePage() {
                                             ) : null}
                                           </div>
                                         </TableCell>
+                                        {isFirstSplit ? (
+                                          <TableCell
+                                            rowSpan={splitCount}
+                                            className="align-middle min-w-[8rem] bg-amber-50/80 px-2 text-center tabular-nums whitespace-nowrap hover:bg-amber-50/80 dark:bg-amber-950/25"
+                                          >
+                                            {billedPurchase == null ? "-" : formatKRW(billedPurchase)}
+                                          </TableCell>
+                                        ) : null}
                                         <TableCell
                                           className={cn(
-                                            "align-middle min-w-[12rem] w-[16%] px-4 bg-amber-50/80 text-center tabular-nums whitespace-nowrap hover:bg-amber-50/80 dark:bg-amber-950/25",
+                                            "align-middle min-w-[8rem] w-[12%] px-4 bg-amber-50/80 text-center tabular-nums whitespace-nowrap hover:bg-amber-50/80 dark:bg-amber-950/25",
                                             splitIndex > 0 && "border-t border-border",
                                           )}
                                         >
@@ -5820,7 +5865,7 @@ function BillingComposePage() {
                                       <>
                                         <TableCell
                                           rowSpan={group?.rowSpan}
-                                          className="align-middle min-w-[10rem] w-[14%] px-2 border-l border-border bg-amber-50/80 text-center tabular-nums whitespace-nowrap hover:bg-amber-50/80 dark:bg-amber-950/25"
+                                          className="align-middle min-w-[8rem] w-[12%] px-2 border-l border-border bg-amber-50/80 text-center tabular-nums whitespace-nowrap hover:bg-amber-50/80 dark:bg-amber-950/25"
                                         >
                                           <div className="flex flex-col">
                                             {groupParts.map((part, partIndex) => {
@@ -5868,7 +5913,7 @@ function BillingComposePage() {
                                         </TableCell>
                                         <TableCell
                                           rowSpan={group?.rowSpan}
-                                          className="align-middle min-w-[10rem] px-2 bg-amber-50/80 text-center whitespace-nowrap hover:bg-amber-50/80 dark:bg-amber-950/25"
+                                          className="align-middle min-w-[7rem] px-2 bg-amber-50/80 text-center whitespace-nowrap hover:bg-amber-50/80 dark:bg-amber-950/25"
                                         >
                                           <div className="flex flex-col items-center gap-1">
                                             <span>{shipperName || "-"}</span>
@@ -5877,7 +5922,13 @@ function BillingComposePage() {
                                         </TableCell>
                                         <TableCell
                                           rowSpan={group?.rowSpan}
-                                          className="align-middle min-w-[12rem] w-[16%] px-4 bg-amber-50/80 text-center tabular-nums whitespace-nowrap hover:bg-amber-50/80 dark:bg-amber-950/25"
+                                          className="align-middle min-w-[8rem] bg-amber-50/80 px-2 text-center tabular-nums whitespace-nowrap hover:bg-amber-50/80 dark:bg-amber-950/25"
+                                        >
+                                          {billedPurchase == null ? "-" : formatKRW(billedPurchase)}
+                                        </TableCell>
+                                        <TableCell
+                                          rowSpan={group?.rowSpan}
+                                          className="align-middle min-w-[8rem] w-[12%] px-4 bg-amber-50/80 text-center tabular-nums whitespace-nowrap hover:bg-amber-50/80 dark:bg-amber-950/25"
                                         >
                                           <div className="flex flex-col">
                                             {groupParts.map((part, partIndex) => (
@@ -5895,7 +5946,7 @@ function BillingComposePage() {
                                       <>
                                         <TableCell
                                           rowSpan={group?.rowSpan}
-                                          className="align-middle min-w-[10rem] w-[14%] px-4 border-l border-border bg-amber-50/80 text-center tabular-nums whitespace-nowrap hover:bg-amber-50/80 dark:bg-amber-950/25"
+                                          className="align-middle min-w-[8rem] w-[12%] px-4 border-l border-border bg-amber-50/80 text-center tabular-nums whitespace-nowrap hover:bg-amber-50/80 dark:bg-amber-950/25"
                                         >
                                           {done ? (
                                             date
@@ -5910,7 +5961,7 @@ function BillingComposePage() {
                                         </TableCell>
                                         <TableCell
                                           rowSpan={group?.rowSpan}
-                                          className="align-middle min-w-[10rem] px-2 bg-amber-50/80 text-center whitespace-nowrap hover:bg-amber-50/80 dark:bg-amber-950/25"
+                                          className="align-middle min-w-[7rem] px-2 bg-amber-50/80 text-center whitespace-nowrap hover:bg-amber-50/80 dark:bg-amber-950/25"
                                         >
                                           <div className="flex flex-col items-center gap-1">
                                             <span>{shipperName || "-"}</span>
@@ -5922,7 +5973,13 @@ function BillingComposePage() {
                                         </TableCell>
                                         <TableCell
                                           rowSpan={group?.rowSpan}
-                                          className="align-middle min-w-[12rem] w-[16%] px-4 bg-amber-50/80 text-center tabular-nums whitespace-nowrap hover:bg-amber-50/80 dark:bg-amber-950/25"
+                                          className="align-middle min-w-[8rem] bg-amber-50/80 px-2 text-center tabular-nums whitespace-nowrap hover:bg-amber-50/80 dark:bg-amber-950/25"
+                                        >
+                                          {billedPurchase == null ? "-" : formatKRW(billedPurchase)}
+                                        </TableCell>
+                                        <TableCell
+                                          rowSpan={group?.rowSpan}
+                                          className="align-middle min-w-[8rem] w-[12%] px-4 bg-amber-50/80 text-center tabular-nums whitespace-nowrap hover:bg-amber-50/80 dark:bg-amber-950/25"
                                         >
                                           {done && !scheduled && amount > 0 ? formatKRW(amount) : "-"}
                                         </TableCell>
@@ -5951,6 +6008,9 @@ function BillingComposePage() {
                         <TableCell />
                         <TableCell />
                         <TableCell />
+                        <TableCell className="text-center tabular-nums whitespace-nowrap">
+                          {formatKRW(displayedBilledPurchaseTotal)}
+                        </TableCell>
                         <TableCell className="text-center tabular-nums whitespace-nowrap">{formatKRW(displayedSalesBillingTotal)}</TableCell>
                       </TableRow>
                     </TableFooter>
@@ -6034,6 +6094,14 @@ function BillingComposePage() {
                     />
                   </div>
                 )}
+                {confirmSelectionRows.length > 0 ? (
+                  <div className="flex flex-col gap-0.5 pt-1">
+                    <span className="text-sm font-medium whitespace-nowrap">청구된 매입 금액</span>
+                    <span className="text-sm font-semibold tabular-nums">
+                      {formatKRW(confirmSelectionPurchaseTotal)}
+                    </span>
+                  </div>
+                ) : null}
                 <div className="flex items-start gap-2">
                   <Checkbox
                     id="sales-billing-partial"

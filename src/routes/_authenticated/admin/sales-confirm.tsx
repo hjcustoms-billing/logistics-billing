@@ -102,18 +102,24 @@ function formatSalesDate(value: string) {
   return value;
 }
 
+type LineShare = { salesAmount: number; purchaseShare: number };
+
 type ShipperClaimGroup = {
   key: string;
   shipperName: string;
   salesDate: string;
   salesAmount: number;
+  /** 이 묶음에 속한 매입 계산서 합계(다건이어도 원금액) */
   purchaseTotal: number;
+  /** 이 매출 청구일자에 해당하는 매입 금액. 발행예정·청구 예정은 0 */
+  billedPurchase: number;
   teamNames: string[];
   managerNames: string[];
   fromPriorMonth: boolean;
   splitClaim: boolean;
   partialClaim: boolean;
   lines: MonthLine[];
+  lineShares: Record<string, LineShare>;
   confirmableIds: string[];
   requiredIds: string[];
   confirmStatus: GroupStatus;
@@ -144,6 +150,10 @@ function salesDateKey(value: string) {
   if (value === "청구 예정") return "청구 예정";
   if (!value || isScheduledSalesDate(value) || value === "발행예정") return "발행예정";
   return value;
+}
+
+function isBilledSalesDate(value: string) {
+  return hasRealSalesDate(value);
 }
 
 function uniquePush(list: string[], value: string) {
@@ -195,12 +205,14 @@ function buildShipperClaimGroups(rows: MonthLine[]): ShipperClaimGroup[] {
         salesDate: part.salesDate,
         salesAmount: 0,
         purchaseTotal: 0,
+        billedPurchase: 0,
         teamNames: [],
         managerNames: [],
         fromPriorMonth: false,
         splitClaim: false,
         partialClaim: false,
         lines: [],
+        lineShares: {},
         confirmableIds: [],
         requiredIds: [],
         confirmStatus: null,
@@ -208,13 +220,26 @@ function buildShipperClaimGroups(rows: MonthLine[]): ShipperClaimGroup[] {
       groups.set(key, group);
     }
     group.salesAmount += part.salesAmount;
-    group.purchaseTotal += part.purchaseShare;
+    if (isBilledSalesDate(part.salesDate)) group.billedPurchase += part.purchaseShare;
     uniquePush(group.teamNames, part.row.teamName);
     uniquePush(group.managerNames, part.row.managerName);
     if (part.row.fromPriorMonth) group.fromPriorMonth = true;
     if ((part.row.salesSplits?.length ?? 0) >= 2) group.splitClaim = true;
     if (part.row.salesPartial) group.partialClaim = true;
-    if (!group.lines.some((line) => line.id === part.row.id)) group.lines.push(part.row);
+    const share = group.lineShares[part.row.id];
+    if (share) {
+      share.salesAmount += part.salesAmount;
+      share.purchaseShare += part.purchaseShare;
+    } else {
+      group.lineShares[part.row.id] = {
+        salesAmount: part.salesAmount,
+        purchaseShare: part.purchaseShare,
+      };
+    }
+    if (!group.lines.some((line) => line.id === part.row.id)) {
+      group.lines.push(part.row);
+      group.purchaseTotal += part.row.purchaseTotal;
+    }
     if (part.row.confirmable) uniquePush(group.confirmableIds, part.row.id);
     if (part.row.confirmable && part.row.requireSelect && !part.row.confirmStatus) {
       uniquePush(group.requiredIds, part.row.id);
@@ -380,6 +405,8 @@ function SalesConfirmPage() {
         purchaseTotal: line.purchaseTotal,
         salesDate: line.note || "발행예정",
         salesAmount: line.salesAmount,
+        salesSplits: null,
+        salesPartial: false,
         confirmable: false,
         requireSelect: false,
         confirmStatus: null as SalesConfirmStatus | null,
@@ -531,7 +558,7 @@ function SalesConfirmPage() {
     <div>
       <PageHeader
         title="청구 확인"
-        description="화주별로 매출 청구일자·청구금액·그에 해당하는 매입 금액을 맞춰 봅니다. 매출 발행금액은 매입과 비교하지 않습니다. 나머지 매출이 남아 있으면 일부 청구, 매출이 여러 장이면 다건 청구로 표시됩니다."
+        description="화주별로 매출 청구일자·청구금액·청구된 매입 금액·매입 원금액을 맞춰 봅니다. 매출 발행금액은 매입과 비교하지 않습니다. 나머지 매출이 남아 있으면 일부 청구, 매출이 여러 장이면 다건 청구로 표시됩니다."
         action={
           <div className="flex flex-wrap items-end gap-3">
             <div className="space-y-1">
@@ -700,7 +727,8 @@ function MonthTableSection({
     .filter((row) => row.confirmable && row.confirmStatus && !row.statusDerived && selectedIds.has(row.id))
     .map((row) => row.id);
   const allSelected = confirmableIds.length > 0 && confirmableIds.every((id) => selectedIds.has(id));
-  const purchaseTotal = groups.reduce((sum, group) => sum + group.purchaseTotal, 0);
+  const purchaseTotal = rows.reduce((sum, row) => sum + row.purchaseTotal, 0);
+  const billedPurchaseTotal = groups.reduce((sum, group) => sum + group.billedPurchase, 0);
   const salesTotal = groups.reduce((sum, group) => sum + group.salesAmount, 0);
   const busy = pendingKey !== "";
 
@@ -741,8 +769,8 @@ function MonthTableSection({
       <div className="flex flex-wrap items-center justify-between gap-3 border-b px-4 py-3">
         <p className="text-sm tabular-nums text-muted-foreground">
           화주 청구 {groups.length.toLocaleString("ko-KR")}건 · 매입 {rows.length.toLocaleString("ko-KR")}건 · 선택{" "}
-          {selectedConfirmable.length.toLocaleString("ko-KR")}건 · 청구 {formatKRW(salesTotal)} · 매입{" "}
-          {formatKRW(purchaseTotal)}
+          {selectedConfirmable.length.toLocaleString("ko-KR")}건 · 청구 {formatKRW(salesTotal)} · 청구된 매입{" "}
+          {formatKRW(billedPurchaseTotal)} · 매입 {formatKRW(purchaseTotal)}
           {requiredIds.length > 0 ? ` · 발행예정 ${requiredIds.length}건 필수선택` : ""}
         </p>
         <div className="flex flex-wrap gap-2">
@@ -785,6 +813,7 @@ function MonthTableSection({
             <TableHead>화주</TableHead>
             <TableHead>매출 청구일자</TableHead>
             <TableHead className="text-right">청구금액</TableHead>
+            <TableHead className="text-right">청구된 매입 금액</TableHead>
             <TableHead className="text-right">매입 금액</TableHead>
             <TableHead>팀 / 담당자</TableHead>
             <TableHead className="min-w-[280px]">처리</TableHead>
@@ -830,6 +859,9 @@ function MonthTableSection({
                   </TableCell>
                   <TableCell className="tabular-nums">{formatSalesDate(group.salesDate)}</TableCell>
                   <TableCell className="text-right tabular-nums font-semibold">{formatKRW(group.salesAmount)}</TableCell>
+                  <TableCell className="text-right tabular-nums font-semibold">
+                    {isBilledSalesDate(group.salesDate) ? formatKRW(group.billedPurchase) : "-"}
+                  </TableCell>
                   <TableCell className="text-right tabular-nums">{formatKRW(group.purchaseTotal)}</TableCell>
                   <TableCell className="text-sm text-muted-foreground">
                     {[group.teamNames.join(", ") || "팀 미등록", group.managerNames.join(", ") || "담당자 미지정"].join(" · ")}
@@ -872,6 +904,8 @@ function MonthTableSection({
                   ? group.lines.map((row) => {
                       const locked = row.confirmable && row.requireSelect && !row.confirmStatus;
                       const checked = selectedIds.has(row.id) || locked;
+                      const share = group.lineShares[row.id];
+                      const billed = isBilledSalesDate(group.salesDate);
                       return (
                         <TableRow key={`${group.key}-${row.id}`} className="bg-background" data-state={checked ? "selected" : undefined}>
                           <TableCell />
@@ -899,7 +933,12 @@ function MonthTableSection({
                               partial={row.salesPartial}
                             />
                           </TableCell>
-                          <TableCell />
+                          <TableCell className="text-right tabular-nums text-sm">
+                            {share ? formatKRW(share.salesAmount) : "-"}
+                          </TableCell>
+                          <TableCell className="text-right tabular-nums text-sm">
+                            {billed && share ? formatKRW(share.purchaseShare) : "-"}
+                          </TableCell>
                           <TableCell className="text-right tabular-nums text-sm">{formatKRW(row.purchaseTotal)}</TableCell>
                           <TableCell className="text-sm text-muted-foreground">
                             {[row.teamName || "팀 미등록", row.managerName || "담당자 미지정"].join(" · ")}
