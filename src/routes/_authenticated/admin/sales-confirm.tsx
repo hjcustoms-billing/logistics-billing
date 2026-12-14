@@ -344,7 +344,7 @@ function SalesConfirmPage() {
     const thisMonth = month === currentYearMonth();
     const billingPending = confirmLines
       .filter((line) => !isSalesConfirmResolved(line) && belongsToMonth(line, month))
-      .filter((line) => isScheduledSalesDate(line.salesDate) || !line.salesDate || (hasRealSalesDate(line.salesDate) && line.salesAmount > 0))
+      .filter((line) => isScheduledSalesDate(line.salesDate) || !line.salesDate || hasRealSalesDate(line.salesDate))
       .map((line) => {
         const scheduled = isScheduledClaimDate(line.salesDate);
         const asPlanned = thisMonth && scheduled && line.purchaseIssueDate.slice(0, 7) === month;
