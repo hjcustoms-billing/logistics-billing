@@ -868,6 +868,7 @@ export type SalesConfirmLine = {
   supplierName: string;
   purchaseIssueDate: string;
   purchaseTotal: number;
+  purchaseSupply: number;
   salesDate: string;
   salesAmount: number;
   salesSplits: SalesSplit[] | null;
@@ -884,14 +885,15 @@ export type PlannedSalesLine = {
   supplierName: string;
   issueDate: string;
   purchaseTotal: number;
+  purchaseSupply: number;
   salesAmount: number;
   note: string;
 };
 
 const SALES_CONFIRM_SELECT = `
-  id,billing_id,total_amount,sales_invoice_issue_date,sales_invoice_recipient,sales_invoice_amount,sales_confirmed_at,sales_confirm_status,
+  id,billing_id,supply_amount,total_amount,sales_invoice_issue_date,sales_invoice_recipient,sales_invoice_amount,sales_confirmed_at,sales_confirm_status,
   supplier:companies!billing_items_supplier_id_fkey(name),
-  invoice:purchase_invoices!billing_items_purchase_invoice_id_fkey(issue_date,supplier_name,total_amount),
+  invoice:purchase_invoices!billing_items_purchase_invoice_id_fkey(issue_date,supplier_name,supply_amount,total_amount),
   billing:billings!billing_items_billing_id_fkey(billing_month,status,manager_name,team_name,shipper:companies!billings_shipper_id_fkey(name))
 `;
 
@@ -912,6 +914,7 @@ export async function fetchSalesConfirmLines(): Promise<SalesConfirmLine[]> {
   const rows = (data ?? []) as unknown as {
     id: string;
     billing_id: string;
+    supply_amount: number;
     total_amount: number;
     sales_invoice_issue_date: string | null;
     sales_invoice_recipient: string | null;
@@ -920,7 +923,7 @@ export async function fetchSalesConfirmLines(): Promise<SalesConfirmLine[]> {
     sales_confirmed_at: string | null;
     sales_confirm_status: string | null;
     supplier: { name: string } | null;
-    invoice: { issue_date: string; supplier_name: string; total_amount: number } | null;
+    invoice: { issue_date: string; supplier_name: string; supply_amount: number; total_amount: number } | null;
     billing: {
       billing_month: string;
       status: string;
@@ -949,6 +952,7 @@ export async function fetchSalesConfirmLines(): Promise<SalesConfirmLine[]> {
         supplierName: row.supplier?.name || row.invoice?.supplier_name || "-",
         purchaseIssueDate: row.invoice?.issue_date ?? "",
         purchaseTotal: Number(row.invoice?.total_amount ?? row.total_amount ?? 0),
+        purchaseSupply: Number(row.invoice?.supply_amount ?? row.supply_amount ?? 0),
         salesDate: row.sales_invoice_issue_date ?? "",
         salesAmount: Number(row.sales_invoice_amount ?? 0),
         salesSplits: parsed && parsed.length >= 2 ? parsed : null,
@@ -966,7 +970,7 @@ export async function fetchPlannedSalesLines(): Promise<PlannedSalesLine[]> {
   const usedIds = await fetchUsedPurchaseInvoiceIds();
   const { data, error } = await supabase
     .from("purchase_invoices")
-    .select("id,issue_date,supplier_name,total_amount,planned_billing_month,planned_sales_amount,owner_user_id,shipper_id")
+    .select("id,issue_date,supplier_name,supply_amount,total_amount,planned_billing_month,planned_sales_amount,owner_user_id,shipper_id")
     .eq("owner_user_id", userId)
     .not("planned_billing_month", "is", null);
   if (error) throw error;
@@ -974,6 +978,7 @@ export async function fetchPlannedSalesLines(): Promise<PlannedSalesLine[]> {
     id: string;
     issue_date: string;
     supplier_name: string;
+    supply_amount: number;
     total_amount: number;
     planned_billing_month: string | null;
     planned_sales_amount: number | null;
@@ -1015,6 +1020,7 @@ export async function fetchPlannedSalesLines(): Promise<PlannedSalesLine[]> {
       supplierName: row.supplier_name,
       issueDate: row.issue_date,
       purchaseTotal: Number(row.total_amount || 0),
+      purchaseSupply: Number(row.supply_amount || 0),
       salesAmount: Number(row.planned_sales_amount || 0),
       note: row.planned_billing_month ? `${row.planned_billing_month} 예정` : "청구예정",
     };

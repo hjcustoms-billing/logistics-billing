@@ -614,7 +614,7 @@ function hasBilledSalesDate(parts: SalesSplit[], fallbackDate: string) {
   return /^\d{4}-\d{2}-\d{2}$/.test(fallbackDate) && !isSalesIssueScheduled(fallbackDate);
 }
 
-/** 매출 작성일자가 들어간 매입 합계. 미지정·발행예정은 넣지 않는다. */
+/** 매출 작성일자가 들어간 매입 공급가액. 미지정·발행예정은 넣지 않는다. */
 function displayedBilledPurchase(
   entry: SelectedEntry,
   group: BillingTableRow["billingGroup"],
@@ -631,7 +631,7 @@ function displayedBilledPurchase(
     ? isGroupSalesComplete(group.entries, lineMap, wfAmounts)
     : isMergedSalesLineComplete(entry, lineMap, wfAmounts);
   if (!done || !hasBilledSalesDate(parts, date)) return null;
-  return targets.reduce((sum, item) => sum + entryPayeeGrandTotal(item, wfAmounts), 0);
+  return targets.reduce((sum, item) => sum + Number(entrySupplyAmount(item) || 0), 0);
 }
 
 function withSalesParts(base: ComposeLine, parts: SalesSplit[]): ComposeLine {
@@ -1590,7 +1590,7 @@ function BillingComposePage() {
         kind: "current",
         issueDate: entryIssueDate(entry),
         supplier: entrySupplierName(entry),
-        purchaseTotal: entryPayeeGrandTotal(entry, invoiceWfAmounts),
+        purchaseTotal: Number(entrySupplyAmount(entry) || 0),
       });
     }
     for (const inv of unbilledInvoices) {
@@ -1600,7 +1600,7 @@ function BillingComposePage() {
         kind: "unbilled",
         issueDate: inv.issue_date,
         supplier: inv.supplier_name,
-        purchaseTotal: invoicePurchaseGrandTotal(inv, invoiceWfAmounts),
+        purchaseTotal: Number(inv.supply_amount || 0),
       });
     }
     return rows;
@@ -5652,7 +5652,7 @@ function BillingComposePage() {
                         화주명
                       </TableHead>
                       <TableHead className="min-w-[8rem] bg-amber-100 px-2 py-2 text-center font-semibold align-middle whitespace-nowrap border-b border-border dark:bg-amber-950">
-                        청구된 매입 금액
+                        공급가액
                       </TableHead>
                       <TableHead className="min-w-[8rem] w-[12%] bg-amber-100 px-2 py-2 text-center font-semibold align-middle whitespace-nowrap border-b border-border dark:bg-amber-950">
                         합계 금액
@@ -6096,7 +6096,7 @@ function BillingComposePage() {
                 )}
                 {confirmSelectionRows.length > 0 ? (
                   <div className="flex flex-col gap-0.5 pt-1">
-                    <span className="text-sm font-medium whitespace-nowrap">청구된 매입 금액</span>
+                    <span className="text-sm font-medium whitespace-nowrap">공급가액</span>
                     <span className="text-sm font-semibold tabular-nums">
                       {formatKRW(confirmSelectionPurchaseTotal)}
                     </span>

@@ -61,6 +61,7 @@ type MonthLine = {
   issueDate: string;
   supplierName: string;
   purchaseTotal: number;
+  purchaseSupply: number;
   salesDate: string;
   salesAmount: number;
   salesSplits?: SalesSplit[] | null;
@@ -178,7 +179,7 @@ function buildShipperClaimGroups(rows: MonthLine[]): ShipperClaimGroup[] {
       splits.forEach((split, index) => {
         const salesAmount = Number(split.amount || 0);
         const purchaseShare =
-          splitTotal > 0 ? (row.purchaseTotal * salesAmount) / splitTotal : row.purchaseTotal;
+          splitTotal > 0 ? (row.purchaseSupply * salesAmount) / splitTotal : row.purchaseSupply;
         const splitDate =
           row.statusDerived && isScheduledClaimDate(split.issue_date) ? "청구 예정" : salesDateKey(split.issue_date);
         parts.push({ row, salesDate: splitDate, salesAmount, purchaseShare });
@@ -188,7 +189,7 @@ function buildShipperClaimGroups(rows: MonthLine[]): ShipperClaimGroup[] {
         row,
         salesDate: salesDateKey(row.salesDate),
         salesAmount: row.salesAmount,
-        purchaseShare: row.purchaseTotal,
+        purchaseShare: row.purchaseSupply,
       });
     }
   }
@@ -361,6 +362,7 @@ function SalesConfirmPage() {
           issueDate: line.purchaseIssueDate,
           supplierName: line.supplierName,
           purchaseTotal: line.purchaseTotal,
+          purchaseSupply: line.purchaseSupply,
           salesDate,
           salesAmount: line.salesAmount,
           salesSplits: line.salesSplits,
@@ -383,6 +385,7 @@ function SalesConfirmPage() {
         issueDate: line.purchaseIssueDate,
         supplierName: line.supplierName,
         purchaseTotal: line.purchaseTotal,
+        purchaseSupply: line.purchaseSupply,
         salesDate: line.salesDate || "발행예정",
         salesAmount: line.salesAmount,
         salesSplits: line.salesSplits,
@@ -403,6 +406,7 @@ function SalesConfirmPage() {
         issueDate: line.issueDate,
         supplierName: line.supplierName,
         purchaseTotal: line.purchaseTotal,
+        purchaseSupply: line.purchaseSupply,
         salesDate: line.note || "발행예정",
         salesAmount: line.salesAmount,
         salesSplits: null,
@@ -558,7 +562,7 @@ function SalesConfirmPage() {
     <div>
       <PageHeader
         title="청구 확인"
-        description="화주별로 매출 청구일자·청구금액·청구된 매입 금액·매입 원금액을 맞춰 봅니다. 매출 발행금액은 매입과 비교하지 않습니다. 나머지 매출이 남아 있으면 일부 청구, 매출이 여러 장이면 다건 청구로 표시됩니다."
+        description="화주별로 매출 청구일자·청구금액·공급가액·매입 원금액을 맞춰 봅니다. 매출 발행금액은 매입과 비교하지 않습니다. 나머지 매출이 남아 있으면 일부 청구, 매출이 여러 장이면 다건 청구로 표시됩니다."
         action={
           <div className="flex flex-wrap items-end gap-3">
             <div className="space-y-1">
@@ -769,7 +773,7 @@ function MonthTableSection({
       <div className="flex flex-wrap items-center justify-between gap-3 border-b px-4 py-3">
         <p className="text-sm tabular-nums text-muted-foreground">
           화주 청구 {groups.length.toLocaleString("ko-KR")}건 · 매입 {rows.length.toLocaleString("ko-KR")}건 · 선택{" "}
-          {selectedConfirmable.length.toLocaleString("ko-KR")}건 · 청구 {formatKRW(salesTotal)} · 청구된 매입{" "}
+          {selectedConfirmable.length.toLocaleString("ko-KR")}건 · 청구 {formatKRW(salesTotal)} · 공급가액{" "}
           {formatKRW(billedPurchaseTotal)} · 매입 {formatKRW(purchaseTotal)}
           {requiredIds.length > 0 ? ` · 발행예정 ${requiredIds.length}건 필수선택` : ""}
         </p>
@@ -813,7 +817,7 @@ function MonthTableSection({
             <TableHead>화주</TableHead>
             <TableHead>매출 청구일자</TableHead>
             <TableHead className="text-right">청구금액</TableHead>
-            <TableHead className="text-right">청구된 매입 금액</TableHead>
+            <TableHead className="text-right">공급가액</TableHead>
             <TableHead className="text-right">매입 금액</TableHead>
             <TableHead>팀 / 담당자</TableHead>
             <TableHead className="min-w-[280px]">처리</TableHead>
