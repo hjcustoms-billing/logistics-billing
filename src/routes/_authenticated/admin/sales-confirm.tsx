@@ -171,6 +171,20 @@ function uniquePush(list: string[], value: string) {
   list.push(text);
 }
 
+function uniqueBilledPurchase(groups: ShipperClaimGroup[]) {
+  const seen = new Set<string>();
+  let sum = 0;
+  for (const group of groups) {
+    if (!isBilledSalesDate(group.salesDate)) continue;
+    for (const line of group.lines) {
+      if (seen.has(line.id)) continue;
+      seen.add(line.id);
+      sum += Number(line.purchaseSupply || 0);
+    }
+  }
+  return sum;
+}
+
 function groupConfirmStatus(lines: MonthLine[]): GroupStatus {
   const statuses = lines.filter((line) => line.confirmable).map((line) => line.confirmStatus);
   if (statuses.length === 0) return null;
@@ -179,25 +193,20 @@ function groupConfirmStatus(lines: MonthLine[]): GroupStatus {
 }
 
 function buildShipperClaimGroups(rows: MonthLine[]): ShipperClaimGroup[] {
-  const parts: { row: MonthLine; salesDate: string; salesAmount: number; purchaseShare: number }[] = [];
+  const parts: { row: MonthLine; salesDate: string; salesAmount: number }[] = [];
   for (const row of rows) {
     const splits = row.salesSplits?.length ? row.salesSplits : null;
     if (splits) {
-      const splitTotal = splits.reduce((sum, split) => sum + Number(split.amount || 0), 0);
-      splits.forEach((split, index) => {
-        const salesAmount = Number(split.amount || 0);
-        const purchaseShare =
-          splitTotal > 0 ? (row.purchaseSupply * salesAmount) / splitTotal : row.purchaseSupply;
+      splits.forEach((split) => {
         const splitDate =
           row.statusDerived && isScheduledClaimDate(split.issue_date) ? "청구 예정" : salesDateKey(split.issue_date);
-        parts.push({ row, salesDate: splitDate, salesAmount, purchaseShare });
+        parts.push({ row, salesDate: splitDate, salesAmount: Number(split.amount || 0) });
       });
     } else {
       parts.push({
         row,
         salesDate: salesDateKey(row.salesDate),
         salesAmount: row.salesAmount,
-        purchaseShare: row.purchaseSupply,
       });
     }
   }
@@ -228,7 +237,6 @@ function buildShipperClaimGroups(rows: MonthLine[]): ShipperClaimGroup[] {
       groups.set(key, group);
     }
     group.salesAmount += part.salesAmount;
-    if (isBilledSalesDate(part.salesDate)) group.billedPurchase += part.purchaseShare;
     uniquePush(group.teamNames, part.row.teamName);
     uniquePush(group.managerNames, part.row.managerName);
     if (part.row.fromPriorMonth) group.fromPriorMonth = true;
@@ -237,11 +245,10 @@ function buildShipperClaimGroups(rows: MonthLine[]): ShipperClaimGroup[] {
     const share = group.lineShares[part.row.id];
     if (share) {
       share.salesAmount += part.salesAmount;
-      share.purchaseShare += part.purchaseShare;
     } else {
       group.lineShares[part.row.id] = {
         salesAmount: part.salesAmount,
-        purchaseShare: part.purchaseShare,
+        purchaseShare: part.row.purchaseSupply,
       };
     }
     if (!group.lines.some((line) => line.id === part.row.id)) {
@@ -254,11 +261,17 @@ function buildShipperClaimGroups(rows: MonthLine[]): ShipperClaimGroup[] {
   }
 
   return [...groups.values()]
-    .map((group) => ({
-      ...group,
-      confirmStatus: groupConfirmStatus(group.lines),
-      lines: [...group.lines].sort(sortMonthLines),
-    }))
+    .map((group) => {
+      const lines = [...group.lines].sort(sortMonthLines);
+      return {
+        ...group,
+        billedPurchase: isBilledSalesDate(group.salesDate)
+          ? lines.reduce((sum, line) => sum + Number(line.purchaseSupply || 0), 0)
+          : 0,
+        confirmStatus: groupConfirmStatus(lines),
+        lines,
+      };
+    })
     .sort(
       (a, b) =>
         a.shipperName.localeCompare(b.shipperName, "ko") || a.salesDate.localeCompare(b.salesDate, "ko"),
@@ -736,7 +749,7 @@ function MonthTableSection({
     .filter((row) => row.confirmable && row.confirmStatus && !row.statusDerived && selectedIds.has(row.id))
     .map((row) => row.id);
   const allSelected = confirmableIds.length > 0 && confirmableIds.every((id) => selectedIds.has(id));
-  const billedPurchaseTotal = groups.reduce((sum, group) => sum + group.billedPurchase, 0);
+  const billedPurchaseTotal = uniqueBilledPurchase(groups);
   const salesTotal = groups.reduce((sum, group) => sum + group.salesAmount, 0);
   const busy = pendingKey !== "";
 
