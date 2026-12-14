@@ -94,6 +94,17 @@ function isScheduledClaimDate(value: string) {
   return !value || isScheduledSalesDate(value) || value === "발행예정" || value === "청구 예정";
 }
 
+/** 기준월보다 뒤 달의 실제 청구일은 아직 확인할 달이 아니므로 청구 예정으로 본다 */
+function isLaterMonthClaim(
+  line: { salesDate: string; salesSplits?: SalesSplit[] | null },
+  month: string,
+) {
+  const dates = line.salesSplits?.length ? line.salesSplits.map((split) => split.issue_date) : [line.salesDate];
+  const real = dates.filter((value) => /^\d{4}-\d{2}-\d{2}$/.test(value));
+  if (real.length === 0) return false;
+  return real.every((value) => value.slice(0, 7) > month);
+}
+
 function formatSalesDate(value: string) {
   if (!value) return "-";
   if (value === "청구 예정") return "청구 예정";
@@ -348,6 +359,8 @@ function SalesConfirmPage() {
       .map((line) => {
         const scheduled = isScheduledClaimDate(line.salesDate);
         const asPlanned = thisMonth && scheduled && line.purchaseIssueDate.slice(0, 7) === month;
+        const laterMonthClaim = isLaterMonthClaim(line, month);
+        const asScheduled = asPlanned || laterMonthClaim;
         const salesDate = asPlanned ? "청구 예정" : line.salesDate || "발행예정";
         return {
           id: line.id,
@@ -362,9 +375,9 @@ function SalesConfirmPage() {
           salesSplits: line.salesSplits,
           salesPartial: line.salesPartial,
           confirmable: true,
-          requireSelect: scheduled && !asPlanned,
-          confirmStatus: asPlanned ? ("carried_over" as SalesConfirmStatus) : null,
-          statusDerived: asPlanned,
+          requireSelect: scheduled && !asScheduled,
+          confirmStatus: asScheduled ? ("carried_over" as SalesConfirmStatus) : null,
+          statusDerived: asScheduled,
           fromPriorMonth: isPriorUnbilledBilledInMonth(line, month),
         };
       });
