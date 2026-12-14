@@ -19,7 +19,7 @@ import { Label } from "@/components/ui/label";
 import { SalesClaimKindBadges } from "@/components/sales-claim-kind-badges";
 import { SalesDatePicker } from "@/components/sales-date-picker";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { formatIssueDate, formatKRW, formatYearMonth, localToday, previousMonthYm } from "@/lib/domain";
 import { listBillingMonthsFromPast } from "@/lib/billing-month-cutoffs";
 import { getBillingMonthCutoffs } from "@/lib/billing-month-cutoffs.functions";
@@ -119,8 +119,10 @@ type ShipperClaimGroup = {
   key: string;
   shipperName: string;
   salesDate: string;
+  salesDates: string[];
+  dateAmounts: Record<string, number>;
   salesAmount: number;
-  /** 이 매출 청구일자에 해당하는 공급가액. 발행예정·청구 예정은 0 */
+  /** 이 묶음에 해당하는 매입 공급가액. 발행예정·청구 예정만 있으면 0 */
   billedPurchase: number;
   teamNames: string[];
   managerNames: string[];
@@ -171,11 +173,16 @@ function uniquePush(list: string[], value: string) {
   list.push(text);
 }
 
+function groupHasBilledDate(group: Pick<ShipperClaimGroup, "salesDate" | "salesDates">) {
+  const dates = group.salesDates?.length ? group.salesDates : [group.salesDate];
+  return dates.some((value) => isBilledSalesDate(value));
+}
+
 function uniqueBilledPurchase(groups: ShipperClaimGroup[]) {
   const seen = new Set<string>();
   let sum = 0;
   for (const group of groups) {
-    if (!isBilledSalesDate(group.salesDate)) continue;
+    if (!groupHasBilledDate(group)) continue;
     for (const line of group.lines) {
       if (seen.has(line.id)) continue;
       seen.add(line.id);
@@ -183,6 +190,20 @@ function uniqueBilledPurchase(groups: ShipperClaimGroup[]) {
     }
   }
   return sum;
+}
+
+function splitBundleKey(row: MonthLine): string | null {
+  const splits = row.salesSplits;
+  if (!splits || splits.length < 2) return null;
+  const fingerprint = [...splits]
+    .map((split) => {
+      const date =
+        row.statusDerived && isScheduledClaimDate(split.issue_date) ? "청구 예정" : salesDateKey(split.issue_date);
+      return `${date}\t${Number(split.amount || 0)}`;
+    })
+    .sort()
+    .join("|");
+  return `${row.shipperName || "-"}\0split:${fingerprint}`;
 }
 
 function groupConfirmStatus(lines: MonthLine[]): GroupStatus {
@@ -193,20 +214,22 @@ function groupConfirmStatus(lines: MonthLine[]): GroupStatus {
 }
 
 function buildShipperClaimGroups(rows: MonthLine[]): ShipperClaimGroup[] {
-  const parts: { row: MonthLine; salesDate: string; salesAmount: number }[] = [];
+  const parts: { row: MonthLine; salesDate: string; salesAmount: number; bundleKey: string | null }[] = [];
   for (const row of rows) {
     const splits = row.salesSplits?.length ? row.salesSplits : null;
+    const bundleKey = splitBundleKey(row);
     if (splits) {
       splits.forEach((split) => {
         const splitDate =
           row.statusDerived && isScheduledClaimDate(split.issue_date) ? "청구 예정" : salesDateKey(split.issue_date);
-        parts.push({ row, salesDate: splitDate, salesAmount: Number(split.amount || 0) });
+        parts.push({ row, salesDate: splitDate, salesAmount: Number(split.amount || 0), bundleKey });
       });
     } else {
       parts.push({
         row,
         salesDate: salesDateKey(row.salesDate),
         salesAmount: row.salesAmount,
+        bundleKey: null,
       });
     }
   }
@@ -214,13 +237,15 @@ function buildShipperClaimGroups(rows: MonthLine[]): ShipperClaimGroup[] {
   const groups = new Map<string, ShipperClaimGroup>();
   for (const part of parts) {
     const shipperName = part.row.shipperName || "-";
-    const key = `${shipperName}\0${part.salesDate}`;
+    const key = part.bundleKey ?? `${shipperName}\0${part.salesDate}`;
     let group = groups.get(key);
     if (!group) {
       group = {
         key,
         shipperName,
         salesDate: part.salesDate,
+        salesDates: [],
+        dateAmounts: {},
         salesAmount: 0,
         billedPurchase: 0,
         teamNames: [],
@@ -236,7 +261,16 @@ function buildShipperClaimGroups(rows: MonthLine[]): ShipperClaimGroup[] {
       };
       groups.set(key, group);
     }
-    group.salesAmount += part.salesAmount;
+    uniquePush(group.salesDates, part.salesDate);
+    if (part.bundleKey) {
+      if (group.dateAmounts[part.salesDate] == null) {
+        group.dateAmounts[part.salesDate] = part.salesAmount;
+        group.salesAmount += part.salesAmount;
+      }
+    } else {
+      group.dateAmounts[part.salesDate] = (group.dateAmounts[part.salesDate] || 0) + part.salesAmount;
+      group.salesAmount += part.salesAmount;
+    }
     uniquePush(group.teamNames, part.row.teamName);
     uniquePush(group.managerNames, part.row.managerName);
     if (part.row.fromPriorMonth) group.fromPriorMonth = true;
@@ -263,9 +297,12 @@ function buildShipperClaimGroups(rows: MonthLine[]): ShipperClaimGroup[] {
   return [...groups.values()]
     .map((group) => {
       const lines = [...group.lines].sort(sortMonthLines);
+      const salesDates = [...group.salesDates].sort((a, b) => a.localeCompare(b, "ko"));
       return {
         ...group,
-        billedPurchase: isBilledSalesDate(group.salesDate)
+        salesDate: salesDates[0] ?? group.salesDate,
+        salesDates,
+        billedPurchase: salesDates.some((value) => isBilledSalesDate(value))
           ? lines.reduce((sum, line) => sum + Number(line.purchaseSupply || 0), 0)
           : 0,
         confirmStatus: groupConfirmStatus(lines),
@@ -468,6 +505,7 @@ function SalesConfirmPage() {
         row.managerName,
         row.supplierName,
         formatSalesDate(row.salesDate),
+        ...(row.salesSplits ?? []).map((split) => formatSalesDate(split.issue_date)),
         (row.salesSplits?.length ?? 0) >= 2 ? "다건 청구" : "",
         row.salesPartial ? "일부 청구" : "",
       ]
@@ -877,10 +915,30 @@ function MonthTableSection({
                       <SalesClaimKindBadges splitCount={group.splitClaim ? 2 : 1} partial={group.partialClaim} />
                     </span>
                   </TableCell>
-                  <TableCell className="tabular-nums">{formatSalesDate(group.salesDate)}</TableCell>
-                  <TableCell className="text-right tabular-nums font-semibold">{formatKRW(group.salesAmount)}</TableCell>
+                  <TableCell className="tabular-nums">
+                    {group.salesDates.length > 1 ? (
+                      <div className="flex flex-col gap-0.5">
+                        {group.salesDates.map((date) => (
+                          <div key={date}>{formatSalesDate(date)}</div>
+                        ))}
+                      </div>
+                    ) : (
+                      formatSalesDate(group.salesDate)
+                    )}
+                  </TableCell>
                   <TableCell className="text-right tabular-nums font-semibold">
-                    {isBilledSalesDate(group.salesDate) ? formatKRW(group.billedPurchase) : "-"}
+                    {group.salesDates.length > 1 ? (
+                      <div className="flex flex-col gap-0.5">
+                        {group.salesDates.map((date) => (
+                          <div key={date}>{formatKRW(group.dateAmounts[date] || 0)}</div>
+                        ))}
+                      </div>
+                    ) : (
+                      formatKRW(group.salesAmount)
+                    )}
+                  </TableCell>
+                  <TableCell className="text-right tabular-nums font-semibold">
+                    {groupHasBilledDate(group) ? formatKRW(group.billedPurchase) : "-"}
                   </TableCell>
                   <TableCell className="text-sm text-muted-foreground">
                     {[group.teamNames.join(", ") || "팀 미등록", group.managerNames.join(", ") || "담당자 미지정"].join(" · ")}
@@ -924,7 +982,7 @@ function MonthTableSection({
                       const locked = row.confirmable && row.requireSelect && !row.confirmStatus;
                       const checked = selectedIds.has(row.id) || locked;
                       const share = group.lineShares[row.id];
-                      const billed = isBilledSalesDate(group.salesDate);
+                      const billed = groupHasBilledDate(group);
                       return (
                         <TableRow key={`${group.key}-${row.id}`} className="bg-background" data-state={checked ? "selected" : undefined}>
                           <TableCell />
@@ -993,6 +1051,16 @@ function MonthTableSection({
             );
           })}
         </TableBody>
+        <TableFooter className="sticky bottom-0">
+          <TableRow>
+            <TableCell colSpan={4} className="text-sm">
+              합계 · 화주 청구 {groups.length.toLocaleString("ko-KR")}건 · 매입 {rows.length.toLocaleString("ko-KR")}건
+            </TableCell>
+            <TableCell className="text-right tabular-nums font-semibold">{formatKRW(salesTotal)}</TableCell>
+            <TableCell className="text-right tabular-nums font-semibold">{formatKRW(billedPurchaseTotal)}</TableCell>
+            <TableCell colSpan={2} />
+          </TableRow>
+        </TableFooter>
       </Table>
     </section>
   );
