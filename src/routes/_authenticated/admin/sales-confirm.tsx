@@ -178,6 +178,17 @@ function groupHasBilledDate(group: Pick<ShipperClaimGroup, "salesDate" | "salesD
   return dates.some((value) => isBilledSalesDate(value));
 }
 
+/** 같은 청구건에 매입마다 같은 매출금액이 들어 있으면 한 번만 센다 */
+function onceClaimAmount(values: number[]) {
+  const unique = [...new Set(values.map((value) => Number(value) || 0).filter((value) => value > 0))];
+  return unique.reduce((sum, value) => sum + value, 0);
+}
+
+function isSharedClaim(group: ShipperClaimGroup) {
+  const amounts = group.lines.map((line) => Number(group.lineShares[line.id]?.salesAmount || 0)).filter((n) => n > 0);
+  return !group.splitClaim && amounts.length >= 2 && new Set(amounts).size === 1;
+}
+
 function uniqueBilledPurchase(groups: ShipperClaimGroup[]) {
   const seen = new Set<string>();
   let sum = 0;
@@ -298,10 +309,18 @@ function buildShipperClaimGroups(rows: MonthLine[]): ShipperClaimGroup[] {
     .map((group) => {
       const lines = [...group.lines].sort(sortMonthLines);
       const salesDates = [...group.salesDates].sort((a, b) => a.localeCompare(b, "ko"));
+      const fromLines = onceClaimAmount(lines.map((line) => Number(group.lineShares[line.id]?.salesAmount || 0)));
+      const fromDates = salesDates.reduce((sum, date) => sum + Number(group.dateAmounts[date] || 0), 0);
+      const salesAmount = group.splitClaim ? fromDates : fromLines;
+      const dateAmounts = group.splitClaim
+        ? group.dateAmounts
+        : Object.fromEntries(salesDates.map((date) => [date, fromLines]));
       return {
         ...group,
         salesDate: salesDates[0] ?? group.salesDate,
         salesDates,
+        dateAmounts,
+        salesAmount,
         billedPurchase: salesDates.some((value) => isBilledSalesDate(value))
           ? lines.reduce((sum, line) => sum + Number(line.purchaseSupply || 0), 0)
           : 0,
@@ -885,6 +904,7 @@ function MonthTableSection({
               group.confirmableIds.length > 0 && group.confirmableIds.every((id) => selectedIds.has(id) || lockedIds.includes(id));
             const groupLabel = statusLabel(group.confirmStatus);
             const canRevert = group.lines.some((line) => line.confirmable && line.confirmStatus && !line.statusDerived);
+            const sharedClaim = isSharedClaim(group);
             return (
               <Fragment key={group.key}>
                 <TableRow className="bg-muted/30" data-state={groupChecked ? "selected" : undefined}>
@@ -1011,7 +1031,7 @@ function MonthTableSection({
                             />
                           </TableCell>
                           <TableCell className="text-right tabular-nums text-sm">
-                            {share ? formatKRW(share.salesAmount) : "-"}
+                            {share && !sharedClaim ? formatKRW(share.salesAmount) : "-"}
                           </TableCell>
                           <TableCell className="text-right tabular-nums text-sm">
                             {billed && share ? formatKRW(share.purchaseShare) : "-"}
