@@ -12,7 +12,7 @@ import { downloadBillingExcel, formatPayeeLabel } from "@/lib/billing-excel";
 import { downloadErpAccountingExcel, type ErpAccountingRow } from "@/lib/erp-accounting-excel";
 import { payeeBankNameForTransfer } from "@/lib/bank-queries";
 import { downloadPaymentTransferExcel, type PaymentTransferRow } from "@/lib/payment-transfer-excel";
-import { labelOf, BILLING_STATUSES, localToday, paymentCompletesOn } from "@/lib/domain";
+import { labelOf, BILLING_STATUSES, isAfterPaymentCompleteMidnight, localToday, paymentCompletesOn } from "@/lib/domain";
 import { isFutureMonthSalesDate, isSalesIssueScheduled, SALES_INVOICE_ISSUE_SCHEDULED } from "@/lib/sales-invoice";
 import { compareTeamName } from "@/lib/team-order";
 import {
@@ -779,7 +779,7 @@ export async function updateBillingStatus(
   if (error) throw error;
 }
 
-/** 지급대기가 매입 익월 말일(휴일이면 전날)이 되면 지급완료로 바꾼다. */
+/** 지급대기는 매입 익월 말일(휴일이면 전날)이 지나 한국 시간 0시가 되면 지급완료로 바꾼다. */
 export async function promoteDueBillingsToPaid(rows: BillingListRow[]): Promise<number> {
   const pending = rows.filter((row) => row.status === "pending_payment" && !row.paid_at);
   if (pending.length === 0) return 0;
@@ -803,7 +803,7 @@ export async function promoteDueBillingsToPaid(rows: BillingListRow[]): Promise<
   const due = pending.filter((row) => {
     const dates = datesByBilling.get(row.id) ?? [];
     const completesOn = paymentCompletesOn(dates.length > 0 ? dates : [row.issue_date]);
-    return completesOn != null && today >= completesOn;
+    return isAfterPaymentCompleteMidnight(today, completesOn);
   });
   if (due.length === 0) return 0;
   await Promise.all(

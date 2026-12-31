@@ -22,7 +22,6 @@ import {
   fetchBillingPurchaseIssueMonths,
   fetchBillingsList,
   fetchPaymentTransferRows,
-  promoteDueBillingsToPaid,
   teamNameFromBilling,
   updateBillingStatus,
   type BillingListRow,
@@ -33,6 +32,7 @@ import {
   isReviewCompleteAutoDownloadEnabled,
   setReviewCompleteAutoDownloadEnabled,
 } from "@/lib/review-complete-setting";
+import { addSkipAutoPaidId, removeSkipAutoPaidId } from "@/lib/skip-auto-paid";
 import { isAdminProfile, useMyProfile } from "@/lib/user-admin-queries";
 import { compareTeamName } from "@/lib/team-order";
 import { cn } from "@/lib/utils";
@@ -52,8 +52,8 @@ const TAB_DESCRIPTIONS: Record<StatusFilter, string> = {
   all: "반려와 검토중 청구서를 한 목록에서 확인하고 검색합니다",
   rejected: "반려된 청구서와 담당자에게 전달한 수정 의견입니다",
   review: "담당자가 제출한 청구서입니다. 검토 완료하면 지급대기로 넘어갑니다",
-  pending_payment: "관리자가 검토 완료를 누른 청구서입니다. 지급 취합에 모이고, 매입 익월 말일(휴일이면 전날)에 지급완료가 됩니다",
-  paid: "매입 익월 말일(휴일이면 전날)이 지난 청구서입니다",
+  pending_payment: "관리자가 검토 완료를 누른 청구서입니다. 지급 취합에 모이고, 매입 익월 말일(휴일이면 전날)이 지나 0시가 되면 지급완료가 됩니다",
+  paid: "매입 익월 말일(휴일이면 전날)이 지나 0시가 된 청구서입니다",
 };
 
 function statusFilterLabel(filter: StatusFilter) {
@@ -89,7 +89,6 @@ function purchaseReferenceMonths(
   return /^\d{4}-\d{2}$/.test(fallback) ? [fallback] : [];
 }
 
-const SKIP_AUTO_PAID_KEY = "hj-skip-auto-paid-billing-ids";
 const BILLINGS_SORT_KEY = "hj-admin-billings-sort";
 const SORT_KEYS: SortKey[] = ["team", "manager", "shipper", "submitted", "status"];
 
@@ -113,28 +112,6 @@ function writeBillingsSort(key: SortKey, dir: SortDir) {
   } catch {
     // 저장 실패해도 화면 정렬은 유지
   }
-}
-
-function readSkipAutoPaidIds() {
-  try {
-    const raw = localStorage.getItem(SKIP_AUTO_PAID_KEY);
-    const parsed = raw ? JSON.parse(raw) : [];
-    return new Set(Array.isArray(parsed) ? parsed.filter((id: unknown) => typeof id === "string") : []);
-  } catch {
-    return new Set<string>();
-  }
-}
-
-function addSkipAutoPaidId(id: string) {
-  const next = readSkipAutoPaidIds();
-  next.add(id);
-  localStorage.setItem(SKIP_AUTO_PAID_KEY, JSON.stringify([...next]));
-}
-
-function removeSkipAutoPaidId(id: string) {
-  const next = readSkipAutoPaidIds();
-  next.delete(id);
-  localStorage.setItem(SKIP_AUTO_PAID_KEY, JSON.stringify([...next]));
 }
 
 function statusBadgeVariant(status: string) {
@@ -292,20 +269,6 @@ function AdminBillingsPage() {
     }
     return c;
   }, [monthBillings]);
-
-  useEffect(() => {
-    if (!isAdmin || billings.length === 0) return;
-    let cancelled = false;
-    const skip = readSkipAutoPaidIds();
-    promoteDueBillingsToPaid(billings.filter((row) => !skip.has(row.id)))
-      .then((count) => {
-        if (!cancelled && count > 0) qc.invalidateQueries({ queryKey: ["billings"] });
-      })
-      .catch(() => {});
-    return () => {
-      cancelled = true;
-    };
-  }, [isAdmin, billings, qc]);
 
   const paymentSummary = useMemo(() => paymentTransferSummary(paymentRows), [paymentRows]);
 

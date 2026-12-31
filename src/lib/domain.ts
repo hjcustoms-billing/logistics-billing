@@ -214,9 +214,32 @@ export function paymentCompletesOnFromMonth(ym: string | null | undefined): stri
   return previousOpenBankingDay(monthEnd);
 }
 
+/** 한국 날짜 YYYY-MM-DD */
+export function seoulYmd(date = new Date()): string {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Seoul",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(date);
+}
+
 export function localToday(): string {
-  const now = new Date();
-  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+  return seoulYmd();
+}
+
+/** 지급일(말일·휴일이면 전날)이 지나 한국 시간 0시가 된 뒤에만 지급완료 */
+export function isAfterPaymentCompleteMidnight(today: string, completesOn: string | null | undefined): boolean {
+  return !!completesOn && today > completesOn;
+}
+
+/** 다음 한국 자정(00:00)까지 밀리초 */
+export function msUntilNextSeoulMidnight(now = new Date()): number {
+  const today = seoulYmd(now);
+  const [year, month, day] = today.split("-").map(Number);
+  const nextMidnightUtc = Date.UTC(year, month - 1, day, 15, 0, 0, 0);
+  const ms = nextMidnightUtc - now.getTime();
+  return ms > 0 ? ms : ms + 24 * 60 * 60 * 1000;
 }
 
 export const APP_ROLES = [

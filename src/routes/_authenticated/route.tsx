@@ -4,6 +4,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { shouldBlockAuthenticatedArea } from "@/lib/auth-recovery";
 import { useAdminPasswordOk } from "@/lib/admin-session";
 import { isAdminProfile, useMyProfile } from "@/lib/user-admin-queries";
+import { usePromoteDueBillings } from "@/lib/use-promote-due-billings";
 import { AppSidebar } from "@/components/app-sidebar";
 import { SidebarInset, SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar";
 
@@ -31,8 +32,10 @@ function AuthenticatedLayout() {
   const pathname = useRouterState({ select: (state) => state.location.pathname });
   const { data: profile, isLoading: profileLoading } = useMyProfile();
   const unlocked = useAdminPasswordOk(profile?.id);
+  const isAdmin = isAdminProfile(profile);
   const adminPath = pathname.startsWith("/admin");
-  const adminAllowed = isAdminProfile(profile) && unlocked;
+  const adminAllowed = isAdmin && unlocked;
+  usePromoteDueBillings(Boolean(isAdmin && !profileLoading));
 
   useEffect(() => {
     if (!adminPath || profileLoading) return;
