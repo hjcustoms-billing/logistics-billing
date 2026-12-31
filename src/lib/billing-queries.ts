@@ -8,7 +8,6 @@ import {
   isMissingPlannedBillingFieldsColumn,
 } from "@/lib/errors";
 import {
-  erpVendorCodeFromBusinessNo,
   fetchErpVendorLookup,
   lookupErpVendorCode,
   lookupErpVendorCodeByName,
@@ -606,9 +605,25 @@ function supplierVendorCode(item: BillingItemRow, lookup: ErpVendorLookup) {
     lookupErpVendorCodeByName(item.invoice?.supplier_name, lookup) ||
     lookupErpVendorCodeByName(item.payee?.payee_name, lookup) ||
     lookupErpVendorCodeByName(item.payee?.account_holder, lookup) ||
-    erpVendorCodeFromBusinessNo(item.supplier?.business_no) ||
-    erpVendorCodeFromBusinessNo(item.invoice?.supplier_business_no) ||
     null
+  );
+}
+
+function assertVoucherErpVendorCodes(vouchers: ErpPaymentVoucher[]) {
+  const missing = [
+    ...new Set(
+      vouchers.flatMap((voucher) =>
+        voucher.suppliers
+          .filter((row) => !row.vendor_code?.trim())
+          .map((row) => row.name.trim() || "(이름 없음)"),
+      ),
+    ),
+  ];
+  if (missing.length === 0) return;
+  const shown = missing.slice(0, 8).join(", ");
+  const extra = missing.length > 8 ? ` 외 ${missing.length - 8}곳` : "";
+  throw new Error(
+    `거래처관리 ERP코드가 없는 매입처가 있어 전표를 만들 수 없습니다: ${shown}${extra}`,
   );
 }
 
@@ -705,6 +720,7 @@ export async function exportErpAccountingExcel(status: "paid" | "pending_payment
   const lookup = await fetchErpVendorLookup();
   const vouchers = buildErpPaymentVouchersFromDetails(details, lookup);
   if (vouchers.length === 0) throw new Error("내보낼 항목이 없습니다");
+  assertVoucherErpVendorCodes(vouchers);
   await downloadErpAccountingExcel(
     vouchers,
     status === "paid"
@@ -723,6 +739,7 @@ export async function exportErpAccountingExcelFromBillings(
   const lookup = await fetchErpVendorLookup();
   const vouchers = buildErpPaymentVouchersFromDetails(details, lookup, itemIds);
   if (vouchers.length === 0) throw new Error("전표로 만들 출금내역이 없습니다");
+  assertVoucherErpVendorCodes(vouchers);
   await downloadErpAccountingExcel(vouchers, filename);
   return {
     voucherCount: vouchers.length,
