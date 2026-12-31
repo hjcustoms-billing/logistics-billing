@@ -69,6 +69,11 @@ function accountKey(accountNumber: string) {
   return accountNumber.replace(/[\s-]/g, "");
 }
 
+function isSeoilLogistics(row: PaymentTransferRow) {
+  const haystack = [row.payee_name, row.account_holder, row.supplier_name].join(" ");
+  return haystack.includes("서일토탈로지스");
+}
+
 /** 양식의 입금은행. 우리은행 → 우리 */
 export function formBankName(bankName: string, banks: { name: string }[]) {
   const match = banks.find((bank) => accountMatchesBank(bankName, bank.name));
@@ -78,28 +83,18 @@ export function formBankName(bankName: string, banks: { name: string }[]) {
 
 /**
  * 받는분 통장기재내용.
- * 가상계좌는 담당자+화주, 한 계좌에 화주가 여러 명이면 한주/화주, 그 외 거래처는 관세법인한주.
+ * 1) 가상계좌(옵스): 담당자 + 화주 앞 4글자
+ * 2) 서일토탈로지스: 한주/ 화주 앞 4글자
+ * 3) 그 외 매입처: 관세법인한주
  */
-export function recipientPassbookMemos(rows: PaymentTransferRow[], banks: { name: string }[]): string[] {
-  const shippersByAccount = new Map<string, Set<string>>();
-  for (const row of rows) {
-    const key = `${formBankName(row.bank_name, banks)}|${accountKey(row.account_number)}`;
-    const shipper = row.shipper_name?.trim() || "";
-    if (!accountKey(row.account_number) || !shipper) continue;
-    const set = shippersByAccount.get(key) ?? new Set<string>();
-    set.add(shipper);
-    shippersByAccount.set(key, set);
-  }
-
+export function recipientPassbookMemos(rows: PaymentTransferRow[], _banks: { name: string }[]): string[] {
   return rows.map((row) => {
     if (row.payment_type === "virtual_account") {
       const manager = (row.manager_name || "").replace(/\s/g, "");
       const shipper = shortPartyName(row.shipper_name || row.supplier_name || "", 4);
       return clipChars([manager, shipper].filter(Boolean).join(" "), PASSBOOK_MEMO_MAX);
     }
-    const key = `${formBankName(row.bank_name, banks)}|${accountKey(row.account_number)}`;
-    const shippers = shippersByAccount.get(key);
-    if (shippers && shippers.size > 1) {
+    if (isSeoilLogistics(row)) {
       return clipChars(`한주/ ${shortPartyName(row.shipper_name || "", 4)}`, PASSBOOK_MEMO_MAX);
     }
     return COMPANY_PASSBOOK_MEMO;
