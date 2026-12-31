@@ -293,6 +293,7 @@ function PayeeSummaryTable({ summaries }: { summaries: PayeePaymentSummary[] }) 
             <TableHead>입금은행</TableHead>
             <TableHead>계좌</TableHead>
             <TableHead className="text-right">지급금액</TableHead>
+            <TableHead className="text-right">마이너스 차감</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
@@ -305,6 +306,9 @@ function PayeeSummaryTable({ summaries }: { summaries: PayeePaymentSummary[] }) 
                 {row.accountHolder ? ` (${row.accountHolder})` : ""}
               </TableCell>
               <TableCell className="text-right tabular-nums font-semibold">{formatKRW(row.amount)}원</TableCell>
+              <TableCell className="text-right tabular-nums text-sm text-muted-foreground">
+                {row.creditAmount < 0 ? `${formatKRW(row.creditAmount)}원` : "-"}
+              </TableCell>
             </TableRow>
           ))}
         </TableBody>

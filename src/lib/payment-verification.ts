@@ -45,6 +45,7 @@ export type PayeePaymentSummary = {
   accountHolder: string;
   paymentType: string | null;
   amount: number;
+  creditAmount: number;
   itemCount: number;
   transfer: PaymentTransferRow;
 };
@@ -132,6 +133,7 @@ export function buildPaymentLines(
               account_number: payee.account_number,
               account_holder: payee.account_holder,
               amount,
+              credit_amount: amount < 0 ? amount : 0,
               memo: item.description,
             }
           : null,
@@ -171,8 +173,13 @@ export function summarizePaymentsByBillingPayee(lines: PaymentLine[]): PayeePaym
     const existing = map.get(key);
     if (existing) {
       existing.amount += line.amount;
+      if (line.amount < 0) existing.creditAmount += line.amount;
       existing.itemCount += 1;
-      existing.transfer = { ...existing.transfer, amount: existing.amount };
+      existing.transfer = {
+        ...existing.transfer,
+        amount: existing.amount,
+        credit_amount: existing.creditAmount,
+      };
       continue;
     }
     map.set(key, {
@@ -189,8 +196,13 @@ export function summarizePaymentsByBillingPayee(lines: PaymentLine[]): PayeePaym
       accountHolder: line.transfer.account_holder,
       paymentType: line.transfer.payment_type,
       amount: line.amount,
+      creditAmount: line.amount < 0 ? line.amount : 0,
       itemCount: 1,
-      transfer: { ...line.transfer, amount: line.amount },
+      transfer: {
+        ...line.transfer,
+        amount: line.amount,
+        credit_amount: line.amount < 0 ? line.amount : 0,
+      },
     });
   }
 

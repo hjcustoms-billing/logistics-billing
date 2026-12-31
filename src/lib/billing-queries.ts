@@ -553,6 +553,7 @@ export async function fetchPaymentTransferRows(): Promise<PaymentTransferRow[]> 
       const existing = map.get(key);
       if (existing) {
         existing.amount += amount;
+        if (amount < 0) existing.credit_amount += amount;
         continue;
       }
       map.set(key, {
@@ -568,6 +569,7 @@ export async function fetchPaymentTransferRows(): Promise<PaymentTransferRow[]> 
         account_number: item.payee.account_number,
         account_holder: item.payee.account_holder,
         amount,
+        credit_amount: amount < 0 ? amount : 0,
         memo: item.description,
       });
     }

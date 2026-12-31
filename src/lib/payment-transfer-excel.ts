@@ -14,6 +14,7 @@ export type PaymentTransferRow = {
   account_number: string;
   account_holder: string;
   amount: number;
+  credit_amount: number;
   memo: string | null;
 };
 
@@ -47,6 +48,7 @@ const SUMMARY_HEADERS = [
   "입금계좌",
   "예금주",
   "지급금액",
+  "마이너스 차감",
 ];
 
 function clipChars(value: string, max: number) {
@@ -117,10 +119,11 @@ export function buildBillingPayeeSummarySheet(rows: PaymentTransferRow[], banks:
       accountKey(row.account_number),
       row.account_holder || "",
       Math.round(Number(row.amount || 0)),
+      Math.round(Number(row.credit_amount || 0)),
     ]);
   }
   const sheet = XLSX.utils.aoa_to_sheet(sheetRows);
-  const range = XLSX.utils.decode_range(sheet["!ref"] || "A1:I1");
+  const range = XLSX.utils.decode_range(sheet["!ref"] || "A1:J1");
   for (let rowIndex = 1; rowIndex <= range.e.r; rowIndex++) {
     const accountAddress = XLSX.utils.encode_cell({ r: rowIndex, c: 6 });
     const accountCell = sheet[accountAddress];
@@ -129,9 +132,11 @@ export function buildBillingPayeeSummarySheet(rows: PaymentTransferRow[], banks:
       accountCell.v = String(accountCell.v ?? "");
       accountCell.z = "@";
     }
-    const amountAddress = XLSX.utils.encode_cell({ r: rowIndex, c: 8 });
-    const amountCell = sheet[amountAddress];
-    if (amountCell) amountCell.z = "#,##0";
+    for (const column of [8, 9]) {
+      const amountAddress = XLSX.utils.encode_cell({ r: rowIndex, c: column });
+      const amountCell = sheet[amountAddress];
+      if (amountCell) amountCell.z = "#,##0";
+    }
   }
   sheet["!cols"] = [
     { wch: 10 },
@@ -141,6 +146,7 @@ export function buildBillingPayeeSummarySheet(rows: PaymentTransferRow[], banks:
     { wch: 16 },
     { wch: 12 },
     { wch: 20 },
+    { wch: 14 },
     { wch: 14 },
     { wch: 14 },
   ];
