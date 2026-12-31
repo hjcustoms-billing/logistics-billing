@@ -246,26 +246,36 @@ export type ErpVendorLookup = {
   byName: Map<string, string>;
 };
 
-/** 사업자번호·거래처명 → ERP 거래처코드(TR_CD) */
+const ERP_VENDOR_LOOKUP_PAGE = 1000;
+
+/** 사업자번호·거래처명 → ERP 거래처코드(TR_CD). PostgREST 기본 1000건 제한을 넘겨 전부 읽는다. */
 export async function fetchErpVendorLookup(): Promise<ErpVendorLookup> {
   const empty: ErpVendorLookup = { byBusinessNo: new Map(), byName: new Map() };
-  let { data, error } = await supabase
-    .from("companies")
-    .select("name,business_no,erp_vendor_code")
-    .not("erp_vendor_code", "is", null);
+  const rows: { name: string | null; business_no: string | null; erp_vendor_code: string | null }[] = [];
 
-  if (error && isMissingErpVendorCodeColumn(error)) return empty;
-  if (error) throw error;
+  for (let from = 0; ; from += ERP_VENDOR_LOOKUP_PAGE) {
+    const { data, error } = await supabase
+      .from("companies")
+      .select("id,name,business_no,erp_vendor_code")
+      .not("erp_vendor_code", "is", null)
+      .order("id", { ascending: true })
+      .range(from, from + ERP_VENDOR_LOOKUP_PAGE - 1);
+
+    if (error && isMissingErpVendorCodeColumn(error)) return empty;
+    if (error) throw error;
+    const chunk = data ?? [];
+    rows.push(...(chunk as typeof rows));
+    if (chunk.length < ERP_VENDOR_LOOKUP_PAGE) break;
+  }
 
   const byBusinessNo = new Map<string, string>();
   const byName = new Map<string, string>();
-  for (const row of data ?? []) {
-    const r = row as { name: string | null; business_no: string | null; erp_vendor_code: string | null };
-    const code = String(r.erp_vendor_code || "").trim().slice(0, 10);
+  for (const row of rows) {
+    const code = String(row.erp_vendor_code || "").trim().slice(0, 10);
     if (!code) continue;
-    const biz = normalizeBusinessNo(r.business_no);
+    const biz = normalizeBusinessNo(row.business_no);
     if (biz) byBusinessNo.set(biz, code);
-    const nameKey = normalizeCompanyName(r.name ?? "");
+    const nameKey = normalizeCompanyName(row.name ?? "");
     if (nameKey && !byName.has(nameKey)) byName.set(nameKey, code);
   }
   return { byBusinessNo, byName };
