@@ -1,5 +1,10 @@
 import * as XLSX from "xlsx";
-import { ERP_DRCR, ERP_VOUCHER_CONFIG, ERP_VOUCHER_TEMPLATE_URL } from "@/lib/erp-voucher-config";
+import {
+  ERP_DRCR,
+  ERP_VOUCHER_CONFIG,
+  ERP_VOUCHER_HEADER_ROWS,
+  erpVoucherTemplateUrl,
+} from "@/lib/erp-voucher-config";
 
 export type ErpAccountingRow = {
   voucher_date: string;
@@ -16,9 +21,14 @@ export type ErpAccountingRow = {
   description: string | null;
   shipper_name: string | null;
   status_label: string;
+  evidence_code?: string | null;
 };
 
 type VoucherCell = string | number;
+
+function clip(value: string, max: number) {
+  return value.slice(0, max);
+}
 
 function toMenuDt(date: string) {
   const digits = date.replace(/\D/g, "");
@@ -27,89 +37,159 @@ function toMenuDt(date: string) {
 }
 
 function vendorCode(row: ErpAccountingRow) {
-  const code = row.erp_vendor_code?.trim();
-  if (code) return code.slice(0, 10);
-  return "";
+  return clip((row.erp_vendor_code ?? "").trim(), 10);
 }
 
 function buildIsuDoc(row: ErpAccountingRow) {
-  return [row.billing_month, row.shipper_name, row.manager_name, "물류비 지급"]
-    .filter(Boolean)
-    .join(" ")
-    .slice(0, 100);
+  return clip(
+    [row.billing_month, row.shipper_name, row.manager_name, "물류비 지급"].filter(Boolean).join(" "),
+    100,
+  );
 }
 
 function buildRmk(row: ErpAccountingRow) {
-  return [row.supplier_name, row.description, row.payee_label].filter(Boolean).join(" / ").slice(0, 80);
+  return clip([row.supplier_name, row.description, row.payee_label].filter(Boolean).join(" / "), 80);
 }
 
-/** 청구 항목 1건 → 전표 라인(차변 비용·부가세 + 대변 지급) */
+function vendorName(row: ErpAccountingRow) {
+  return clip((row.supplier_name ?? "").trim(), 60);
+}
+
+function evidenceCode(row: ErpAccountingRow) {
+  const code = (row.evidence_code ?? "").trim();
+  if (code) return clip(code, 4);
+  return "";
+}
+
+/** 금액이 음수면 차·대를 바꿔 양수로 넣는다 (수정세금계산서). */
+function signedAmount(drcr: number, amount: number) {
+  if (!Number.isFinite(amount) || amount === 0) return null;
+  if (amount > 0) return { drcr, amount };
+  return {
+    drcr: drcr === ERP_DRCR.debit ? ERP_DRCR.credit : ERP_DRCR.debit,
+    amount: Math.abs(amount),
+  };
+}
+
+function voucherLine(
+  menuDt: string,
+  menuSq: number,
+  lineSq: number,
+  acct: string,
+  drcr: number,
+  rmk: string,
+  amount: number,
+  trCd: string,
+  isuDoc: string,
+  attrCd: string,
+  trNm: string,
+): VoucherCell[] {
+  const cfg = ERP_VOUCHER_CONFIG;
+  return [
+    menuDt,
+    cfg.inDivCd,
+    menuSq,
+    lineSq,
+    acct,
+    drcr,
+    rmk,
+    amount,
+    trCd,
+    isuDoc,
+    cfg.docuTy,
+    "",
+    attrCd,
+    "",
+    trNm,
+  ];
+}
+
+/** 청구 항목 1건 → 전표 라인(차변 비용·부가세 + 대변 미지급금) */
 export function buildErpVoucherLines(rows: ErpAccountingRow[]): VoucherCell[][] {
   const cfg = ERP_VOUCHER_CONFIG;
   const lines: VoucherCell[][] = [];
-  let menuSq = 1;
+  const seqByDate = new Map<string, number>();
 
   for (const row of rows) {
-    const menuDt = toMenuDt(row.voucher_date);
-    const isuDoc = buildIsuDoc(row);
-    const rmk = buildRmk(row);
-    const trCd = vendorCode(row);
-    let lineSq = 1;
-
     const supply = Number(row.supply_amount || 0);
     const vat = Number(row.vat_amount || 0);
     const total = Number(row.total_amount || 0);
+    if (supply === 0 && vat === 0 && total === 0) continue;
 
-    const base = [menuDt, cfg.inDivCd, cfg.mDivCd, menuSq] as const;
+    const menuDt = toMenuDt(row.voucher_date);
+    const menuSq = (seqByDate.get(menuDt) ?? 0) + 1;
+    seqByDate.set(menuDt, menuSq);
 
-    if (supply > 0) {
-      lines.push([
-        ...base,
-        lineSq++,
-        cfg.acctExpense,
-        ERP_DRCR.debit,
-        rmk,
-        supply,
-        trCd,
-        isuDoc,
-        cfg.docuTy,
-      ]);
-    }
-    if (vat > 0) {
-      lines.push([...base, lineSq++, cfg.acctVat, ERP_DRCR.debit, rmk, vat, trCd, isuDoc, cfg.docuTy]);
-    }
-    if (total > 0) {
-      lines.push([...base, lineSq++, cfg.acctBank, ERP_DRCR.credit, rmk, total, trCd, isuDoc, cfg.docuTy]);
-    }
+    const isuDoc = buildIsuDoc(row);
+    const rmk = buildRmk(row);
+    const trCd = vendorCode(row);
+    const trNm = vendorName(row);
+    const attrCd = evidenceCode(row);
+    let lineSq = 1;
 
-    menuSq += 1;
+    const expense = signedAmount(ERP_DRCR.debit, supply);
+    if (expense) {
+      lines.push(
+        voucherLine(menuDt, menuSq, lineSq++, cfg.acctExpense, expense.drcr, rmk, expense.amount, trCd, isuDoc, attrCd, trNm),
+      );
+    }
+    const vatLine = signedAmount(ERP_DRCR.debit, vat);
+    if (vatLine) {
+      lines.push(
+        voucherLine(menuDt, menuSq, lineSq++, cfg.acctVat, vatLine.drcr, rmk, vatLine.amount, trCd, isuDoc, attrCd, trNm),
+      );
+    }
+    const payable = signedAmount(ERP_DRCR.credit, total);
+    if (payable) {
+      lines.push(
+        voucherLine(
+          menuDt,
+          menuSq,
+          lineSq++,
+          cfg.acctPayable,
+          payable.drcr,
+          rmk,
+          payable.amount,
+          trCd,
+          isuDoc,
+          attrCd,
+          trNm,
+        ),
+      );
+    }
   }
 
   return lines;
 }
 
-async function loadTemplateWorkbook() {
-  const res = await fetch(ERP_VOUCHER_TEMPLATE_URL);
-  if (!res.ok) throw new Error("ERP 전표 양식 파일을 불러오지 못했습니다");
-  const buf = await res.arrayBuffer();
-  return XLSX.read(buf, { type: "array" });
+async function loadTemplateHeaderRows(): Promise<VoucherCell[][]> {
+  try {
+    const res = await fetch(erpVoucherTemplateUrl());
+    if (!res.ok) return ERP_VOUCHER_HEADER_ROWS;
+    const buf = await res.arrayBuffer();
+    const wb = XLSX.read(buf, { type: "array" });
+    const sheetName = wb.SheetNames[0];
+    if (!sheetName) return ERP_VOUCHER_HEADER_ROWS;
+    const templateRows = XLSX.utils.sheet_to_json<VoucherCell[]>(wb.Sheets[sheetName], {
+      header: 1,
+      defval: "",
+    }) as VoucherCell[][];
+    const headerRows = templateRows.slice(0, 3);
+    if (headerRows.length < 2) return ERP_VOUCHER_HEADER_ROWS;
+    return headerRows;
+  } catch {
+    return ERP_VOUCHER_HEADER_ROWS;
+  }
 }
 
 export async function buildErpAccountingWorkbook(rows: ErpAccountingRow[]) {
   const voucherLines = buildErpVoucherLines(rows);
   if (voucherLines.length === 0) throw new Error("전표로 만들 항목이 없습니다");
 
-  const wb = await loadTemplateWorkbook();
-  const sheetName = wb.SheetNames[0] ?? "sheet1";
-  const templateRows = XLSX.utils.sheet_to_json<VoucherCell[]>(wb.Sheets[sheetName], {
-    header: 1,
-    defval: "",
-  }) as VoucherCell[][];
-
-  const headerRows = templateRows.slice(0, 3);
-  const allRows = [...headerRows, ...voucherLines];
-  const sheet = XLSX.utils.aoa_to_sheet(allRows);
-  wb.Sheets[sheetName] = sheet;
+  const headerRows = await loadTemplateHeaderRows();
+  const sheet = XLSX.utils.aoa_to_sheet([...headerRows, ...voucherLines]);
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, sheet, "sheet1");
   return wb;
 }
 

@@ -10,6 +10,7 @@ import {
 import { lookupErpVendorCode, fetchErpVendorCodeMap } from "@/lib/company-queries";
 import { downloadBillingExcel, formatPayeeLabel } from "@/lib/billing-excel";
 import { downloadErpAccountingExcel, type ErpAccountingRow } from "@/lib/erp-accounting-excel";
+import { ERP_VOUCHER_CONFIG } from "@/lib/erp-voucher-config";
 import { payeeBankNameForTransfer } from "@/lib/bank-queries";
 import { downloadPaymentTransferExcel, type PaymentTransferRow } from "@/lib/payment-transfer-excel";
 import { labelOf, BILLING_STATUSES, isAfterPaymentCompleteMidnight, localToday, paymentCompletesOn } from "@/lib/domain";
@@ -586,43 +587,60 @@ export async function fetchPaymentTransferRows(): Promise<PaymentTransferRow[]> 
     );
 }
 
-export async function fetchErpAccountingRows(status: "pending_payment" | "paid"): Promise<ErpAccountingRow[]> {
-  const details = await fetchBillingDetailsByStatus(status);
-  const statusLabel = labelOf(BILLING_STATUSES, status);
-  const vendorCodeMap = await fetchErpVendorCodeMap();
+function erpRowFromBillingItem(
+  billing: BillingDetail,
+  item: BillingItemRow,
+  vendorCodeMap: Map<string, string>,
+  statusLabel: string,
+): ErpAccountingRow {
+  const supplierBusinessNo =
+    item.supplier?.business_no ?? item.invoice?.supplier_business_no ?? null;
+  const erpVendorCode =
+    item.supplier?.erp_vendor_code?.trim().slice(0, 10) ||
+    lookupErpVendorCode(supplierBusinessNo, vendorCodeMap) ||
+    lookupErpVendorCode(item.invoice?.supplier_business_no, vendorCodeMap) ||
+    null;
+  const purchaseDate = billingItemPurchaseIssueDate(item);
+
+  return {
+    voucher_date: purchaseDate || billing.issue_date,
+    billing_month: billing.billing_month,
+    manager_name: billing.manager_name,
+    team_name: teamNameFromBilling(billing) || null,
+    supplier_name: billingItemSupplierName(item),
+    supplier_business_no: supplierBusinessNo,
+    erp_vendor_code: erpVendorCode,
+    supply_amount: Number(item.supply_amount || 0),
+    vat_amount: Number(item.vat_amount || 0),
+    total_amount: Number(item.total_amount || 0),
+    payee_label: formatPayeeLabel(item.payee),
+    description: item.description,
+    shipper_name: billing.shipper?.name ?? null,
+    status_label: statusLabel,
+    evidence_code: item.purchase_invoice_id ? ERP_VOUCHER_CONFIG.evidenceTaxInvoice : "",
+  };
+}
+
+export function buildErpAccountingRowsFromDetails(
+  details: BillingDetail[],
+  vendorCodeMap: Map<string, string>,
+  itemIds?: Set<string>,
+): ErpAccountingRow[] {
   const rows: ErpAccountingRow[] = [];
-
   for (const billing of details) {
-    const team = teamNameFromBilling(billing);
+    const statusLabel = labelOf(BILLING_STATUSES, billing.status);
     for (const item of billing.items) {
-      const supplierBusinessNo =
-        item.supplier?.business_no ?? item.invoice?.supplier_business_no ?? null;
-      const erpVendorCode =
-        item.supplier?.erp_vendor_code?.trim().slice(0, 10) ||
-        lookupErpVendorCode(supplierBusinessNo, vendorCodeMap) ||
-        lookupErpVendorCode(item.invoice?.supplier_business_no, vendorCodeMap) ||
-        null;
-
-      rows.push({
-        voucher_date: billing.issue_date,
-        billing_month: billing.billing_month,
-        manager_name: billing.manager_name,
-        team_name: team || null,
-        supplier_name: billingItemSupplierName(item),
-        supplier_business_no: supplierBusinessNo,
-        erp_vendor_code: erpVendorCode,
-        supply_amount: Number(item.supply_amount || 0),
-        vat_amount: Number(item.vat_amount || 0),
-        total_amount: Number(item.total_amount || 0),
-        payee_label: formatPayeeLabel(item.payee),
-        description: item.description,
-        shipper_name: billing.shipper?.name ?? null,
-        status_label: statusLabel,
-      });
+      if (itemIds && !itemIds.has(item.id)) continue;
+      rows.push(erpRowFromBillingItem(billing, item, vendorCodeMap, statusLabel));
     }
   }
-
   return rows.sort((a, b) => compareTeamName(a.team_name, b.team_name));
+}
+
+export async function fetchErpAccountingRows(status: "pending_payment" | "paid"): Promise<ErpAccountingRow[]> {
+  const details = await fetchBillingDetailsByStatus(status);
+  const vendorCodeMap = await fetchErpVendorCodeMap();
+  return buildErpAccountingRowsFromDetails(details, vendorCodeMap);
 }
 
 export async function exportPaymentTransferExcel() {
@@ -642,6 +660,19 @@ export async function exportErpAccountingExcel(status: "paid" | "pending_payment
       : undefined,
   );
   return rows.length;
+}
+
+/** 지급 취합에서 고른 청구서 항목으로 자동전표처리(일반) 엑셀을 만든다 */
+export async function exportErpAccountingExcelFromBillings(
+  details: BillingDetail[],
+  filename?: string,
+  itemIds?: Set<string>,
+) {
+  const vendorCodeMap = await fetchErpVendorCodeMap();
+  const rows = buildErpAccountingRowsFromDetails(details, vendorCodeMap, itemIds);
+  if (rows.length === 0) throw new Error("전표로 만들 출금내역이 없습니다");
+  await downloadErpAccountingExcel(rows, filename);
+  return { itemCount: rows.length, total: rows.reduce((sum, row) => sum + Number(row.total_amount || 0), 0) };
 }
 
 /** 청구서에 포함된 매입계산서 작성월. 기준월 필터에 사용한다. */

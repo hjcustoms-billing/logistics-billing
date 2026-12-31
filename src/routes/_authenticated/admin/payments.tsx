@@ -8,7 +8,11 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { InvoiceFileButton } from "@/components/invoice-file-button";
 import { fetchBanks } from "@/lib/bank-queries";
-import { fetchPayableBillingDetails, teamNameFromBilling } from "@/lib/billing-queries";
+import {
+  exportErpAccountingExcelFromBillings,
+  fetchPayableBillingDetails,
+  teamNameFromBilling,
+} from "@/lib/billing-queries";
 import { compareTeamName } from "@/lib/team-order";
 import { formatKRW, formatYearMonth, previousMonthYm } from "@/lib/domain";
 import { listBillingMonthsFromPast } from "@/lib/billing-month-cutoffs";
@@ -22,7 +26,7 @@ import {
   type PaymentLine,
 } from "@/lib/payment-verification";
 import { isAdminProfile, useMyProfile } from "@/lib/user-admin-queries";
-import { AlertTriangle, CheckCircle2, FileSpreadsheet } from "lucide-react";
+import { AlertTriangle, CheckCircle2, FileSpreadsheet, ScrollText } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 
@@ -43,6 +47,7 @@ function AdminPaymentsPage() {
   const [month, setMonth] = useState("all");
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [selectionKey, setSelectionKey] = useState("");
+  const [exporting, setExporting] = useState<"payment" | "voucher" | null>(null);
 
   useEffect(() => {
     if (!profileLoading && myProfile && !isAdmin) {
@@ -136,13 +141,49 @@ function AdminPaymentsPage() {
       return;
     }
     const label = month === "all" ? "전체" : month;
-    await downloadPaymentTransferExcel(
-      payeeSummaries.map((row) => row.transfer),
-      `지급자료_${label}.xls`,
+    setExporting("payment");
+    try {
+      await downloadPaymentTransferExcel(
+        payeeSummaries.map((row) => row.transfer),
+        `지급자료_${label}.xls`,
+      );
+      toast.success(
+        `청구서별 지급처 ${payeeSummaries.length.toLocaleString("ko-KR")}건 · ${formatKRW(payableTotal)}원 자료를 만들었습니다`,
+      );
+    } catch (e) {
+      toast.error("지급자료 생성 실패", { description: e instanceof Error ? e.message : String(e) });
+    } finally {
+      setExporting(null);
+    }
+  }
+
+  async function downloadVoucherFile() {
+    const selectedDetails = monthBillings.filter((row) => selected.has(row.id));
+    const itemIds = new Set(
+      selectedLines.filter((line) => !lineHasError(line)).map((line) => line.itemId),
     );
-    toast.success(
-      `청구서별 지급처 ${payeeSummaries.length.toLocaleString("ko-KR")}건 · ${formatKRW(payableTotal)}원 자료를 만들었습니다`,
-    );
+    if (selectedDetails.length === 0 || itemIds.size === 0) {
+      toast.error("전표로 만들 출금내역이 없습니다", {
+        description: "선택한 지급대기 청구서의 입금 계좌를 확인해 주세요",
+      });
+      return;
+    }
+    const label = month === "all" ? "전체" : month;
+    setExporting("voucher");
+    try {
+      const result = await exportErpAccountingExcelFromBillings(
+        selectedDetails,
+        `자동전표처리_${label}.xlsx`,
+        itemIds,
+      );
+      toast.success(
+        `출금 ${result.itemCount.toLocaleString("ko-KR")}건 · ${formatKRW(result.total)}원 전표를 만들었습니다`,
+      );
+    } catch (e) {
+      toast.error("전표 생성 실패", { description: e instanceof Error ? e.message : String(e) });
+    } finally {
+      setExporting(null);
+    }
   }
 
   function toggle(id: string, checked: boolean) {
@@ -166,7 +207,7 @@ function AdminPaymentsPage() {
     <div>
       <PageHeader
         title="지급 취합"
-        description="청구서 검토에서 검토 완료한 지급대기 청구서를 모아, 청구서별 지급처 금액으로 월별 지급자료를 만듭니다. 검토중은 담당자가 제출한 상태이고, 지급대기는 관리자가 검토 완료를 누른 상태입니다."
+        description="청구서 검토에서 검토 완료한 지급대기 청구서를 모아, 청구서별 지급처 금액으로 월별 지급자료와 회계 ERP 전표를 만듭니다. 검토중은 담당자가 제출한 상태이고, 지급대기는 관리자가 검토 완료를 누른 상태입니다."
         action={
           <Select value={month} onValueChange={setMonth}>
             <SelectTrigger className="w-[160px]">
@@ -193,13 +234,23 @@ function AdminPaymentsPage() {
 
       <div className="mb-4 flex flex-col gap-3 rounded-2xl border bg-card p-4 sm:flex-row sm:items-center sm:justify-between">
         <p className="text-sm text-muted-foreground">
-          검토 완료(지급대기) 청구서가 포함됩니다. 오류 {errorCount}건은 지급자료에서 빠집니다.
+          검토 완료(지급대기) 청구서가 포함됩니다. 오류 {errorCount}건은 지급자료·전표에서 빠집니다.
           {warnCount > 0 && ` 경고 ${warnCount}건은 포함됩니다.`}
         </p>
-        <Button onClick={downloadPaymentFile} disabled={payeeSummaries.length === 0}>
-          <FileSpreadsheet className="size-4" />
-          월별 지급자료 만들기
-        </Button>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <Button onClick={() => void downloadPaymentFile()} disabled={payeeSummaries.length === 0 || !!exporting}>
+            <FileSpreadsheet className="size-4" />
+            {exporting === "payment" ? "생성 중..." : "월별 지급자료 만들기"}
+          </Button>
+          <Button
+            variant="outline"
+            onClick={() => void downloadVoucherFile()}
+            disabled={payeeSummaries.length === 0 || !!exporting}
+          >
+            <ScrollText className="size-4" />
+            {exporting === "voucher" ? "생성 중..." : "전표 생성"}
+          </Button>
+        </div>
       </div>
 
       {isFetching && (
