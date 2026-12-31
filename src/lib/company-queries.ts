@@ -268,3 +268,10 @@ export function lookupErpVendorCodeByName(
   return lookup.byName.get(key) ?? null;
 }
 
+/** 거래처코드가 없으면 사업자번호 뒤 5자리(예: 2208606728 → 06728) */
+export function erpVendorCodeFromBusinessNo(businessNo: string | null | undefined) {
+  const digits = normalizeBusinessNo(businessNo);
+  if (digits.length < 5) return null;
+  return digits.slice(-5);
+}
+

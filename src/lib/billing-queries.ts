@@ -8,6 +8,7 @@ import {
   isMissingPlannedBillingFieldsColumn,
 } from "@/lib/errors";
 import {
+  erpVendorCodeFromBusinessNo,
   fetchErpVendorLookup,
   lookupErpVendorCode,
   lookupErpVendorCodeByName,
@@ -599,6 +600,8 @@ function supplierVendorCode(item: BillingItemRow, lookup: ErpVendorLookup) {
     lookupErpVendorCode(item.invoice?.supplier_business_no, lookup) ||
     lookupErpVendorCodeByName(billingItemSupplierName(item), lookup) ||
     lookupErpVendorCodeByName(item.invoice?.supplier_name, lookup) ||
+    erpVendorCodeFromBusinessNo(item.supplier?.business_no) ||
+    erpVendorCodeFromBusinessNo(item.invoice?.supplier_business_no) ||
     null
   );
 }
