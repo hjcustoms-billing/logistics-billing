@@ -93,7 +93,7 @@ export function buildPaymentLines(
           issues.push({ level: "warn", message: "은행코드를 찾지 못했습니다" });
         }
       }
-      if (amount <= 0) issues.push({ level: "error", message: "지급 금액이 0원 이하입니다" });
+      if (amount === 0) issues.push({ level: "warn", message: "지급 금액이 0원입니다" });
       if (Math.abs(supply + vat - amount) > 1) {
         issues.push({ level: "error", message: "공급가액과 세액의 합이 합계와 다릅니다" });
       }
@@ -194,11 +194,13 @@ export function summarizePaymentsByBillingPayee(lines: PaymentLine[]): PayeePaym
     });
   }
 
-  return [...map.values()].sort(
-    (a, b) =>
-      a.billingMonth.localeCompare(b.billingMonth) ||
-      compareTeamName(a.teamName, b.teamName) ||
-      a.shipperName.localeCompare(b.shipperName, "ko") ||
-      a.payeeName.localeCompare(b.payeeName, "ko"),
-  );
+  return [...map.values()]
+    .filter((row) => row.amount > 0)
+    .sort(
+      (a, b) =>
+        a.billingMonth.localeCompare(b.billingMonth) ||
+        compareTeamName(a.teamName, b.teamName) ||
+        a.shipperName.localeCompare(b.shipperName, "ko") ||
+        a.payeeName.localeCompare(b.payeeName, "ko"),
+    );
 }

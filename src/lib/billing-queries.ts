@@ -573,13 +573,15 @@ export async function fetchPaymentTransferRows(): Promise<PaymentTransferRow[]> 
     }
   }
 
-  return [...map.values()].sort(
-    (a, b) =>
-      a.billing_month.localeCompare(b.billing_month) ||
-      compareTeamName(a.team_name, b.team_name) ||
-      (a.shipper_name || "").localeCompare(b.shipper_name || "", "ko") ||
-      a.payee_name.localeCompare(b.payee_name, "ko"),
-  );
+  return [...map.values()]
+    .filter((row) => row.amount > 0)
+    .sort(
+      (a, b) =>
+        a.billing_month.localeCompare(b.billing_month) ||
+        compareTeamName(a.team_name, b.team_name) ||
+        (a.shipper_name || "").localeCompare(b.shipper_name || "", "ko") ||
+        a.payee_name.localeCompare(b.payee_name, "ko"),
+    );
 }
 
 export async function fetchErpAccountingRows(status: "pending_payment" | "paid"): Promise<ErpAccountingRow[]> {
