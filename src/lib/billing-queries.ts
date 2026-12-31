@@ -30,7 +30,11 @@ import {
   type SalesSplit,
 } from "@/lib/sales-splits";
 import { groupedSalesAmount, salesAmountByBundleKey, salesBundleKey, withConsecutiveSalesGroups } from "@/lib/sales-groups";
-import { billingItemPurchaseIssueDate, billingItemSupplierName } from "@/lib/billing-item-label";
+import {
+  billingItemPurchaseIssueDate,
+  billingItemSupplierName,
+  billingItemVoucherPartyName,
+} from "@/lib/billing-item-label";
 import { foldWfCostItems } from "@/lib/wf-cost";
 import { fetchInvoiceWfFileUrls } from "@/lib/wf-files";
 import { invoiceRemarksText } from "@/lib/invoice-remarks";
@@ -598,8 +602,10 @@ function supplierVendorCode(item: BillingItemRow, lookup: ErpVendorLookup) {
   return (
     lookupErpVendorCode(item.supplier?.business_no, lookup) ||
     lookupErpVendorCode(item.invoice?.supplier_business_no, lookup) ||
-    lookupErpVendorCodeByName(billingItemSupplierName(item), lookup) ||
+    lookupErpVendorCodeByName(billingItemVoucherPartyName(item), lookup) ||
     lookupErpVendorCodeByName(item.invoice?.supplier_name, lookup) ||
+    lookupErpVendorCodeByName(item.payee?.payee_name, lookup) ||
+    lookupErpVendorCodeByName(item.payee?.account_holder, lookup) ||
     erpVendorCodeFromBusinessNo(item.supplier?.business_no) ||
     erpVendorCodeFromBusinessNo(item.invoice?.supplier_business_no) ||
     null
@@ -618,7 +624,7 @@ function supplierKey(item: BillingItemRow, code: string | null) {
   if (code) return `cd:${code}`;
   const biz = (item.supplier?.business_no ?? item.invoice?.supplier_business_no ?? "").replace(/\D/g, "");
   if (biz) return `biz:${biz}`;
-  return `name:${billingItemSupplierName(item)}`;
+  return `name:${billingItemVoucherPartyName(item)}`;
 }
 
 /** 지급자료와 같이 출금(청구서×계좌) 1건 = 전표 1건, 매입처별 합계를 미지급금으로 넣는다 */
@@ -651,13 +657,15 @@ export function buildErpPaymentVouchersFromDetails(
       };
       const code = supplierVendorCode(item, lookup);
       const sKey = supplierKey(item, code);
+      const partyName = billingItemVoucherPartyName(item);
       const supplier = existing.suppliers.get(sKey) ?? {
-        name: billingItemSupplierName(item),
+        name: partyName,
         vendor_code: code,
         amount: 0,
       };
       supplier.amount += amount;
       if (!supplier.vendor_code && code) supplier.vendor_code = code;
+      if (item.supplier?.name?.trim()) supplier.name = item.supplier.name.trim();
       existing.suppliers.set(sKey, supplier);
       groups.set(key, existing);
     }

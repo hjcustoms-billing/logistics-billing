@@ -53,6 +53,7 @@ type NamedBillingItem = {
   description?: string | null;
   supplier?: { name?: string | null; business_no?: string | null } | null;
   invoice?: { supplier_name?: string | null; supplier_business_no?: string | null } | null;
+  payee?: { payee_name?: string | null; account_holder?: string | null } | null;
 };
 
 export function billingItemSupplierName(item: NamedBillingItem) {
@@ -61,6 +62,24 @@ export function billingItemSupplierName(item: NamedBillingItem) {
   if (isFireInsuranceDescription(item.description)) return FIRE_INSURANCE_LABEL;
   if (isWfCostDescription(item.description)) return WF_COST_LABEL;
   return item.description?.trim() || "-";
+}
+
+export function billingItemPayeePartyName(item: NamedBillingItem) {
+  return item.payee?.payee_name?.trim() || item.payee?.account_holder?.trim() || "";
+}
+
+/** 전표 미지급금 거래처. 화재보험료·W/F처럼 매입처가 없으면 입금처(예금주)를 쓴다. */
+export function billingItemVoucherPartyName(item: NamedBillingItem) {
+  const named = item.supplier?.name?.trim() || item.invoice?.supplier_name?.trim();
+  if (named) return named;
+  const payee = billingItemPayeePartyName(item);
+  if (
+    payee &&
+    (isFireInsuranceDescription(item.description) || isWfCostDescription(item.description))
+  ) {
+    return payee;
+  }
+  return billingItemSupplierName(item);
 }
 
 export function billingItemSupplierSubLabel(item: NamedBillingItem) {
