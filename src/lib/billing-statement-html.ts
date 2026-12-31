@@ -1,4 +1,8 @@
-import { billingItemSupplierName, billingItemSupplierSubLabel } from "@/lib/billing-item-label";
+import {
+  billingItemPurchaseIssueDate,
+  billingItemSupplierName,
+  billingItemSupplierSubLabel,
+} from "@/lib/billing-item-label";
 import { billingItemsInTableOrder } from "@/lib/billing-item-order";
 import { teamNameFromBilling, type BillingDetail, type BillingItemRow } from "@/lib/billing-queries";
 import { formatAccountNumber, formatIssueDate, formatKRW, formatYearMonth } from "@/lib/domain";
@@ -176,5 +180,6 @@ export function buildBillingStatementHtml(detail: BillingDetail) {
 }
 
 function purchaseDate(item: BillingItemRow) {
-  return item.invoice?.issue_date ? formatIssueDate(item.invoice.issue_date) : "-";
+  const date = billingItemPurchaseIssueDate(item);
+  return date ? formatIssueDate(date) : "-";
 }

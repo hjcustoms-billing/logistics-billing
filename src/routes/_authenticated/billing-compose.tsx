@@ -117,6 +117,11 @@ import {
 } from "@/lib/purchase-invoice-insert";
 import { fetchMyPendingScheduledSales } from "@/lib/billing-queries";
 import { invoiceRemarksText, withRemarksInOcrRaw } from "@/lib/invoice-remarks";
+import {
+  fireInsuranceDescription,
+  fireInsuranceIssueDateFromDescription,
+  fireInsuranceMemo,
+} from "@/lib/billing-item-label";
 import { SalesClaimKindBadges } from "@/components/sales-claim-kind-badges";
 import { representativeSalesParts } from "@/lib/sales-groups";
 import {
@@ -2386,7 +2391,7 @@ function BillingComposePage() {
       supplier_id: null,
       payee_kind: "supplier",
       category: "other",
-      description: item.memo ? `화재보험료 - ${item.memo}` : "화재보험료",
+      description: fireInsuranceDescription(item.memo, item.issue_date),
       supply_amount: item.supply_amount,
       vat_amount: item.vat_amount,
       payee_account_id: null,
@@ -2645,7 +2650,7 @@ function BillingComposePage() {
       const vat = Number(inv.vat_amount ?? 0);
       const total = Number(inv.total_amount ?? 0);
       const supplyRaw = Number(inv.supply_amount ?? 0);
-      const supply = supplyRaw > 0 ? supplyRaw : Math.max(0, total - vat);
+      const supply = Number.isFinite(supplyRaw) && supplyRaw !== 0 ? supplyRaw : total - vat;
       return {
         id: newFireInsuranceId(),
         insurer_name: inv.supplier_name.trim() || "보험사 미확인",
@@ -3583,7 +3588,7 @@ function BillingComposePage() {
     }
     if (line.description) return line.description;
     if (entry.kind === "fire_insurance") {
-      return entry.item.memo ? `화재보험료 - ${entry.item.memo}` : "화재보험료";
+      return fireInsuranceDescription(entry.item.memo, entry.item.issue_date);
     }
     return "W/F비용";
   }
@@ -3700,24 +3705,34 @@ function BillingComposePage() {
       }
 
       const hasSalesSplits = resolvedLines.some((it) => normalizeSalesSplits(it.sales_splits) != null);
-      const rows = resolvedLines.map((it, idx) => ({
-        billing_id: billingId,
-        purchase_invoice_id: storagePurchaseInvoiceId(it.purchase_invoice_id, sortedSelectedEntries),
-        supplier_id: it.supplier_id,
-        category: it.category,
-        description: it.description || null,
-        supply_amount: Number(it.supply_amount || 0),
-        vat_amount: Number(it.vat_amount || 0),
-        total_amount: Number(it.supply_amount || 0) + Number(it.vat_amount || 0),
-        payee_account_id: it.payee_account_id,
-        payment_type: it.payment_type,
-        sort_order: idx,
-        sales_invoice_issue_date: salesIssueDateForStorage(it.sales_issue_date),
-        sales_invoice_recipient: shipperName || null,
-        sales_invoice_amount:
-          it.sales_amount != null && Number(it.sales_amount) > 0 ? Number(it.sales_amount) : null,
-        ...(hasSalesSplits ? { sales_invoice_splits: normalizeSalesSplits(it.sales_splits) } : {}),
-      }));
+      const rows = resolvedLines.map((it, idx) => {
+        const entry = sortedSelectedEntries.find((e) => e.id === it.purchase_invoice_id);
+        const fireDescription =
+          entry?.kind === "fire_insurance"
+            ? fireInsuranceDescription(
+                fireInsuranceMemo(it.description) || entry.item.memo,
+                fireInsuranceIssueDateFromDescription(it.description) || entry.item.issue_date,
+              )
+            : it.description || null;
+        return {
+          billing_id: billingId,
+          purchase_invoice_id: storagePurchaseInvoiceId(it.purchase_invoice_id, sortedSelectedEntries),
+          supplier_id: it.supplier_id,
+          category: it.category,
+          description: fireDescription,
+          supply_amount: Number(it.supply_amount || 0),
+          vat_amount: Number(it.vat_amount || 0),
+          total_amount: Number(it.supply_amount || 0) + Number(it.vat_amount || 0),
+          payee_account_id: it.payee_account_id,
+          payment_type: it.payment_type,
+          sort_order: idx,
+          sales_invoice_issue_date: salesIssueDateForStorage(it.sales_issue_date),
+          sales_invoice_recipient: shipperName || null,
+          sales_invoice_amount:
+            it.sales_amount != null && Number(it.sales_amount) > 0 ? Number(it.sales_amount) : null,
+          ...(hasSalesSplits ? { sales_invoice_splits: normalizeSalesSplits(it.sales_splits) } : {}),
+        };
+      });
 
       let salesFieldsSkipped = false;
       let itemsError: { message: string } | null = null;
@@ -7102,15 +7117,24 @@ function initialAmount(value: number | undefined) {
   return String(Math.round(Number(value)));
 }
 
+function signedAmountDigits(value: string) {
+  const compact = value.replace(/,/g, "").trim();
+  const negative = compact.startsWith("-");
+  const digits = compact.replace(/\D/g, "");
+  if (digits === "") return negative ? "-" : "";
+  return negative ? `-${digits}` : digits;
+}
+
 function parseAmountOrZero(raw: string) {
-  const digits = digitsOnly(raw);
-  if (digits === "") return 0;
-  const n = Number(digits);
+  const signed = signedAmountDigits(raw);
+  if (signed === "" || signed === "-") return 0;
+  const n = Number(signed);
   return Number.isFinite(n) ? n : 0;
 }
 
 function amountFieldText(raw: string) {
-  if (raw.trim() === "") return "";
+  const trimmed = raw.trim();
+  if (trimmed === "" || trimmed === "-") return trimmed;
   const n = Number(raw.replace(/,/g, ""));
   if (!Number.isFinite(n)) return "";
   return n.toLocaleString("ko-KR");
@@ -7406,9 +7430,9 @@ function ManualInvoiceForm({
             placeholder="0"
             className="text-right tabular-nums"
             onChange={(e) => {
-              const next = digitsOnly(e.target.value);
+              const next = signedAmountDigits(e.target.value);
               setSupplyAmount(next);
-              if (next !== "") setTotalAmount(String(Number(next) + parseAmountOrZero(vatAmount)));
+              if (next !== "" && next !== "-") setTotalAmount(String(Number(next) + parseAmountOrZero(vatAmount)));
             }}
             onKeyDown={(e) => focusNextOnEnter(e, vatRef)}
             onFocus={(e) => e.currentTarget.select()}
@@ -7424,9 +7448,11 @@ function ManualInvoiceForm({
             placeholder="0"
             className="text-right tabular-nums"
             onChange={(e) => {
-              const next = digitsOnly(e.target.value);
+              const next = signedAmountDigits(e.target.value);
               setVatAmount(next);
-              if (supplyAmount !== "") setTotalAmount(String(Number(supplyAmount) + parseAmountOrZero(next)));
+              if (supplyAmount !== "" && supplyAmount !== "-") {
+                setTotalAmount(String(Number(supplyAmount) + parseAmountOrZero(next)));
+              }
             }}
             onKeyDown={(e) => focusNextOnEnter(e, totalRef)}
             onFocus={(e) => e.currentTarget.select()}
@@ -7442,7 +7468,7 @@ function ManualInvoiceForm({
             value={amountFieldText(totalAmount)}
             placeholder="0"
             className="text-right tabular-nums"
-            onChange={(e) => setTotalAmount(digitsOnly(e.target.value))}
+            onChange={(e) => setTotalAmount(signedAmountDigits(e.target.value))}
             onFocus={(e) => e.currentTarget.select()}
           />
         </F>
@@ -7535,7 +7561,7 @@ function normalizeInvoiceInput(
   const vat = Number(inv.vat_amount || 0);
   const ocrTotal = Number(inv.total_amount || 0);
   // 세액이 공급가액의 10%(또는 영세율 0원)로 맞으면 공급가액·세액을 믿고, 자릿수가 빠진 합계는 다시 계산한다
-  const vatConsistent = supply > 0 && (vat === 0 || Math.abs(vat - Math.round(supply * 0.1)) <= 1);
+  const vatConsistent = supply !== 0 && (vat === 0 || Math.abs(vat - Math.round(supply * 0.1)) <= 1);
   const total = ocrTotal && !(vatConsistent && ocrTotal !== supply + vat) ? ocrTotal : supply + vat;
   const biz = (inv.supplier_business_no || "").replace(/\D/g, "");
   return {

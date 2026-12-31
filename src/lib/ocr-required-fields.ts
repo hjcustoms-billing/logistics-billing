@@ -58,20 +58,20 @@ function hasReadableIssueDate(value: string | null | undefined) {
 }
 
 function hasReadableAmount(value: number | null | undefined) {
-  return typeof value === "number" && Number.isFinite(value) && value > 0;
+  return typeof value === "number" && Number.isFinite(value) && value !== 0;
 }
 
 export function isOcrFireInsurance(inv: OcrInvoiceItem) {
   return inv.document_kind === "fire_insurance";
 }
 
-/** 화재보험료 금액. 읽힌 값이 하나도 없으면 null, 0원이면 0 */
+/** 화재보험료 금액. 읽힌 값이 하나도 없으면 null, 0원이면 0. 마이너스는 그대로 둔다. */
 function fireInsuranceAmount(inv: OcrInvoiceItem): number | null {
   const candidates = [inv.total_amount, inv.supply_amount].filter(
     (v): v is number => typeof v === "number" && Number.isFinite(v),
   );
   if (candidates.length === 0) return null;
-  return candidates.find((v) => v > 0) ?? 0;
+  return candidates.find((v) => v !== 0) ?? 0;
 }
 
 /** 보험료가 0원인 화재보험료는 내역에 추가하지 않고 무시한다 */

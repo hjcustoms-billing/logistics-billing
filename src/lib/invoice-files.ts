@@ -1,7 +1,7 @@
 import JSZip from "jszip";
 import { supabase } from "@/integrations/supabase/client";
 import { buildBillingStatementHtml } from "@/lib/billing-statement-html";
-import { billingItemSupplierName } from "@/lib/billing-item-label";
+import { billingItemPurchaseIssueDate, billingItemSupplierName } from "@/lib/billing-item-label";
 import { billingItemsInTableOrder } from "@/lib/billing-item-order";
 import type { BillingDetail, BillingItemRow } from "@/lib/billing-queries";
 import { resolveOcrMimeType } from "@/lib/ocr-upload-files";
@@ -82,7 +82,7 @@ export function collectTaxInvoiceFilesInDisplayOrder(items: BillingItemRow[]): B
     files.push({
       path: taxPath,
       supplierName: billingItemSupplierName(item),
-      issueDate: item.invoice?.issue_date ?? "",
+      issueDate: billingItemPurchaseIssueDate(item),
       totalAmount: Number(item.invoice?.total_amount ?? item.total_amount ?? 0),
     });
   }
@@ -96,7 +96,7 @@ export function collectBillingInvoiceFiles(detail: Pick<BillingDetail, "items">)
 
   for (const item of detail.items) {
     const supplierName = item.supplier?.name ?? item.invoice?.supplier_name ?? "공급자";
-    const issueDate = item.invoice?.issue_date ?? "";
+    const issueDate = billingItemPurchaseIssueDate(item);
     const totalAmount = Number(item.invoice?.total_amount ?? item.total_amount ?? 0);
     const taxPath = item.invoice?.source_file_url?.trim().replace(/^\/+/, "") || "";
     if (taxPath && !seen.has(taxPath)) {

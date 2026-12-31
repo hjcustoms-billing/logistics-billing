@@ -8,11 +8,15 @@ import {
 import { salesDatesKey } from "@/lib/sales-groups";
 import { fetchSalesSplitsByItemIds, splitHasPartial, type SalesSplit } from "@/lib/sales-splits";
 import { createClientId } from "@/lib/utils";
+import {
+  fireInsuranceIssueDateFromDescription,
+  fireInsuranceMemo,
+  isFireInsuranceDescription,
+} from "@/lib/billing-item-label";
 import { WF_COST_LABEL } from "@/lib/wf-cost";
 
 const FIRE_INSURANCE_ID_PREFIX = "fi:";
 const WF_COST_ID_PREFIX = "wf:";
-const FIRE_INSURANCE_LABEL = "화재보험료";
 
 /** 관리자가 승인하기 전(작성중·검토중·반려)만 직원이 수정·삭제할 수 있음 */
 export function isBillingEditable(status: string) {
@@ -146,15 +150,15 @@ export async function reopenBillingAsDraft(billingId: string, userId: string) {
     };
 
     if (!item.purchase_invoice_id) {
-      if (!description.startsWith(FIRE_INSURANCE_LABEL)) continue;
+      if (!isFireInsuranceDescription(description)) continue;
       const id = `${FIRE_INSURANCE_ID_PREFIX}${createClientId()}`;
       fireInsuranceItems[id] = {
         id,
         insurer_name: item.supplier?.name || item.payee?.payee_name || item.payee?.account_holder || "",
-        issue_date: header.issue_date,
+        issue_date: fireInsuranceIssueDateFromDescription(description) || header.issue_date,
         supply_amount: base.supply_amount,
         vat_amount: base.vat_amount,
-        memo: description.replace(/^화재보험료\s*-?\s*/u, ""),
+        memo: fireInsuranceMemo(description),
       };
       selectedIds.push(id);
       lines[id] = { ...base, purchase_invoice_id: id };

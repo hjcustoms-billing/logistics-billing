@@ -1,4 +1,4 @@
-import { billingItemSupplierName } from "@/lib/billing-item-label";
+import { billingItemPurchaseIssueDate, billingItemSupplierName } from "@/lib/billing-item-label";
 import type { BillingItemRow } from "@/lib/billing-queries";
 import { foldWfCostItems } from "@/lib/wf-cost";
 
@@ -21,7 +21,7 @@ export function sortBillingItems(a: BillingItemRow, b: BillingItemRow) {
   const nameCmp = billingItemSupplierName(a).localeCompare(billingItemSupplierName(b), "ko");
   if (nameCmp !== 0) return nameCmp;
   return (
-    (a.invoice?.issue_date ?? "").localeCompare(b.invoice?.issue_date ?? "") ||
+    billingItemPurchaseIssueDate(a).localeCompare(billingItemPurchaseIssueDate(b)) ||
     a.sort_order - b.sort_order ||
     a.id.localeCompare(b.id)
   );

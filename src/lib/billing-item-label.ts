@@ -3,12 +3,50 @@ import { isWfCostDescription, WF_COST_LABEL } from "./wf-cost";
 
 export const FIRE_INSURANCE_LABEL = "화재보험료";
 
+const FIRE_INSURANCE_ISSUE_DATE_SUFFIX = /\s*·\s*납부일\s+(\d{4}-\d{2}-\d{2})\s*$/u;
+
 export function isFireInsuranceDescription(description: string | null | undefined) {
   return (description ?? "").trim().startsWith(FIRE_INSURANCE_LABEL);
 }
 
+export function fireInsuranceIssueDateFromDescription(description: string | null | undefined) {
+  const match = (description ?? "").match(FIRE_INSURANCE_ISSUE_DATE_SUFFIX);
+  return match?.[1] ?? "";
+}
+
 export function fireInsuranceMemo(description: string | null | undefined) {
-  return (description ?? "").replace(/^화재보험료\s*-?\s*/u, "").trim();
+  return (description ?? "")
+    .replace(/^화재보험료\s*-?\s*/u, "")
+    .replace(FIRE_INSURANCE_ISSUE_DATE_SUFFIX, "")
+    .trim();
+}
+
+/** 화재보험료 비고. 납부일은 작성일자로 다시 읽도록 끝에 붙인다. */
+export function fireInsuranceDescription(memo: string, issueDate?: string | null) {
+  const trimmed = fireInsuranceMemo(memo);
+  const base = trimmed ? `${FIRE_INSURANCE_LABEL} - ${trimmed}` : FIRE_INSURANCE_LABEL;
+  const date = (issueDate ?? "").trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return base;
+  return `${base} · 납부일 ${date}`;
+}
+
+type PurchaseDatedItem = {
+  description?: string | null;
+  invoice?: { issue_date?: string | null } | null;
+  sales_invoice_issue_date?: string | null;
+};
+
+/** 매입 작성일자. 화재보험료는 계산서 행이 없어도 납부일(또는 매출 작성일)을 쓴다. */
+export function billingItemPurchaseIssueDate(item: PurchaseDatedItem) {
+  const fromInvoice = item.invoice?.issue_date?.trim() ?? "";
+  if (fromInvoice) return fromInvoice;
+  const fromDescription = fireInsuranceIssueDateFromDescription(item.description);
+  if (fromDescription) return fromDescription;
+  if (isFireInsuranceDescription(item.description)) {
+    const sales = (item.sales_invoice_issue_date ?? "").trim();
+    if (/^\d{4}-\d{2}-\d{2}$/.test(sales)) return sales;
+  }
+  return "";
 }
 
 type NamedBillingItem = {

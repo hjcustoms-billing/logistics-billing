@@ -3,7 +3,11 @@ import { SalesClaimKindBadges } from "@/components/sales-claim-kind-badges";
 import { InvoiceFileButton } from "@/components/invoice-file-button";
 import { Badge } from "@/components/ui/badge";
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { billingItemSupplierName, billingItemSupplierSubLabel } from "@/lib/billing-item-label";
+import {
+  billingItemPurchaseIssueDate,
+  billingItemSupplierName,
+  billingItemSupplierSubLabel,
+} from "@/lib/billing-item-label";
 import { billingItemPayeeKey, billingItemsInTableOrder } from "@/lib/billing-item-order";
 import { isSalesClaimBilled, type BillingItemRow } from "@/lib/billing-queries";
 import { WfColumn, WfCostAmount, WfCostColumnLabel, WF_COST_TEXT_CLASS } from "@/components/wf-cost-column-label";
@@ -31,7 +35,7 @@ function supplierBizNoOf(item: BillingItemRow) {
 }
 
 function purchaseIssueDateOf(item: BillingItemRow) {
-  return item.invoice?.issue_date ?? "";
+  return billingItemPurchaseIssueDate(item);
 }
 
 function payeeKeyOf(item: BillingItemRow) {

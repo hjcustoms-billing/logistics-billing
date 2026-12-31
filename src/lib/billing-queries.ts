@@ -24,7 +24,7 @@ import {
   type SalesSplit,
 } from "@/lib/sales-splits";
 import { groupedSalesAmount, salesAmountByBundleKey, salesBundleKey, withConsecutiveSalesGroups } from "@/lib/sales-groups";
-import { billingItemSupplierName } from "@/lib/billing-item-label";
+import { billingItemPurchaseIssueDate, billingItemSupplierName } from "@/lib/billing-item-label";
 import { foldWfCostItems } from "@/lib/wf-cost";
 import { fetchInvoiceWfFileUrls } from "@/lib/wf-files";
 import { invoiceRemarksText } from "@/lib/invoice-remarks";
@@ -837,7 +837,7 @@ export async function exportBillingExcelById(id: string) {
       const bundleAmount = key ? amountByKey.get(key) || 0 : 0;
       return {
         sort_order: idx,
-        issue_date: item.invoice?.issue_date ?? row.issue_date,
+        issue_date: billingItemPurchaseIssueDate(item) || row.issue_date,
         supplier_name: billingItemSupplierName(item),
         supply_amount: item.supply_amount,
         vat_amount: item.vat_amount,
@@ -902,7 +902,7 @@ export type PlannedSalesLine = {
 };
 
 const SALES_CONFIRM_SELECT = `
-  id,billing_id,supply_amount,total_amount,sales_invoice_issue_date,sales_invoice_recipient,sales_invoice_amount,sales_confirmed_at,sales_confirm_status,
+  id,billing_id,description,supply_amount,total_amount,sales_invoice_issue_date,sales_invoice_recipient,sales_invoice_amount,sales_confirmed_at,sales_confirm_status,
   supplier:companies!billing_items_supplier_id_fkey(name),
   invoice:purchase_invoices!billing_items_purchase_invoice_id_fkey(issue_date,supplier_name,supply_amount,total_amount),
   billing:billings!billing_items_billing_id_fkey(billing_month,status,manager_name,team_name,shipper:companies!billings_shipper_id_fkey(name))
@@ -925,6 +925,7 @@ export async function fetchSalesConfirmLines(): Promise<SalesConfirmLine[]> {
   const rows = (data ?? []) as unknown as {
     id: string;
     billing_id: string;
+    description: string | null;
     supply_amount: number;
     total_amount: number;
     sales_invoice_issue_date: string | null;
@@ -960,8 +961,8 @@ export async function fetchSalesConfirmLines(): Promise<SalesConfirmLine[]> {
         teamName: row.billing?.team_name?.trim() || "",
         managerName: row.billing?.manager_name?.trim() || "",
         shipperName: row.sales_invoice_recipient?.trim() || row.billing?.shipper?.name || "-",
-        supplierName: row.supplier?.name || row.invoice?.supplier_name || "-",
-        purchaseIssueDate: row.invoice?.issue_date ?? "",
+        supplierName: billingItemSupplierName(row),
+        purchaseIssueDate: billingItemPurchaseIssueDate(row),
         purchaseTotal: Number(row.total_amount ?? row.invoice?.total_amount ?? 0),
         purchaseSupply: Number(row.supply_amount ?? 0),
         salesDate: row.sales_invoice_issue_date ?? "",

@@ -372,9 +372,14 @@ const OcrInputSchema = z.object({
 
 const optionalAmount = z.preprocess((value) => {
   if (value === null || value === undefined || value === "") return null;
-  if (typeof value === "string" && /없|미상|불명|훼손|잘림|읽을\s*수\s*없/i.test(value)) return null;
-  const n = typeof value === "number" ? value : Number(String(value).replace(/,/g, ""));
-  return Number.isFinite(n) ? n : null;
+  if (typeof value === "number") return Number.isFinite(value) ? value : null;
+  const raw = String(value).trim();
+  if (/없|미상|불명|훼손|잘림|읽을\s*수\s*없/i.test(raw)) return null;
+  const negative = /[-△▲]|^\(.*\)$|마이너스/.test(raw);
+  const n = Number(raw.replace(/[▲△(),\s원-]/g, "").replace(/마이너스|음수/g, ""));
+  if (!Number.isFinite(n)) return null;
+  if (n === 0) return 0;
+  return negative ? -Math.abs(n) : n;
 }, z.number().nullable());
 
 const DocumentKindSchema = z.preprocess(
@@ -462,7 +467,8 @@ const OCR_PROMPT =
   "세금계산서 필요적 기재사항이 안 보이거나 훼손되면 추측하지 말고 빈 문자열/null. " +
   "영세율 세금계산서는 세액(vat_amount)이 0이거나 비어 있을 수 있으니 억지로 채우지 마세요. " +
   "합계금액(total_amount)만 잘려도 세금계산서는 오류가 아닙니다. " +
-  "금액은 위쪽 자릿수 칸보다 아래 품목 행·합계금액 칸의 쉼표 숫자를 우선 읽고, 공급가액+세액=합계금액인지 확인하세요.";
+  "금액은 위쪽 자릿수 칸보다 아래 품목 행·합계금액 칸의 쉼표 숫자를 우선 읽고, 공급가액+세액=합계금액인지 확인하세요. " +
+  "수정세금계산서·마이너스 계산서는 공급가액·세액·합계금액을 음수 그대로 넣으세요. 절댓값으로 바꾸지 마세요.";
 
 const OCR_SCAN_PROMPT =
   "이 파일은 복합기 스캔본입니다. 글자 레이어가 없고 그림만 있습니다. " +
@@ -475,6 +481,7 @@ const OCR_SYSTEM =
   "세금계산서의 supplier는 왼쪽(공급자) 칸에서만 읽으세요. " +
   "복합기 스캔본·흑백 팩스 이미지도 정상 서류로 읽고, 양식이 보이면 빈 결과로 포기하지 마세요. " +
   "안 보이거나 훼손된 필수 항목은 추측하지 말고 null/빈 값으로 두세요. 합계금액이 잘려도 문제 없습니다. " +
+  "수정세금계산서·마이너스 계산서는 금액을 음수로 넣으세요. " +
   "지정된 JSON 스키마로만 응답하세요.";
 
 /** 유료여도 OCR은 Lite. Flash는 thinking 때문에 한 건당 훨씬 느리다. */
@@ -637,8 +644,8 @@ async function parseTaxInvoice(input: unknown) {
         (inv) =>
           inv.supplier_name.trim() ||
           inv.recipient_name.trim() ||
-          (inv.supply_amount ?? 0) > 0 ||
-          (inv.total_amount ?? 0) > 0 ||
+          (inv.supply_amount ?? 0) !== 0 ||
+          (inv.total_amount ?? 0) !== 0 ||
           inv.issue_date.trim(),
       );
     if (invoices.length === 0) return { ok: false as const, error: "인식된 서류가 없습니다. 파일을 확인해 주세요." };
