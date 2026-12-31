@@ -1,4 +1,5 @@
 import { supabase } from "@/integrations/supabase/client";
+import { FIRE_INSURANCE_SUPPLIER_NAME } from "@/lib/billing-item-label";
 import { isMissingErpVendorCodeColumn } from "@/lib/errors";
 import { sortCompaniesByBusinessNo, normalizeBusinessNo } from "@/lib/invoice-sort";
 
@@ -148,6 +149,32 @@ export async function resolveSupplierForInvoice(inv: {
     supplier_business_no: normalizeBusinessNo(matched.business_no) || ocrBiz,
     matched_company_id: matched.id,
   };
+}
+
+const COMPANY_LOOKUP_COLUMNS = "id,name,business_no,type,is_active";
+
+export async function findCompanyByNormalizedName(name: string): Promise<CompanyRow | null> {
+  const trimmed = name.trim();
+  if (!trimmed) return null;
+  const core = trimmed
+    .replace(/^\(주\)\s*/i, "")
+    .replace(/^주식회사\s*/i, "")
+    .replace(/^사단법인\s*/i, "")
+    .trim();
+  const { data, error } = await supabase
+    .from("companies")
+    .select(COMPANY_LOOKUP_COLUMNS)
+    .eq("is_active", true)
+    .ilike("name", `%${escapeIlike(core || trimmed)}%`)
+    .limit(20);
+  if (error) throw error;
+  const rows = (data ?? []) as CompanyRow[];
+  const target = normalizeCompanyName(trimmed);
+  return rows.find((row) => normalizeCompanyName(row.name) === target) ?? rows[0] ?? null;
+}
+
+export async function findFireInsuranceSupplier(): Promise<CompanyRow | null> {
+  return findCompanyByNormalizedName(FIRE_INSURANCE_SUPPLIER_NAME);
 }
 
 export async function fetchCompanyTotalCount(): Promise<number> {

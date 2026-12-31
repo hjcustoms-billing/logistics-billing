@@ -9,6 +9,7 @@ import { salesDatesKey } from "@/lib/sales-groups";
 import { fetchSalesSplitsByItemIds, splitHasPartial, type SalesSplit } from "@/lib/sales-splits";
 import { createClientId } from "@/lib/utils";
 import {
+  FIRE_INSURANCE_SUPPLIER_NAME,
   fireInsuranceIssueDateFromDescription,
   fireInsuranceMemo,
   isFireInsuranceDescription,
@@ -154,7 +155,7 @@ export async function reopenBillingAsDraft(billingId: string, userId: string) {
       const id = `${FIRE_INSURANCE_ID_PREFIX}${createClientId()}`;
       fireInsuranceItems[id] = {
         id,
-        insurer_name: item.supplier?.name || item.payee?.payee_name || item.payee?.account_holder || "",
+        insurer_name: item.supplier?.name || FIRE_INSURANCE_SUPPLIER_NAME,
         issue_date: fireInsuranceIssueDateFromDescription(description) || header.issue_date,
         supply_amount: base.supply_amount,
         vat_amount: base.vat_amount,

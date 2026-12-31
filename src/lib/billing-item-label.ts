@@ -2,6 +2,7 @@ import { formatBusinessNo } from "./domain";
 import { isWfCostDescription, WF_COST_LABEL } from "./wf-cost";
 
 export const FIRE_INSURANCE_LABEL = "화재보험료";
+export const FIRE_INSURANCE_SUPPLIER_NAME = "사단법인 손해보험협회";
 
 const FIRE_INSURANCE_ISSUE_DATE_SUFFIX = /\s*·\s*납부일\s+(\d{4}-\d{2}-\d{2})\s*$/u;
 
@@ -83,8 +84,12 @@ export function billingItemVoucherPartyName(item: NamedBillingItem) {
 }
 
 export function billingItemSupplierSubLabel(item: NamedBillingItem) {
-  if (!item.supplier?.name && !item.invoice?.supplier_name && isFireInsuranceDescription(item.description)) {
-    return fireInsuranceMemo(item.description) || FIRE_INSURANCE_LABEL;
+  if (isFireInsuranceDescription(item.description)) {
+    return (
+      fireInsuranceMemo(item.description) ||
+      formatBusinessNo(item.supplier?.business_no ?? item.invoice?.supplier_business_no) ||
+      FIRE_INSURANCE_LABEL
+    );
   }
   return formatBusinessNo(item.supplier?.business_no ?? item.invoice?.supplier_business_no) || "-";
 }

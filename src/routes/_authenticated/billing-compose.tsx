@@ -77,7 +77,13 @@ import {
 } from "@/lib/ocr-upload-files";
 import { countIncomingDuplicates, findDuplicateIds, normalizeApprovalNo } from "@/lib/invoice-duplicates";
 import { sortInvoicesBySupplierAndDate, supplierGroupKey } from "@/lib/invoice-sort";
-import { fetchCompanyTotalCount, findCompanyForInvoice, resolveSupplierForInvoice, searchCompanies } from "@/lib/company-queries";
+import {
+  fetchCompanyTotalCount,
+  findCompanyForInvoice,
+  findFireInsuranceSupplier,
+  resolveSupplierForInvoice,
+  searchCompanies,
+} from "@/lib/company-queries";
 import { ensureDirectPayeeAccount } from "@/lib/supplier-payee-account";
 import {
   fetchBankAccountsForCompose,
@@ -118,6 +124,7 @@ import {
 import { fetchMyPendingScheduledSales } from "@/lib/billing-queries";
 import { invoiceRemarksText, withRemarksInOcrRaw } from "@/lib/invoice-remarks";
 import {
+  FIRE_INSURANCE_SUPPLIER_NAME,
   fireInsuranceDescription,
   fireInsuranceIssueDateFromDescription,
   fireInsuranceMemo,
@@ -346,7 +353,7 @@ function wfItemFromInvoice(inv: Invoice, amount: number): WfCostItem {
 
 function entrySupplierName(entry: SelectedEntry) {
   if (entry.kind === "invoice") return entry.invoice.supplier_name;
-  if (entry.kind === "fire_insurance") return entry.item.insurer_name;
+  if (entry.kind === "fire_insurance") return FIRE_INSURANCE_SUPPLIER_NAME;
   return entry.item.payee_name;
 }
 
@@ -542,7 +549,7 @@ function entryGroupKey(entry: SelectedEntry, invoices: Invoice[]) {
     const linked = invoices.find((inv) => inv.id === entry.item.linked_invoice_id);
     if (linked) return supplierGroupKey(linked);
   }
-  if (entry.kind === "fire_insurance") return `fi:${entry.item.insurer_name}`;
+  if (entry.kind === "fire_insurance") return `fi:${FIRE_INSURANCE_SUPPLIER_NAME}`;
   return `wf:${entry.item.payee_name}`;
 }
 
@@ -1675,7 +1682,7 @@ function BillingComposePage() {
     () =>
       sortedFireInsuranceItems.filter((item) =>
         matchesCostSearch(
-          [item.insurer_name, "화재보험료", item.memo, item.issue_date, item.supply_amount, item.vat_amount],
+          [FIRE_INSURANCE_SUPPLIER_NAME, "화재보험료", item.memo, item.issue_date, item.supply_amount, item.vat_amount],
           costSearch,
         ),
       ),
@@ -2653,7 +2660,7 @@ function BillingComposePage() {
       const supply = Number.isFinite(supplyRaw) && supplyRaw !== 0 ? supplyRaw : total - vat;
       return {
         id: newFireInsuranceId(),
-        insurer_name: inv.supplier_name.trim() || "보험사 미확인",
+        insurer_name: FIRE_INSURANCE_SUPPLIER_NAME,
         issue_date: inv.issue_date.trim() || today,
         supply_amount: supply,
         vat_amount: Number.isFinite(vat) ? vat : 0,
@@ -3609,6 +3616,12 @@ function BillingComposePage() {
         );
       }
 
+      const hasFireInsurance = sortedSelectedEntries.some((entry) => entry.kind === "fire_insurance");
+      const fireSupplier = hasFireInsurance ? await findFireInsuranceSupplier() : null;
+      if (hasFireInsurance && !fireSupplier) {
+        throw new Error("사단법인 손해보험협회 거래처를 찾을 수 없습니다. 거래처관리에 등록돼 있는지 확인하세요.");
+      }
+
       const trimmedTeam = (actingOwner?.team_name || teamName).trim();
       const trimmedMemo = memo.trim();
       const memoWithTeam =
@@ -3678,7 +3691,7 @@ function BillingComposePage() {
               entry?.kind === "invoice"
                 ? entry.invoice.supplier_name
                 : entry?.kind === "fire_insurance"
-                  ? entry.item.insurer_name
+                  ? FIRE_INSURANCE_SUPPLIER_NAME
                   : entry?.kind === "wf_cost"
                     ? entry.item.linked_invoice_id
                       ? invoices.find((inv) => inv.id === entry.item.linked_invoice_id)?.supplier_name ??
@@ -3717,7 +3730,7 @@ function BillingComposePage() {
         return {
           billing_id: billingId,
           purchase_invoice_id: storagePurchaseInvoiceId(it.purchase_invoice_id, sortedSelectedEntries),
-          supplier_id: it.supplier_id,
+          supplier_id: entry?.kind === "fire_insurance" ? fireSupplier?.id ?? it.supplier_id : it.supplier_id,
           category: it.category,
           description: fireDescription,
           supply_amount: Number(it.supply_amount || 0),
@@ -5104,8 +5117,8 @@ function BillingComposePage() {
                       <TableCell className="text-center text-muted-foreground tabular-nums whitespace-nowrap">{rowNum}</TableCell>
                       <TableCell className="text-center tabular-nums whitespace-nowrap">{formatIssueDate(item.issue_date)}</TableCell>
                       <TableCell className="max-w-[220px] font-medium text-center whitespace-nowrap">
-                        <div className="truncate" title={item.insurer_name}>
-                          {item.insurer_name}
+                        <div className="truncate" title={FIRE_INSURANCE_SUPPLIER_NAME}>
+                          {FIRE_INSURANCE_SUPPLIER_NAME}
                         </div>
                         <div className="truncate text-xs text-muted-foreground">화재보험료</div>
                       </TableCell>
