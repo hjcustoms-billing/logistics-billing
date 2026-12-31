@@ -28,8 +28,9 @@ function escapeIlike(value: string) {
 export function normalizeCompanyName(name: string): string {
   return name
     .trim()
+    .replace(/㈜/g, "(주)")
     .replace(/\(주\)|\(유\)|\(사\)/gi, "")
-    .replace(/주식회사|유한회사/gi, "")
+    .replace(/주식회사|유한회사|사단법인/gi, "")
     .replace(/\s+/g, "")
     .replace(/[()]/g, "")
     .toLowerCase();

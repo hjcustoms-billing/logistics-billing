@@ -1,6 +1,8 @@
 import { supabase } from "@/integrations/supabase/client";
 import { erpVendorCodeColumnError, isMissingErpVendorCodeColumn } from "@/lib/errors";
-import { companyMatchKey, type CompanyImportRow } from "@/lib/company-excel";
+import { type CompanyImportRow } from "@/lib/company-excel";
+import { normalizeCompanyName } from "@/lib/company-queries";
+import { normalizeBusinessNo } from "@/lib/invoice-sort";
 
 export type UpsertCompaniesResult = {
   inserted: number;
@@ -26,31 +28,57 @@ const UPDATE_CONCURRENCY = 25;
 
 type ExistingCompany = { id: string; name: string; business_no: string | null; erp_vendor_code?: string | null };
 
-async function fetchExistingForChunk(chunk: CompanyImportRow[]): Promise<ExistingCompany[]> {
-  const bizNos = [...new Set(chunk.map((r) => r.business_no).filter((b): b is string => !!b))];
-  const names = [...new Set(chunk.map((r) => r.name))];
-  const byId = new Map<string, ExistingCompany>();
-  const selectCols = "id,name,business_no,erp_vendor_code";
+const EXISTING_PAGE = 1000;
+const EXISTING_SELECT = "id,name,business_no,erp_vendor_code";
 
-  if (bizNos.length > 0) {
-    let { data, error } = await supabase.from("companies").select(selectCols).in("business_no", bizNos);
+async function fetchAllExistingCompanies(): Promise<ExistingCompany[]> {
+  const rows: ExistingCompany[] = [];
+  for (let from = 0; ; from += EXISTING_PAGE) {
+    let { data, error } = await supabase
+      .from("companies")
+      .select(EXISTING_SELECT)
+      .order("id", { ascending: true })
+      .range(from, from + EXISTING_PAGE - 1);
     if (error && isMissingErpVendorCodeColumn(error)) {
-      ({ data, error } = await supabase.from("companies").select("id,name,business_no").in("business_no", bizNos));
+      ({ data, error } = await supabase
+        .from("companies")
+        .select("id,name,business_no")
+        .order("id", { ascending: true })
+        .range(from, from + EXISTING_PAGE - 1));
     }
     if (error) throw error;
-    for (const row of data ?? []) byId.set(row.id, row as ExistingCompany);
+    const chunk = (data ?? []) as ExistingCompany[];
+    rows.push(...chunk);
+    if (chunk.length < EXISTING_PAGE) break;
   }
+  return rows;
+}
 
-  if (names.length > 0) {
-    let { data, error } = await supabase.from("companies").select(selectCols).in("name", names);
-    if (error && isMissingErpVendorCodeColumn(error)) {
-      ({ data, error } = await supabase.from("companies").select("id,name,business_no").in("name", names));
-    }
-    if (error) throw error;
-    for (const row of data ?? []) byId.set(row.id, row as ExistingCompany);
+function buildExistingIndex(existing: ExistingCompany[]) {
+  const byBiz = new Map<string, string>();
+  const byName = new Map<string, string>();
+  const byNorm = new Map<string, string>();
+  for (const row of existing) {
+    const biz = normalizeBusinessNo(row.business_no);
+    if (biz && !byBiz.has(biz)) byBiz.set(biz, row.id);
+    const name = row.name.trim();
+    if (name && !byName.has(name)) byName.set(name, row.id);
+    const norm = normalizeCompanyName(row.name);
+    if (norm && !byNorm.has(norm)) byNorm.set(norm, row.id);
   }
+  return { byBiz, byName, byNorm };
+}
 
-  return [...byId.values()];
+function findExistingId(
+  row: CompanyImportRow,
+  index: ReturnType<typeof buildExistingIndex>,
+): string | null {
+  const biz = normalizeBusinessNo(row.business_no);
+  if (biz && index.byBiz.has(biz)) return index.byBiz.get(biz) ?? null;
+  if (index.byName.has(row.name)) return index.byName.get(row.name) ?? null;
+  const norm = normalizeCompanyName(row.name);
+  if (norm && index.byNorm.has(norm)) return index.byNorm.get(norm) ?? null;
+  return null;
 }
 
 function toDbRow(row: CompanyImportRow) {
@@ -79,29 +107,38 @@ async function updateCompany(id: string, row: CompanyImportRow) {
   throw error;
 }
 
-/** 엑셀 행을 DB에 등록·갱신 (동일 키는 덮어쓰기) */
+/** 엑셀 행을 DB에 등록·갱신 (사업자번호·거래처명으로 맞춰 ERP코드를 넣는다) */
 export async function upsertCompaniesFromRows(rows: CompanyImportRow[]): Promise<UpsertCompaniesResult> {
   await assertErpVendorCodeColumn(rows);
+  const index = buildExistingIndex(await fetchAllExistingCompanies());
+  const seenThisRun = new Set<string>();
   let inserted = 0;
   let updated = 0;
 
+  const markSeen = (row: CompanyImportRow) => {
+    const biz = normalizeBusinessNo(row.business_no);
+    if (biz) seenThisRun.add(`b:${biz}`);
+    seenThisRun.add(`n:${row.name}`);
+    const norm = normalizeCompanyName(row.name);
+    if (norm) seenThisRun.add(`k:${norm}`);
+  };
+  const alreadySeen = (row: CompanyImportRow) => {
+    const biz = normalizeBusinessNo(row.business_no);
+    const norm = normalizeCompanyName(row.name);
+    return (biz && seenThisRun.has(`b:${biz}`)) || seenThisRun.has(`n:${row.name}`) || (norm && seenThisRun.has(`k:${norm}`));
+  };
+
   for (let i = 0; i < rows.length; i += BATCH) {
     const chunk = rows.slice(i, i + BATCH);
-    const existing = await fetchExistingForChunk(chunk);
-
-    const index = new Map<string, string>();
-    for (const c of existing) {
-      const key = companyMatchKey(c);
-      if (!index.has(key)) index.set(key, c.id);
-    }
-
     const toInsert: CompanyImportRow[] = [];
     const toUpdate: { id: string; row: CompanyImportRow }[] = [];
 
     for (const row of chunk) {
-      const id = index.get(companyMatchKey(row));
+      if (alreadySeen(row)) continue;
+      const id = findExistingId(row, index);
       if (id) toUpdate.push({ id, row });
       else toInsert.push(row);
+      markSeen(row);
     }
 
     if (toInsert.length > 0) {
