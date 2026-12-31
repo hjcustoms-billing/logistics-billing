@@ -5704,8 +5704,8 @@ function BillingComposePage() {
                       const payeeSpan = payeeDestinationSpan(billingTableRows, idx, lines);
                       const groupStart =
                         idx > 0 &&
-                        payeeDestinationKey(lines[entry.id]) !==
-                          payeeDestinationKey(lines[billingTableRows[idx - 1].entry.id]);
+                        payeeSpanKey(entry, lines[entry.id]) !==
+                          payeeSpanKey(billingTableRows[idx - 1].entry, lines[billingTableRows[idx - 1].entry.id]);
                       const group = tableRow.billingGroup;
                       const groupParts = group
                         ? representativeSalesParts(group.entries, (item) => lineSalesParts(lines[item.id]))
@@ -6449,6 +6449,14 @@ function payeeDestinationKey(line: ComposeLine | undefined): string {
   ].join("|");
 }
 
+/** 같은 계좌라도 공급자·화재보험료는 입금처 칸을 나눈다 */
+function payeeSpanKey(entry: SelectedEntry, line: ComposeLine | undefined): string {
+  const payee = payeeDestinationKey(line);
+  if (!payee) return "";
+  const kind = entry.kind === "fire_insurance" ? "fi" : "inv";
+  return `${payee}\0${kind}\0${entrySupplierName(entry)}`;
+}
+
 function compareEntriesByPayeeSupplierDate(
   a: SelectedEntry,
   b: SelectedEntry,
@@ -6482,14 +6490,15 @@ function payeeDestinationSpan(
   index: number,
   lines: Record<string, ComposeLine>,
 ) {
-  const key = payeeDestinationKey(lines[rows[index]?.entry.id]);
+  const keyOf = (row: BillingTableRow) => payeeSpanKey(row.entry, lines[row.entry.id]);
+  const key = keyOf(rows[index]);
   if (!key) return { isFirst: true, rowSpan: salesVisualRowCount(rows[index], lines) };
-  if (index > 0 && payeeDestinationKey(lines[rows[index - 1].entry.id]) === key) {
+  if (index > 0 && keyOf(rows[index - 1]) === key) {
     return { isFirst: false, rowSpan: 0 };
   }
   let span = 0;
   for (let i = index; i < rows.length; i++) {
-    if (payeeDestinationKey(lines[rows[i].entry.id]) !== key) break;
+    if (keyOf(rows[i]) !== key) break;
     span += salesVisualRowCount(rows[i], lines);
   }
   return { isFirst: true, rowSpan: span };

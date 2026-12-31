@@ -87,6 +87,8 @@ ${styles}
     width: max-content !important;
     max-width: none !important;
     table-layout: auto !important;
+    border-collapse: collapse !important;
+    border-spacing: 0 !important;
     font-size: 11px !important;
     page-break-before: avoid !important;
     break-before: avoid !important;

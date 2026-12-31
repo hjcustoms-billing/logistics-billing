@@ -8,7 +8,11 @@ import {
   billingItemSupplierName,
   billingItemSupplierSubLabel,
 } from "@/lib/billing-item-label";
-import { billingItemPayeeKey, billingItemsInTableOrder } from "@/lib/billing-item-order";
+import {
+  billingItemPayeeGroupKey,
+  billingItemsInTableOrder,
+  payeeDestinationSpan as spanPayeeDestination,
+} from "@/lib/billing-item-order";
 import { isSalesClaimBilled, type BillingItemRow } from "@/lib/billing-queries";
 import { WfColumn, WfCostAmount, WfCostColumnLabel, WF_COST_TEXT_CLASS } from "@/components/wf-cost-column-label";
 import { BILLING_SALES_COLUMNS_SETUP_HINT } from "@/lib/errors";
@@ -39,7 +43,7 @@ function purchaseIssueDateOf(item: BillingItemRow) {
 }
 
 function payeeKeyOf(item: BillingItemRow) {
-  return billingItemPayeeKey(item);
+  return billingItemPayeeGroupKey(item);
 }
 
 function salesPartsOf(item: BillingItemRow): SalesSplit[] {
@@ -73,16 +77,12 @@ function payeeDestinationSpan(
   rows: { item: BillingItemRow; group: { isFirst: boolean } | null }[],
   index: number,
 ) {
-  const key = payeeKeyOf(rows[index].item);
-  const countOf = (row: (typeof rows)[number]) => visualRowCount(row.item, !!row.group);
-  if (!key) return { isFirst: true, rowSpan: countOf(rows[index]) };
-  if (index > 0 && payeeKeyOf(rows[index - 1].item) === key) return { isFirst: false, rowSpan: 0 };
-  let span = 0;
-  for (let i = index; i < rows.length; i++) {
-    if (payeeKeyOf(rows[i].item) !== key) break;
-    span += countOf(rows[i]);
-  }
-  return { isFirst: true, rowSpan: span };
+  return spanPayeeDestination(
+    rows,
+    index,
+    (row) => payeeKeyOf(row.item),
+    (row) => visualRowCount(row.item, !!row.group),
+  );
 }
 
 function StackCell({ lines }: { lines: string[] }) {
