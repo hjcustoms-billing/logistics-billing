@@ -6,22 +6,18 @@ import {
   erpVoucherTemplateUrl,
 } from "@/lib/erp-voucher-config";
 
-export type ErpAccountingRow = {
+export type ErpPayableSupplier = {
+  name: string;
+  vendor_code: string | null;
+  amount: number;
+};
+
+/** 지급자료 출금 1건 = 전표 1건 */
+export type ErpPaymentVoucher = {
   voucher_date: string;
-  billing_month: string;
-  manager_name: string | null;
-  team_name: string | null;
-  supplier_name: string;
-  supplier_business_no: string | null;
-  erp_vendor_code: string | null;
-  supply_amount: number;
-  vat_amount: number;
+  shipper_name: string;
   total_amount: number;
-  payee_label: string | null;
-  description: string | null;
-  shipper_name: string | null;
-  status_label: string;
-  evidence_code?: string | null;
+  suppliers: ErpPayableSupplier[];
 };
 
 type VoucherCell = string | number;
@@ -36,32 +32,11 @@ function toMenuDt(date: string) {
   return new Date().toISOString().slice(0, 10).replace(/-/g, "");
 }
 
-function vendorCode(row: ErpAccountingRow) {
-  return clip((row.erp_vendor_code ?? "").trim(), 10);
+function paymentMemo(shipperName: string) {
+  const shipper = shipperName.trim();
+  return clip(shipper ? `${shipper} 물류비용 지급` : "물류비용 지급", 80);
 }
 
-function buildIsuDoc(row: ErpAccountingRow) {
-  return clip(
-    [row.billing_month, row.shipper_name, row.manager_name, "물류비 지급"].filter(Boolean).join(" "),
-    100,
-  );
-}
-
-function buildRmk(row: ErpAccountingRow) {
-  return clip([row.supplier_name, row.description, row.payee_label].filter(Boolean).join(" / "), 80);
-}
-
-function vendorName(row: ErpAccountingRow) {
-  return clip((row.supplier_name ?? "").trim(), 60);
-}
-
-function evidenceCode(row: ErpAccountingRow) {
-  const code = (row.evidence_code ?? "").trim();
-  if (code) return clip(code, 4);
-  return "";
-}
-
-/** 금액이 음수면 차·대를 바꿔 양수로 넣는다 (수정세금계산서). */
 function signedAmount(drcr: number, amount: number) {
   if (!Number.isFinite(amount) || amount === 0) return null;
   if (amount > 0) return { drcr, amount };
@@ -81,7 +56,6 @@ function voucherLine(
   amount: number,
   trCd: string,
   isuDoc: string,
-  attrCd: string,
   trNm: string,
 ): VoucherCell[] {
   const cfg = ERP_VOUCHER_CONFIG;
@@ -94,53 +68,59 @@ function voucherLine(
     drcr,
     rmk,
     amount,
-    trCd,
-    isuDoc,
+    clip(trCd, 10),
+    clip(isuDoc, 100),
     cfg.docuTy,
     "",
-    attrCd,
     "",
-    trNm,
+    "",
+    clip(trNm, 60),
   ];
 }
 
-/** 청구 항목 1건 → 전표 라인(차변 비용·부가세 + 대변 미지급금) */
-export function buildErpVoucherLines(rows: ErpAccountingRow[]): VoucherCell[][] {
+/**
+ * 출금 1건 → 전표 1개.
+ * 1행 대변 보통예금(우리은행), 이후 행 차변 미지급금(매입처별 합계).
+ */
+export function buildErpVoucherLines(vouchers: ErpPaymentVoucher[]): VoucherCell[][] {
   const cfg = ERP_VOUCHER_CONFIG;
   const lines: VoucherCell[][] = [];
   const seqByDate = new Map<string, number>();
 
-  for (const row of rows) {
-    const supply = Number(row.supply_amount || 0);
-    const vat = Number(row.vat_amount || 0);
-    const total = Number(row.total_amount || 0);
-    if (supply === 0 && vat === 0 && total === 0) continue;
+  for (const voucher of vouchers) {
+    const suppliers = voucher.suppliers.filter((row) => Number(row.amount || 0) !== 0);
+    const total = suppliers.reduce((sum, row) => sum + Number(row.amount || 0), 0);
+    if (suppliers.length === 0 || total === 0) continue;
 
-    const menuDt = toMenuDt(row.voucher_date);
+    const menuDt = toMenuDt(voucher.voucher_date);
     const menuSq = (seqByDate.get(menuDt) ?? 0) + 1;
     seqByDate.set(menuDt, menuSq);
 
-    const isuDoc = buildIsuDoc(row);
-    const rmk = buildRmk(row);
-    const trCd = vendorCode(row);
-    const trNm = vendorName(row);
-    const attrCd = evidenceCode(row);
+    const rmk = paymentMemo(voucher.shipper_name);
     let lineSq = 1;
 
-    const expense = signedAmount(ERP_DRCR.debit, supply);
-    if (expense) {
+    const bank = signedAmount(ERP_DRCR.credit, total);
+    if (bank) {
       lines.push(
-        voucherLine(menuDt, menuSq, lineSq++, cfg.acctExpense, expense.drcr, rmk, expense.amount, trCd, isuDoc, attrCd, trNm),
+        voucherLine(
+          menuDt,
+          menuSq,
+          lineSq++,
+          cfg.acctBank,
+          bank.drcr,
+          rmk,
+          bank.amount,
+          cfg.bankVendorCode,
+          rmk,
+          cfg.bankVendorName,
+        ),
       );
     }
-    const vatLine = signedAmount(ERP_DRCR.debit, vat);
-    if (vatLine) {
-      lines.push(
-        voucherLine(menuDt, menuSq, lineSq++, cfg.acctVat, vatLine.drcr, rmk, vatLine.amount, trCd, isuDoc, attrCd, trNm),
-      );
-    }
-    const payable = signedAmount(ERP_DRCR.credit, total);
-    if (payable) {
+
+    const sorted = [...suppliers].sort((a, b) => a.name.localeCompare(b.name, "ko"));
+    for (const supplier of sorted) {
+      const payable = signedAmount(ERP_DRCR.debit, Number(supplier.amount || 0));
+      if (!payable) continue;
       lines.push(
         voucherLine(
           menuDt,
@@ -150,10 +130,9 @@ export function buildErpVoucherLines(rows: ErpAccountingRow[]): VoucherCell[][] 
           payable.drcr,
           rmk,
           payable.amount,
-          trCd,
-          isuDoc,
-          attrCd,
-          trNm,
+          supplier.vendor_code ?? "",
+          rmk,
+          supplier.name,
         ),
       );
     }
@@ -182,9 +161,9 @@ async function loadTemplateHeaderRows(): Promise<VoucherCell[][]> {
   }
 }
 
-export async function buildErpAccountingWorkbook(rows: ErpAccountingRow[]) {
-  const voucherLines = buildErpVoucherLines(rows);
-  if (voucherLines.length === 0) throw new Error("전표로 만들 항목이 없습니다");
+export async function buildErpAccountingWorkbook(vouchers: ErpPaymentVoucher[]) {
+  const voucherLines = buildErpVoucherLines(vouchers);
+  if (voucherLines.length === 0) throw new Error("전표로 만들 출금내역이 없습니다");
 
   const headerRows = await loadTemplateHeaderRows();
   const sheet = XLSX.utils.aoa_to_sheet([...headerRows, ...voucherLines]);
@@ -193,14 +172,14 @@ export async function buildErpAccountingWorkbook(rows: ErpAccountingRow[]) {
   return wb;
 }
 
-export async function downloadErpAccountingExcel(rows: ErpAccountingRow[], filename?: string) {
-  const wb = await buildErpAccountingWorkbook(rows);
+export async function downloadErpAccountingExcel(vouchers: ErpPaymentVoucher[], filename?: string) {
+  const wb = await buildErpAccountingWorkbook(vouchers);
   const name = filename ?? `자동전표처리_${new Date().toISOString().slice(0, 10)}.xlsx`;
   XLSX.writeFile(wb, name.replace(/[\\/:*?"<>|]/g, "_"));
 }
 
-export function erpAccountingSummary(rows: ErpAccountingRow[]) {
-  const voucherLines = buildErpVoucherLines(rows);
-  const total = rows.reduce((sum, row) => sum + Number(row.total_amount || 0), 0);
-  return { itemCount: rows.length, lineCount: voucherLines.length, total };
+export function erpAccountingSummary(vouchers: ErpPaymentVoucher[]) {
+  const voucherLines = buildErpVoucherLines(vouchers);
+  const total = vouchers.reduce((sum, row) => sum + Number(row.total_amount || 0), 0);
+  return { voucherCount: vouchers.length, lineCount: voucherLines.length, total };
 }

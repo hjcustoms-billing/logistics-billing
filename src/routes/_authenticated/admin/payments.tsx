@@ -177,7 +177,7 @@ function AdminPaymentsPage() {
         itemIds,
       );
       toast.success(
-        `출금 ${result.itemCount.toLocaleString("ko-KR")}건 · ${formatKRW(result.total)}원 전표를 만들었습니다`,
+        `출금 ${result.voucherCount.toLocaleString("ko-KR")}건 · ${formatKRW(result.total)}원 전표를 만들었습니다`,
       );
     } catch (e) {
       toast.error("전표 생성 실패", { description: e instanceof Error ? e.message : String(e) });

@@ -214,32 +214,57 @@ export async function searchCompanies(opts: {
   return sortCompaniesByBusinessNo((data ?? []) as CompanyRow[]);
 }
 
-/** 사업자번호 → ERP 거래처코드(TR_CD) */
-export async function fetchErpVendorCodeMap(): Promise<Map<string, string>> {
+export type ErpVendorLookup = {
+  byBusinessNo: Map<string, string>;
+  byName: Map<string, string>;
+};
+
+/** 사업자번호·거래처명 → ERP 거래처코드(TR_CD) */
+export async function fetchErpVendorLookup(): Promise<ErpVendorLookup> {
+  const empty: ErpVendorLookup = { byBusinessNo: new Map(), byName: new Map() };
   let { data, error } = await supabase
     .from("companies")
-    .select("business_no,erp_vendor_code")
+    .select("name,business_no,erp_vendor_code")
     .not("erp_vendor_code", "is", null);
 
-  if (error && isMissingErpVendorCodeColumn(error)) return new Map();
+  if (error && isMissingErpVendorCodeColumn(error)) return empty;
   if (error) throw error;
 
-  const map = new Map<string, string>();
+  const byBusinessNo = new Map<string, string>();
+  const byName = new Map<string, string>();
   for (const row of data ?? []) {
-    const r = row as { business_no: string | null; erp_vendor_code: string | null };
+    const r = row as { name: string | null; business_no: string | null; erp_vendor_code: string | null };
+    const code = String(r.erp_vendor_code || "").trim().slice(0, 10);
+    if (!code) continue;
     const biz = normalizeBusinessNo(r.business_no);
-    const code = String(r.erp_vendor_code || "").trim();
-    if (biz && code) map.set(biz, code.slice(0, 10));
+    if (biz) byBusinessNo.set(biz, code);
+    const nameKey = normalizeCompanyName(r.name ?? "");
+    if (nameKey && !byName.has(nameKey)) byName.set(nameKey, code);
   }
-  return map;
+  return { byBusinessNo, byName };
+}
+
+export async function fetchErpVendorCodeMap(): Promise<Map<string, string>> {
+  const lookup = await fetchErpVendorLookup();
+  return lookup.byBusinessNo;
 }
 
 export function lookupErpVendorCode(
   businessNo: string | null | undefined,
-  vendorCodeMap: Map<string, string>,
+  vendorCodeMap: Map<string, string> | ErpVendorLookup,
 ): string | null {
   const biz = normalizeBusinessNo(businessNo ?? "");
   if (!biz) return null;
-  return vendorCodeMap.get(biz) ?? null;
+  const map = vendorCodeMap instanceof Map ? vendorCodeMap : vendorCodeMap.byBusinessNo;
+  return map.get(biz) ?? null;
+}
+
+export function lookupErpVendorCodeByName(
+  name: string | null | undefined,
+  lookup: ErpVendorLookup,
+): string | null {
+  const key = normalizeCompanyName(name ?? "");
+  if (!key) return null;
+  return lookup.byName.get(key) ?? null;
 }
 

@@ -7,10 +7,14 @@ import {
   isMissingPaidAtColumn,
   isMissingPlannedBillingFieldsColumn,
 } from "@/lib/errors";
-import { lookupErpVendorCode, fetchErpVendorCodeMap } from "@/lib/company-queries";
+import {
+  fetchErpVendorLookup,
+  lookupErpVendorCode,
+  lookupErpVendorCodeByName,
+  type ErpVendorLookup,
+} from "@/lib/company-queries";
 import { downloadBillingExcel, formatPayeeLabel } from "@/lib/billing-excel";
-import { downloadErpAccountingExcel, type ErpAccountingRow } from "@/lib/erp-accounting-excel";
-import { ERP_VOUCHER_CONFIG } from "@/lib/erp-voucher-config";
+import { downloadErpAccountingExcel, type ErpPaymentVoucher } from "@/lib/erp-accounting-excel";
 import { payeeBankNameForTransfer } from "@/lib/bank-queries";
 import { downloadPaymentTransferExcel, type PaymentTransferRow } from "@/lib/payment-transfer-excel";
 import { labelOf, BILLING_STATUSES, isAfterPaymentCompleteMidnight, localToday, paymentCompletesOn } from "@/lib/domain";
@@ -587,60 +591,95 @@ export async function fetchPaymentTransferRows(): Promise<PaymentTransferRow[]> 
     );
 }
 
-function erpRowFromBillingItem(
-  billing: BillingDetail,
-  item: BillingItemRow,
-  vendorCodeMap: Map<string, string>,
-  statusLabel: string,
-): ErpAccountingRow {
-  const supplierBusinessNo =
-    item.supplier?.business_no ?? item.invoice?.supplier_business_no ?? null;
-  const erpVendorCode =
-    item.supplier?.erp_vendor_code?.trim().slice(0, 10) ||
-    lookupErpVendorCode(supplierBusinessNo, vendorCodeMap) ||
-    lookupErpVendorCode(item.invoice?.supplier_business_no, vendorCodeMap) ||
-    null;
-  const purchaseDate = billingItemPurchaseIssueDate(item);
-
-  return {
-    voucher_date: purchaseDate || billing.issue_date,
-    billing_month: billing.billing_month,
-    manager_name: billing.manager_name,
-    team_name: teamNameFromBilling(billing) || null,
-    supplier_name: billingItemSupplierName(item),
-    supplier_business_no: supplierBusinessNo,
-    erp_vendor_code: erpVendorCode,
-    supply_amount: Number(item.supply_amount || 0),
-    vat_amount: Number(item.vat_amount || 0),
-    total_amount: Number(item.total_amount || 0),
-    payee_label: formatPayeeLabel(item.payee),
-    description: item.description,
-    shipper_name: billing.shipper?.name ?? null,
-    status_label: statusLabel,
-    evidence_code: item.purchase_invoice_id ? ERP_VOUCHER_CONFIG.evidenceTaxInvoice : "",
-  };
+function supplierVendorCode(item: BillingItemRow, lookup: ErpVendorLookup) {
+  const fromItem = item.supplier?.erp_vendor_code?.trim().slice(0, 10);
+  if (fromItem) return fromItem;
+  return (
+    lookupErpVendorCode(item.supplier?.business_no, lookup) ||
+    lookupErpVendorCode(item.invoice?.supplier_business_no, lookup) ||
+    lookupErpVendorCodeByName(billingItemSupplierName(item), lookup) ||
+    lookupErpVendorCodeByName(item.invoice?.supplier_name, lookup) ||
+    null
+  );
 }
 
-export function buildErpAccountingRowsFromDetails(
+function withdrawalKey(billingId: string, item: BillingItemRow) {
+  if (!item.payee) return "";
+  const account = (item.payee.account_number ?? "").replace(/[\s-]/g, "");
+  const bank = payeeBankNameForTransfer(item.payment_type, item.payee.bank_name);
+  if (!account || !bank) return "";
+  return `${billingId}|${account}|${bank}`;
+}
+
+function supplierKey(item: BillingItemRow, code: string | null) {
+  if (code) return `cd:${code}`;
+  const biz = (item.supplier?.business_no ?? item.invoice?.supplier_business_no ?? "").replace(/\D/g, "");
+  if (biz) return `biz:${biz}`;
+  return `name:${billingItemSupplierName(item)}`;
+}
+
+/** 지급자료와 같이 출금(청구서×계좌) 1건 = 전표 1건, 매입처별 합계를 미지급금으로 넣는다 */
+export function buildErpPaymentVouchersFromDetails(
   details: BillingDetail[],
-  vendorCodeMap: Map<string, string>,
+  lookup: ErpVendorLookup,
   itemIds?: Set<string>,
-): ErpAccountingRow[] {
-  const rows: ErpAccountingRow[] = [];
+): ErpPaymentVoucher[] {
+  const groups = new Map<
+    string,
+    {
+      shipper_name: string;
+      team_name: string;
+      suppliers: Map<string, { name: string; vendor_code: string | null; amount: number }>;
+    }
+  >();
+
   for (const billing of details) {
-    const statusLabel = labelOf(BILLING_STATUSES, billing.status);
     for (const item of billing.items) {
       if (itemIds && !itemIds.has(item.id)) continue;
-      rows.push(erpRowFromBillingItem(billing, item, vendorCodeMap, statusLabel));
+      const key = withdrawalKey(billing.id, item);
+      if (!key) continue;
+      const amount = Number(item.total_amount || 0);
+      if (!Number.isFinite(amount) || amount === 0) continue;
+
+      const existing = groups.get(key) ?? {
+        shipper_name: billing.shipper?.name ?? "",
+        team_name: teamNameFromBilling(billing),
+        suppliers: new Map(),
+      };
+      const code = supplierVendorCode(item, lookup);
+      const sKey = supplierKey(item, code);
+      const supplier = existing.suppliers.get(sKey) ?? {
+        name: billingItemSupplierName(item),
+        vendor_code: code,
+        amount: 0,
+      };
+      supplier.amount += amount;
+      if (!supplier.vendor_code && code) supplier.vendor_code = code;
+      existing.suppliers.set(sKey, supplier);
+      groups.set(key, existing);
     }
   }
-  return rows.sort((a, b) => compareTeamName(a.team_name, b.team_name));
-}
 
-export async function fetchErpAccountingRows(status: "pending_payment" | "paid"): Promise<ErpAccountingRow[]> {
-  const details = await fetchBillingDetailsByStatus(status);
-  const vendorCodeMap = await fetchErpVendorCodeMap();
-  return buildErpAccountingRowsFromDetails(details, vendorCodeMap);
+  const voucherDate = localToday();
+  return [...groups.values()]
+    .map((group) => {
+      const suppliers = [...group.suppliers.values()].filter((row) => row.amount !== 0);
+      const total_amount = suppliers.reduce((sum, row) => sum + row.amount, 0);
+      return {
+        voucher_date: voucherDate,
+        shipper_name: group.shipper_name,
+        total_amount,
+        suppliers,
+        team_name: group.team_name,
+      };
+    })
+    .filter((row) => row.total_amount > 0 && row.suppliers.length > 0)
+    .sort(
+      (a, b) =>
+        compareTeamName(a.team_name, b.team_name) ||
+        a.shipper_name.localeCompare(b.shipper_name, "ko"),
+    )
+    .map(({ team_name: _team, ...voucher }) => voucher);
 }
 
 export async function exportPaymentTransferExcel() {
@@ -651,28 +690,33 @@ export async function exportPaymentTransferExcel() {
 }
 
 export async function exportErpAccountingExcel(status: "paid" | "pending_payment" = "paid") {
-  const rows = await fetchErpAccountingRows(status);
-  if (rows.length === 0) throw new Error("내보낼 항목이 없습니다");
+  const details = await fetchBillingDetailsByStatus(status);
+  const lookup = await fetchErpVendorLookup();
+  const vouchers = buildErpPaymentVouchersFromDetails(details, lookup);
+  if (vouchers.length === 0) throw new Error("내보낼 항목이 없습니다");
   await downloadErpAccountingExcel(
-    rows,
+    vouchers,
     status === "paid"
       ? `자동전표처리_지급완료_${new Date().toISOString().slice(0, 10)}.xlsx`
       : undefined,
   );
-  return rows.length;
+  return vouchers.length;
 }
 
-/** 지급 취합에서 고른 청구서 항목으로 자동전표처리(일반) 엑셀을 만든다 */
+/** 지급 취합에서 고른 출금 건으로 자동전표처리(일반) 엑셀을 만든다 */
 export async function exportErpAccountingExcelFromBillings(
   details: BillingDetail[],
   filename?: string,
   itemIds?: Set<string>,
 ) {
-  const vendorCodeMap = await fetchErpVendorCodeMap();
-  const rows = buildErpAccountingRowsFromDetails(details, vendorCodeMap, itemIds);
-  if (rows.length === 0) throw new Error("전표로 만들 출금내역이 없습니다");
-  await downloadErpAccountingExcel(rows, filename);
-  return { itemCount: rows.length, total: rows.reduce((sum, row) => sum + Number(row.total_amount || 0), 0) };
+  const lookup = await fetchErpVendorLookup();
+  const vouchers = buildErpPaymentVouchersFromDetails(details, lookup, itemIds);
+  if (vouchers.length === 0) throw new Error("전표로 만들 출금내역이 없습니다");
+  await downloadErpAccountingExcel(vouchers, filename);
+  return {
+    voucherCount: vouchers.length,
+    total: vouchers.reduce((sum, row) => sum + Number(row.total_amount || 0), 0),
+  };
 }
 
 /** 청구서에 포함된 매입계산서 작성월. 기준월 필터에 사용한다. */

@@ -1,19 +1,19 @@
 import { appPath } from "@/lib/app-path";
 
-/** ERP 자동전표처리(일반) 업로드 설정 — 회사 ERP 계정과목에 맞게 수정하세요 */
+/** ERP 자동전표처리(일반) — 출금(지급자료) 전표 */
 export const ERP_VOUCHER_CONFIG = {
   /** 회계단위 (IN_DIV_CD) 4자 */
   inDivCd: "1000",
-  /** 차변: 물류비 (ACCT_CD) */
-  acctExpense: "8380099",
-  /** 차변: 부가세대급금 (ACCT_CD) */
-  acctVat: "1350000",
-  /** 대변: 미지급금 (ACCT_CD) */
+  /** 대변: 보통예금(우리은행) */
+  acctBank: "1030000",
+  /** 차변: 미지급금 */
   acctPayable: "2530000",
-  /** 전표유형: 1=일반 2=매입 */
-  docuTy: "2",
-  /** 증빙코드: 세금계산서 */
-  evidenceTaxInvoice: "21",
+  /** 출금 은행 거래처코드 (TR_CD) */
+  bankVendorCode: "03842",
+  /** 출금 은행 거래처명 (TR_NM) */
+  bankVendorName: "우리은행",
+  /** 전표유형: 1=일반 */
+  docuTy: "1",
 } as const;
 
 export const ERP_VOUCHER_TEMPLATE_PATH = "/templates/erp-voucher-template.xlsx";
