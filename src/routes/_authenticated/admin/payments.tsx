@@ -70,7 +70,7 @@ function AdminPaymentsPage() {
   });
 
   const lines = useMemo(
-    () => buildPaymentLines(details, banks, { onlySalesConfirmed: true }),
+    () => buildPaymentLines(details, banks),
     [details, banks],
   );
   const nowYm = currentYearMonth();
@@ -131,7 +131,7 @@ function AdminPaymentsPage() {
   async function downloadPaymentFile() {
     if (payeeSummaries.length === 0) {
       toast.error("지급자료로 만들 수 있는 항목이 없습니다", {
-        description: "청구확인에서 청구 완료된 항목과 입금 계좌를 확인해 주세요",
+        description: "지급대기 청구서의 입금 계좌를 확인해 주세요",
       });
       return;
     }
@@ -166,7 +166,7 @@ function AdminPaymentsPage() {
     <div>
       <PageHeader
         title="지급 취합"
-        description="청구서 검토 후 청구확인에서 청구 완료된 항목만 모아, 청구서별 지급처 금액으로 월별 지급자료를 만듭니다."
+        description="청구서 검토에서 검토 완료한 지급대기 청구서를 모아, 청구서별 지급처 금액으로 월별 지급자료를 만듭니다. 검토중은 담당자가 제출한 상태이고, 지급대기는 관리자가 검토 완료를 누른 상태입니다."
         action={
           <Select value={month} onValueChange={setMonth}>
             <SelectTrigger className="w-[160px]">
@@ -193,7 +193,7 @@ function AdminPaymentsPage() {
 
       <div className="mb-4 flex flex-col gap-3 rounded-2xl border bg-card p-4 sm:flex-row sm:items-center sm:justify-between">
         <p className="text-sm text-muted-foreground">
-          청구 완료된 항목만 포함됩니다. 오류 {errorCount}건은 지급자료에서 빠집니다.
+          검토 완료(지급대기) 청구서가 포함됩니다. 오류 {errorCount}건은 지급자료에서 빠집니다.
           {warnCount > 0 && ` 경고 ${warnCount}건은 포함됩니다.`}
         </p>
         <Button onClick={downloadPaymentFile} disabled={payeeSummaries.length === 0}>
@@ -207,7 +207,7 @@ function AdminPaymentsPage() {
       )}
       {!isFetching && monthBillings.length === 0 && (
         <div className="rounded-2xl border bg-card p-12 text-center text-muted-foreground">
-          지급대기이면서 청구 완료된 항목이 없습니다. 청구서 검토 → 청구확인(청구 완료) 후 여기에 모입니다.
+          지급대기 청구서가 없습니다. 청구서 검토에서 검토 완료하면 여기에 모입니다.
         </div>
       )}
 
@@ -315,7 +315,7 @@ function PayeeSummaryTable({ summaries }: { summaries: PayeePaymentSummary[] }) 
 
 function LineTable({ lines }: { lines: PaymentLine[] }) {
   if (lines.length === 0) {
-    return <p className="px-4 pb-3 text-sm text-muted-foreground">청구 완료 항목이 없습니다</p>;
+    return <p className="px-4 pb-3 text-sm text-muted-foreground">항목이 없습니다</p>;
   }
   return (
     <div className="px-4 pb-3">

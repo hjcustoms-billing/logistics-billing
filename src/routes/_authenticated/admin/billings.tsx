@@ -51,8 +51,8 @@ type SortDir = "asc" | "desc";
 const TAB_DESCRIPTIONS: Record<StatusFilter, string> = {
   all: "반려와 검토중 청구서를 한 목록에서 확인하고 검색합니다",
   rejected: "반려된 청구서와 담당자에게 전달한 수정 의견입니다",
-  review: "담당자가 제출한 청구서를 검토하고, 완료하거나 반려합니다",
-  pending_payment: "관리자 검토가 끝난 청구서입니다. 매입 익월 말일에 지급되고, 말일이 휴일이면 전날에 지급완료가 됩니다",
+  review: "담당자가 제출한 청구서입니다. 검토 완료하면 지급대기로 넘어갑니다",
+  pending_payment: "관리자가 검토 완료를 누른 청구서입니다. 지급 취합에 모이고, 매입 익월 말일(휴일이면 전날)에 지급완료가 됩니다",
   paid: "매입 익월 말일(휴일이면 전날)이 지난 청구서입니다",
 };
 
@@ -512,7 +512,7 @@ function AdminBillingsPage() {
           <div>
             <div className="text-sm font-semibold">월별 지급자료</div>
             <p className="text-sm text-muted-foreground mt-1 tabular-nums">
-              지급대기 {filtered.length}건 · 청구 완료 지급처 {paymentSummary.count.toLocaleString("ko-KR")}건 · 합계{" "}
+              지급대기 {filtered.length}건 · 지급처 {paymentSummary.count.toLocaleString("ko-KR")}건 · 합계{" "}
               {formatKRW(paymentSummary.total)}원
             </p>
           </div>

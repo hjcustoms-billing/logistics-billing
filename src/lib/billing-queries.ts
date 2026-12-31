@@ -536,7 +536,7 @@ async function fetchBillingDetailsByStatus(status: string): Promise<BillingDetai
   return Promise.all(list.map((row) => fetchBillingDetail(row.id)));
 }
 
-/** 지급대기 + 청구확인(청구 완료) 항목만, 청구서×지급처(계좌)로 합산 */
+/** 지급대기(청구서 검토 완료) 항목을 청구서×지급처(계좌)로 합산 */
 export async function fetchPaymentTransferRows(): Promise<PaymentTransferRow[]> {
   const details = await fetchBillingDetailsByStatus("pending_payment");
   const map = new Map<string, PaymentTransferRow>();
@@ -544,7 +544,7 @@ export async function fetchPaymentTransferRows(): Promise<PaymentTransferRow[]> 
   for (const billing of details) {
     const team = teamNameFromBilling(billing);
     for (const item of billing.items) {
-      if (!isBillingItemPaymentReady(item) || !item.payee) continue;
+      if (!item.payee) continue;
       const bankName = payeeBankNameForTransfer(item.payment_type, item.payee.bank_name);
       const account = (item.payee.account_number ?? "").replace(/[\s-]/g, "");
       if (!account) continue;
@@ -623,7 +623,7 @@ export async function fetchErpAccountingRows(status: "pending_payment" | "paid")
 
 export async function exportPaymentTransferExcel() {
   const rows = await fetchPaymentTransferRows();
-  if (rows.length === 0) throw new Error("청구 완료된 지급대기 항목이 없습니다");
+  if (rows.length === 0) throw new Error("지급대기 청구서의 지급처가 없습니다");
   await downloadPaymentTransferExcel(rows);
   return rows.length;
 }
@@ -744,7 +744,7 @@ export async function fetchSubmittedBillingDetails(): Promise<BillingDetail[]> {
   return Promise.all(list.map((row) => fetchBillingDetail(row.id)));
 }
 
-/** 청구서 검토 완료(지급대기) 청구서. 지급자료는 이 중에서 청구확인 완료 항목만 사용한다. */
+/** 청구서 검토 완료(지급대기) 청구서. 지급 취합·지급자료는 이 청구서를 사용한다. */
 export async function fetchPayableBillingDetails(): Promise<BillingDetail[]> {
   return fetchBillingDetailsByStatus("pending_payment");
 }

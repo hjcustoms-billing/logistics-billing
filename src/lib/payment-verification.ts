@@ -165,7 +165,7 @@ export function summarizePaymentsByBillingPayee(lines: PaymentLine[]): PayeePaym
   const map = new Map<string, PayeePaymentSummary>();
 
   for (const line of lines) {
-    if (lineHasError(line) || !line.transfer || !line.salesConfirmReady) continue;
+    if (lineHasError(line) || !line.transfer) continue;
     const account = normalizeAccount(line.transfer.account_number);
     const key = `${line.billingId}|${account}|${line.transfer.bank_name}`;
     const existing = map.get(key);
